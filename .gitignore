@@ -22,3 +22,6 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# database backups (scripts/backup_db.ps1): share via the team drive, never git
+backups/

@@ -31,6 +31,8 @@ egx-market-intelligence/
 ├── db/
 │   ├── migration/                     Flyway migrations: every table, index and view
 │   ├── schema_snapshot.sql            generated read-only snapshot (scripts/dump_schema.ps1)
+│   ├── data_manifest.csv              SHA-256 of every raw file the loader reads
+│   ├── expected_state.json            agreed row counts + fingerprints (scripts/verify_db.ps1)
 │   └── queries/                       health checks · manual corrections (with evidence)
 ├── src/egx_mi/
 │   ├── ingestion/
@@ -135,23 +137,27 @@ Add a migration (for example, a new column):
 
 ## Load the data
 
-The loader only loads data: the tables must already exist, so run `docker compose up -d` first
-(Flyway creates them).
+**Step by step for teammates: [`docs/team_data_setup.md`](docs/team_data_setup.md).** Restore a shared
+backup (fast) or load from the raw zips (full). Either way, finish with `.\scriptserify_db.ps1`: it must
+say **ALL MATCH**.
 
-1. Unzip the price data into `data/raw/quant/` so you have
-   `data/raw/quant/stock_prices/by_period/...` and `data/raw/quant/EGX30_INDEX/...`
-2. Check it without touching the database (optional):
-   ```powershell
-   python -m egx_mi.ingestion.quant.load_quant_data --csv-only
-   ```
-3. Load:
-   ```powershell
-   python -m egx_mi.ingestion.quant.load_quant_data
-   psql "$env:PG_DSN" -f db/queries/corrections.sql
-   psql "$env:PG_DSN" -f db/queries/data_quality.sql
-   ```
+The loader only loads data: the tables must already exist, so run `docker compose up -d` first
+(Flyway creates them). The full path in one command:
+```powershell
+.\scripts\load_data.ps1          # check_raw_data -> loader -> corrections.sql -> verify_db
+.\scripts\load_data.ps1 -Replace # reload over existing data, in one transaction
+```
+The same steps by hand:
+```powershell
+.\scripts\check_raw_data.ps1                                      # raw files == db/data_manifest.csv
+python -m egx_mi.ingestion.quant.load_quant_data --csv-only        # optional dry run, writes data/interim/
+python -m egx_mi.ingestion.quant.load_quant_data                  # add --replace to reload
+psql "$env:PG_DSN" -1 -v ON_ERROR_STOP=1 -f db/queries/corrections.sql
+.\scriptserify_db.ps1                                           # must say ALL MATCH
+```
 
 Expected: 153 companies, 128,321 stock rows (128,097 usable), 1,289 EGX30 rows, 11 EGX100 periods.
+More health checks to explore: `db/queries/data_quality.sql`.
 
 ## Run the models
 
@@ -170,6 +176,8 @@ Before trusting the backtest, set real EGX trading costs and the price-limit rul
 docker compose down -v            # deletes the data volume
 docker compose up -d              # fresh database; Flyway recreates every table and view
 ```
+Then reload with `docs/team_data_setup.md`. Back up first if you have data you can't rebuild
+(`.\scriptsackup_db.ps1`).
 
 ## Data quality
 
