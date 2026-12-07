@@ -2,8 +2,6 @@
 
 ## First day
 1. Accept the GitHub invite, clone the repo, follow **Setup** in `README.md`.
-   The team uses **Python 3.10** (`requires-python = ">=3.10,<3.11"`; CI runs 3.10).
-   Create the venv with `py -3.10 -m venv .venv`, not plain `python`, which may be a newer version.
 2. Ask for the data zips (they are not in git) and unzip into `data/raw/quant/`.
 3. Load the data and run `db/queries/data_quality.sql`. You should see the expected counts in the README.
 
