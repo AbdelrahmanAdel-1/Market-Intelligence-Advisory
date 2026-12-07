@@ -1,0 +1,80 @@
+# Model B: quantitative + news sentiment (Alpha158 + sentiment features) -> LightGBM
+# Run from the project root:   qrun qlib_workflows/model_b.yaml   (needs `pip install -e .` so egx_mi is importable)
+# Identical to model_a.yaml except the handler. Change BOTH files together.
+
+qlib_init:
+    provider_uri: "data/qlib/egx"
+    region: cn                    # only sets defaults; everything EGX-specific is overridden below
+
+market: &market egx100            # survivorship-free universe (written by qlib_export.py)
+benchmark: &benchmark EGX30
+
+data_handler_config: &data_handler_config
+    start_time: 2021-08-01
+    end_time: 2026-11-17
+    fit_start_time: 2021-08-01
+    fit_end_time: 2024-07-31
+    instruments: *market
+
+port_analysis_config: &port_analysis_config
+    strategy:
+        class: TopkDropoutStrategy
+        module_path: qlib.contrib.strategy
+        kwargs:
+            signal: <PRED>
+            topk: 10              # hold the 10 best-ranked stocks
+            n_drop: 2             # replace at most 2 per day (limits trading costs)
+    backtest:
+        start_time: 2025-08-01
+        end_time: 2026-11-17
+        account: 1000000
+        benchmark: *benchmark
+        exchange_kwargs:
+            deal_price: close
+            limit_threshold: null # TODO: set EGX daily price-limit rule
+            trade_unit: 1         # EGX trades single shares (CN default is 100)
+            open_cost: 0.002      # TODO: replace with your broker's real fees + taxes
+            close_cost: 0.002
+            min_cost: 0
+
+task:
+    model:
+        class: LGBModel
+        module_path: qlib.contrib.model.gbdt
+        kwargs:                   # starting values for a small universe; tune on the valid set
+            loss: mse
+            learning_rate: 0.05
+            num_leaves: 31
+            max_depth: 6
+            colsample_bytree: 0.8
+            subsample: 0.8
+            lambda_l1: 1.0
+            lambda_l2: 1.0
+            num_threads: 4
+    dataset:
+        class: DatasetH
+        module_path: qlib.data.dataset
+        kwargs:
+            handler:
+                class: Alpha158Sentiment
+                module_path: egx_mi.features.handlers
+                kwargs: *data_handler_config
+            segments:
+                train: [2021-08-01, 2024-07-31]
+                valid: [2024-08-01, 2025-07-31]
+                test:  [2025-08-01, 2026-11-17]
+    record:
+        - class: SignalRecord
+          module_path: qlib.workflow.record_temp
+          kwargs:
+            model: <MODEL>
+            dataset: <DATASET>
+        - class: SigAnaRecord     # IC / RankIC
+          module_path: qlib.workflow.record_temp
+          kwargs:
+            ana_long_short: False
+            ann_scaler: 245
+        - class: PortAnaRecord    # top-k portfolio vs EGX30
+          module_path: qlib.workflow.record_temp
+          kwargs:
+            config: *port_analysis_config

@@ -1,0 +1,17 @@
+# Project-wide settings. Secrets (DB password) go in .env, never here.
+
+paths:
+  raw_quant: data/raw/quant            # unzipped stock_prices/ and EGX30_INDEX/
+  raw_news: data/raw/news
+  qlib_csv: data/processed/qlib_csv    # per-symbol CSVs exported from PostgreSQL
+  qlib_data: data/qlib/egx             # Qlib binary format (output of dump_bin)
+
+market:
+  timezone: Africa/Cairo
+  session_close: "14:30"               # news after this rolls to the next trading day
+  benchmark: EGX30
+  universe: EGX100
+
+data_quality:
+  jump_threshold: 0.35                 # |return| between consecutive days -> PRICE_JUMP_REVIEW
+  max_normal_gap_days: 10              # longer gap -> SERIES_RESTART (new Qlib symbol)

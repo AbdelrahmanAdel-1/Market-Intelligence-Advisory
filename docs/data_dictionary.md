@@ -1,0 +1,54 @@
+# Data dictionary
+
+Full definitions: `db/schema.sql`. This page explains what each table is for.
+
+## Quantitative data
+
+| Table | One row = | Key columns | Notes |
+|---|---|---|---|
+| `companies` | a company | `company_id` (e.g. `EGXCO_EGS38191C010`), `isin`, `name_en`, `name_ar`, `sector` | ISIN is taken from the canonical id. `sector` still to fill. |
+| `company_aliases` | one name/ticker of a company | `alias_type`, `alias`, `valid_from`, `valid_to` | Handles ticker changes (EIUD→GPIM, QNBA→QNBE). Also used to link news to companies. |
+| `index_periods` | one EGX100 snapshot window | `period_name`, `start_date`, `end_date` | 11 periods, Aug 2021 – Nov 2026 |
+| `index_constituents` | company × period | `period_id`, `company_id` | Who was in EGX100 when. Basis of the survivorship-free universe. |
+| `trading_calendar` | a trading day | `trade_date` | EGX trades Sunday–Thursday |
+| `stock_prices_daily` | company × day | OHLCV, `price_basis`, `quality_flag`, `is_usable` | Raw prices as received. Only `is_usable` rows go to models. |
+| `corporate_actions` | split / bonus / dividend | `ex_date`, `ratio` | Filled by hand from EGX disclosures; builds the adjustment factor. |
+| `index_prices_daily` | index × day | `index_code` = `EGX30`, OHLC, volume | Benchmark |
+
+### Quality flags (`stock_prices_daily.quality_flag`, several joined by `|`)
+
+| Flag | Meaning | Effect |
+|---|---|---|
+| `OK` | passed all checks | used |
+| `MISSING_OPEN` | source had no open price | used, open = NULL |
+| `ZERO_VOLUME` | no trading that day | used |
+| `INVALID_OHLC_RANGE` | e.g. high below close | used; check before candle features |
+| `SERIES_RESTART` | first day back in EGX100 after a gap > 10 days | used; starts a new Qlib symbol (`TICKER_S1`) |
+| `PRICE_JUMP_REVIEW` | > 35 % move between consecutive days | used until reviewed; see `docs/data_quality/` |
+| `PENDING_BASIS` | supplemental rows with unverified price basis | **not used** (`is_usable = false`) |
+
+## News and NLP
+
+| Table | One row = | Notes |
+|---|---|---|
+| `news_sources` | a website | Amwal Al Ghad, Al Mal, ... |
+| `news_articles` | an article | `url` unique; `published_at` stored with timezone |
+| `article_companies` | article × company it mentions | `match_method`: alias_exact / ner / llm / manual |
+| `nlp_models` | a sentiment model version | exactly one `is_active` |
+| `article_sentiment` | article × company × model | `score` in [-1, 1], `passed_guardrails` |
+
+## Model outputs
+
+| Table | One row = |
+|---|---|
+| `model_runs` | one training/backtest run (A or B), with config and metrics |
+| `predictions` | run × stock × day: score and rank |
+
+## Views
+
+| View | What it gives |
+|---|---|
+| `v_article_effective_date` | first trading day each article can affect (after 14:30 Cairo → next day) |
+| `v_daily_sentiment` | per stock per day: `sent_mean`, `news_count` (active model, guardrails passed) |
+| `v_price_factor` | adjustment factor per stock per day from `corporate_actions` |
+| `v_qlib_daily` | everything Qlib needs: adjusted OHLCV + factor + sentiment, one symbol per membership stretch |

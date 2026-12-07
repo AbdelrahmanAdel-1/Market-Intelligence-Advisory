@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "egx_mi"
+version = "0.1.0"
+description = "Market Intelligence & Advisory: Arabic financial-news sentiment for EGX stock selection"
+requires-python = ">=3.9"
+dependencies = [
+    "pandas>=2.0",
+    "numpy",
+    "psycopg[binary]>=3.1",
+    "python-dotenv",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+model = ["pyqlib", "lightgbm"]
+scrape = ["requests", "beautifulsoup4", "lxml"]
+nlp = ["transformers", "torch"]
+dev = ["pytest", "ruff"]
+all = ["egx_mi[model,scrape,nlp,dev]"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

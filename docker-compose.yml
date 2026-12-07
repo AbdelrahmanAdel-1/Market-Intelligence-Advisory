@@ -1,0 +1,20 @@
+# Local PostgreSQL for the whole team: same version, same settings on every laptop.
+#   docker compose up -d        start
+#   docker compose down         stop (data is kept in the pgdata volume)
+# The first start runs db/schema.sql automatically.
+services:
+  postgres:
+    image: postgres:16
+    container_name: egx_postgres
+    env_file: .env
+    environment:
+      TZ: Africa/Cairo
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,24 @@
+# secrets
+.env
+
+# data never goes into git (too big, and some sources have terms of use)
+data/**
+!data/README.md
+
+# Qlib run outputs
+mlruns/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
