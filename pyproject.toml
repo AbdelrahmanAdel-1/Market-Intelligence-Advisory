@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "egx_mi"
 version = "0.1.0"
 description = "Market Intelligence & Advisory: Arabic financial-news sentiment for EGX stock selection"
-requires-python = ">=3.9"
+requires-python = ">=3.10,<3.11"
 dependencies = [
     "pandas>=2.0",
     "numpy",
