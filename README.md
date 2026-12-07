@@ -79,15 +79,20 @@ Or simply run `.\scripts\setup.ps1`.
 ### Database: option 1, Docker (recommended: identical for everyone)
 
 ```powershell
-docker compose up -d              # PostgreSQL 16; creates all tables on first start
+docker compose up -d              # PostgreSQL 17, then Flyway applies database/migrations/
 ```
 
 ### Database: option 2, PostgreSQL installed on Windows
 
-Create a database called `egx_gp`, put its connection string in `.env` as `PG_DSN`, then:
+Create a database called `egx_gp`, put its connection string in `.env` as `PG_DSN`, then apply
+the migrations in order (versioned files first, `R__views.sql` last):
 ```powershell
-psql -d egx_gp -f db/schema.sql
+Get-ChildItem database\migrations\V*.sql | Sort-Object { [int]($_.BaseName -replace '^V(\d+)__.*','$1') } |
+  ForEach-Object { psql -d egx_gp -v ON_ERROR_STOP=1 -f $_.FullName }
+psql -d egx_gp -v ON_ERROR_STOP=1 -f database\migrations\R__views.sql
 ```
+Without Docker, Flyway does not track this database: after `git pull`, apply any new `V*.sql`
+yourself (and re-run `R__views.sql` if it changed).
 
 ## Load the data
 
