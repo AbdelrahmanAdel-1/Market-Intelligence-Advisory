@@ -65,11 +65,14 @@ egx-market-intelligence/
 
 ## Setup (once per laptop)
 
-Python 3.10 is the safest choice for Qlib. Commands are for Windows PowerShell;
-on macOS/Linux use `source .venv/bin/activate` and `cp`.
+**The team uses Python 3.10** (the safest choice for Qlib; CI runs 3.10 too).
+`pyproject.toml` pins `requires-python = ">=3.10,<3.11"`, so installing with any
+other version fails. Install it with `winget install -e --id Python.Python.3.10`
+(or from python.org). Commands are for Windows PowerShell; on macOS/Linux use
+`python3.10 -m venv .venv`, `source .venv/bin/activate` and `cp`.
 
 ```powershell
-python -m venv .venv
+py -3.10 -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[model,dev]"     # add scrape / nlp extras when you work on those: ".[all]"
 copy .env.example .env            # then edit the password if you want
