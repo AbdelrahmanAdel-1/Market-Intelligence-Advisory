@@ -15,4 +15,4 @@ One PostgreSQL database for quantitative and news data. Files for Qlib are expor
 - Views make the leakage rules (14:30 news cut-off) part of the database, not of each script.
 
 ## Consequences
-Schema changes go through `db/schema.sql` and `docs/data_dictionary.md` together.
+Schema changes go through a new Flyway migration in `database/migrations/` and `docs/data_dictionary.md` together.

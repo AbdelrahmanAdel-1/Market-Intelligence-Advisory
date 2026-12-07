@@ -1,6 +1,6 @@
 # Data dictionary
 
-Full definitions: `db/schema.sql`. This page explains what each table is for.
+Full definitions: `database/migrations/`. This page explains what each table is for.
 
 ## Quantitative data
 

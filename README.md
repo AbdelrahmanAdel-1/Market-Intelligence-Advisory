@@ -25,11 +25,11 @@ PostgreSQL is the single source of truth. Everything else can be rebuilt from it
 ```
 egx-market-intelligence/
 ├── README.md · CONTRIBUTING.md        start here · team rules and who owns what
-├── docker-compose.yml                 PostgreSQL 16 for everyone
+├── docker-compose.yml                 PostgreSQL 17 + Flyway for everyone
 ├── pyproject.toml · .env.example      packages · database connection (copy to .env)
 ├── config/settings.yaml               paths, market hours, data-quality thresholds
+├── database/migrations/               Flyway migrations: all tables (V*.sql) and views (R__views.sql)
 ├── db/
-│   ├── schema.sql                     all tables and views
 │   └── queries/                       health checks · manual corrections (with evidence)
 ├── src/egx_mi/
 │   ├── ingestion/

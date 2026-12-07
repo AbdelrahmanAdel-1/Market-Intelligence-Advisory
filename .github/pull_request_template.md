@@ -6,6 +6,6 @@
 ## Checklist
 - [ ] Runs locally; `pytest` passes
 - [ ] No secrets, no files from `data/`
-- [ ] Schema changed? `db/schema.sql` **and** `docs/data_dictionary.md` updated
+- [ ] Schema changed? new migration in `database/migrations/` **and** `docs/data_dictionary.md` updated
 - [ ] Data fixed by hand? Added to `db/queries/corrections.sql` with an evidence link
 - [ ] Related requirement / issue: FR-__ / #__
