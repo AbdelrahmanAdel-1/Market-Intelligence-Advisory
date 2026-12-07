@@ -1,5 +1,5 @@
 # 0001 - PostgreSQL for all project data
-Date: 2026-12-07   Status: accepted (replaces the earlier MongoDB plan); schema workflow replaced by 0004
+Date: 2026-12-07   Status: accepted (replaces the earlier MongoDB plan)
 
 ## Context
 We store daily prices for ~150 companies, an index, news articles, sentiment scores and model outputs.
@@ -15,5 +15,4 @@ One PostgreSQL database for quantitative and news data. Files for Qlib are expor
 - Views make the leakage rules (14:30 news cut-off) part of the database, not of each script.
 
 ## Consequences
-Schema changes go through a Flyway migration in `db/migration/` and `docs/data_dictionary.md` together
-(originally `db/schema.sql`; see 0004).
+Schema changes go through `db/schema.sql` and `docs/data_dictionary.md` together.

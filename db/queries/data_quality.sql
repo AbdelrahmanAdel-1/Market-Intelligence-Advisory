@@ -1,9 +1,5 @@
 -- Quick health checks. Run:  psql "$PG_DSN" -f db/queries/data_quality.sql
 
--- Structure: expect 19 BASE TABLE (18 project tables + flyway_schema_history) and 4 VIEW
-SELECT table_type, count(*) FROM information_schema.tables
-WHERE table_schema = 'public' GROUP BY table_type ORDER BY table_type;
-
 -- Row counts per table
 SELECT 'companies' t, count(*) FROM companies UNION ALL
 SELECT 'stock_prices_daily', count(*) FROM stock_prices_daily UNION ALL

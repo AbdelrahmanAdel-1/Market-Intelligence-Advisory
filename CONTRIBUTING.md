@@ -24,22 +24,6 @@
 - Open a pull request; at least one teammate reviews it; CI must be green.
 - Small PRs are reviewed quickly; big ones sit for days.
 
-## Database changes (Flyway)
-The schema lives in `db/migration/` and is applied by Flyway on `docker compose up -d`
-(how-to in `README.md`, reasons in `docs/decisions/0004-flyway-migrations.md`).
-- **Next number.** A new change is a new file `V<next>__<what_it_does>.sql`. Check `main` for the
-  highest number first; if two open PRs take the same number, the second one renumbers before merging.
-- **Never edit an applied migration.** Once a V file is on `main`, it is frozen: Flyway checksums it, and
-  everyone's database fails validation if it changes. To fix a mistake, write another migration.
-- **Views go in `R__views.sql`.** Never create or change a view in a V file. Keep the views in
-  dependency order (`DROP ... CASCADE` at the top, then `CREATE VIEW`).
-- **One PR per schema change**, containing the migration, the refreshed `db/schema_snapshot.sql`
-  (`.\scripts\dump_schema.ps1`) and the matching `docs/data_dictionary.md` update.
-- **Structure only.** Migrations never insert or fix data: loading belongs to the loader, and fixes go in
-  `db/queries/corrections.sql`.
-- **No `BEGIN`/`COMMIT`** in migrations: Flyway runs each file in its own transaction.
-- Never run `flyway clean` (it is disabled) or edit `flyway_schema_history` by hand.
-
 ## Commit messages
 Short and specific: `Add Al Mal listing-page parser`, `Fix ASPI placeholder rows in corrections.sql`.
 

@@ -1,7 +1,6 @@
 # Data dictionary
 
-Full definitions: the Flyway migrations in `db/migration/` (read-only snapshot: `db/schema_snapshot.sql`).
-This page explains what each table is for. Update it in the same PR as any new migration.
+Full definitions: `db/schema.sql`. This page explains what each table is for.
 
 ## Quantitative data
 

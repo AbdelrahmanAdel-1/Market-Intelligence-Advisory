@@ -86,7 +86,7 @@ TODO: availability of daily price source, news site stability, LLM/compute acces
 | NFR-7 Usability | TODO: dashboard requirements |
 
 ## 5. Data requirements
-See `docs/data_dictionary.md` and the Flyway migrations in `db/migration/`.
+See `docs/data_dictionary.md` and `db/schema.sql`.
 
 ## 6. External interfaces
 TODO: news websites, price source, LLM endpoint, dashboard ↔ database.
