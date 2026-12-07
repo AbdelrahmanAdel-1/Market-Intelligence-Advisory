@@ -91,8 +91,9 @@ psql -d egx_gp -f db/schema.sql
 
 ## Load the data
 
-1. Unzip the price data into `data/raw/quant/` so you have
-   `data/raw/quant/stock_prices/by_period/...` and `data/raw/quant/EGX30_INDEX/...`
+1. Put the 22 price files the loader reads into `data/raw/quant/`, in the layout shown in
+   `docs/team_data_setup.md`. The recovery/audit files belong in `data/archive/quant_recovery/`
+   (optional; the loader never reads them).
 2. Check it without touching the database (optional):
    ```powershell
    python -m egx_mi.ingestion.quant.load_quant_data --csv-only
@@ -137,5 +138,7 @@ Full rules and ownership: `CONTRIBUTING.md`.
 
 - Never commit `.env` or anything in `data/`.
 - One branch per task; merge through pull requests.
-- New tables or columns: change `db/schema.sql` and `docs/data_dictionary.md` in the same commit.
+- New tables or columns: add a new Flyway migration in `database/migrations/` (next number, e.g.
+  `V6__short_description.sql`; views go in `R__views.sql`) and update `docs/data_dictionary.md` in
+  the same commit. Never edit a migration that has already been pushed.
 - Pipeline code lives in `src/egx_mi/`; notebooks are for exploration only.
