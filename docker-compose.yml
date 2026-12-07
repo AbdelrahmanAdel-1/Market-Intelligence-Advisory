@@ -1,20 +1,47 @@
-# Local PostgreSQL for the whole team: same version, same settings on every laptop.
-#   docker compose up -d        start
-#   docker compose down         stop (data is kept in the pgdata volume)
-# The first start runs db/schema.sql automatically.
+
 services:
-  postgres:
-    image: postgres:16
-    container_name: egx_postgres
-    env_file: .env
-    environment:
-      TZ: Africa/Cairo
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+  db:
+    image: postgres:17
+    container_name: egx-postgres
     restart: unless-stopped
 
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - egx_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  flyway:
+    image: flyway/flyway:13.12.1
+    container_name: egx-flyway
+    restart: "no"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    volumes:
+      - ./database/migrations:/flyway/sql:ro
+
+    command:
+      - -url=jdbc:postgresql://db:5432/${POSTGRES_DB}
+      - -user=${POSTGRES_USER}
+      - -password=${POSTGRES_PASSWORD}
+      - -locations=filesystem:/flyway/sql
+      - migrate
+
 volumes:
-  pgdata:
+  egx_postgres_data:
