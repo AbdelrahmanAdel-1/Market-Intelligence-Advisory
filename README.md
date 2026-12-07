@@ -71,7 +71,7 @@ on macOS/Linux use `source .venv/bin/activate` and `cp`.
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
-pip install -e ".[model,dev]"     # add scrape / nlp extras when you work on those: ".[all]"
+pip install -r requirements.txt   # exact versions everyone uses; extras later: pip install -e ".[model]"
 copy .env.example .env            # then edit the password if you want
 ```
 Or simply run `.\scripts\setup.ps1`.
