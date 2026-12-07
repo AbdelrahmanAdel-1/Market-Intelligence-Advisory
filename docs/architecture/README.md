@@ -60,7 +60,7 @@ erDiagram
     companies ||--o{ predictions : "ranked"
 ```
 
-Full definitions: `db/schema.sql`. Column-level explanations: `docs/data_dictionary.md`.
+Full definitions: `db/migration/` (Flyway; snapshot in `db/schema_snapshot.sql`). Column-level explanations: `docs/data_dictionary.md`.
 
 ## Key rules
 - PostgreSQL is the single source of truth; Qlib files are rebuilt from it.
