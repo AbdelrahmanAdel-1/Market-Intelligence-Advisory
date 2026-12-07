@@ -1,0 +1,75 @@
+{
+  "_comment": "Expected state of the quantitative data after: Flyway migrations + loader + db/queries/corrections.sql. Checked by scripts/verify_db.ps1. Update ONLY with `python -m egx_mi.ingestion.quant.verify_db --write`, in the same PR as the change that alters the data (CONTRIBUTING.md).",
+  "fingerprint_method": "md5(string_agg(ROW(cols)::text, E'\\n' ORDER BY key COLLATE \"C\")), v1",
+  "recorded_at": "2026-12-07",
+  "data_manifest": "db/data_manifest.csv",
+  "app_table_count": 18,
+  "tables": {
+    "data_sources": {
+      "rows": 5,
+      "fingerprint": "a79a1c971a366e5c99601592251d7436"
+    },
+    "companies": {
+      "rows": 153,
+      "fingerprint": "46721230c7fb1a53b8f59012d2e00135"
+    },
+    "company_aliases": {
+      "rows": 640,
+      "fingerprint": "72a2a25a62769b58183f344095df5e00"
+    },
+    "index_periods": {
+      "rows": 11,
+      "fingerprint": "dae67090eb5e2a751a69468afde45efe"
+    },
+    "index_constituents": {
+      "rows": 1099,
+      "fingerprint": "20c56ce51d315be6d96834d37a236a49"
+    },
+    "trading_calendar": {
+      "rows": 1290,
+      "fingerprint": "7ee781bdda1e8dde3332ee3d5aa48987"
+    },
+    "stock_prices_daily": {
+      "rows": 128321,
+      "fingerprint": "2bcd9a27db91b8a24ed1e72ca5b10023"
+    },
+    "corporate_actions": {
+      "rows": 0,
+      "fingerprint": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "index_prices_daily": {
+      "rows": 1289,
+      "fingerprint": "972758b2008aaec3f44520af785db970"
+    }
+  },
+  "checks": {
+    "stock_rows_usable": 128097,
+    "stock_rows_not_usable": 224,
+    "stock_quality_flags": {
+      "INVALID_OHLC_RANGE": 29,
+      "MISSING_OPEN": 526,
+      "OK": 127382,
+      "PENDING_BASIS": 224,
+      "PRICE_JUMP_REVIEW": 6,
+      "SERIES_RESTART": 86,
+      "ZERO_VOLUME": 86
+    },
+    "egx30_quality_flags": {
+      "INVALID_OHLC_RANGE": 132,
+      "OK": 1157
+    },
+    "egx100_members_per_period": {
+      "Pre_Feb_2022": 100,
+      "Post_Feb_2022": 97,
+      "Post_Aug_2022": 98,
+      "Post_Feb_2023": 98,
+      "Post_Aug_2023": 100,
+      "Post_Feb_2024": 100,
+      "Post_Aug_2024": 101,
+      "Post_Feb_2025": 101,
+      "Post_Aug_2025": 102,
+      "Post_Feb_2026": 101,
+      "Post_Sep_2026": 101
+    }
+  }
+}

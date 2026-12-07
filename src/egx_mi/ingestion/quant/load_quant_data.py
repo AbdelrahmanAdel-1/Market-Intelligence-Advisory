@@ -12,6 +12,10 @@ Defaults come from config/settings.yaml and .env:
 Options:
     --data-dir PATH   use another data folder
     --csv-only        write cleaned tables to data/interim/clean_quant/ instead of loading
+    --replace         reload into a database that already has the quant data: in ONE transaction,
+                      empty the quantitative tables, load again and re-apply db/queries/corrections.sql.
+                      News, sentiment and prediction rows that reference companies would be deleted with
+                      them, so it refuses when any exist, unless you also pass --confirm-delete-dependent.
 """
 import argparse
 import io
@@ -22,7 +26,7 @@ import pandas as pd
 
 ARABIC = re.compile(r"[؀-ۿ]")
 ID_WITH_ISIN = re.compile(r"^EGXCO_(EGS[0-9A-Z]{9})$")
-from egx_mi.config import SETTINGS, path, pg_dsn
+from egx_mi.config import ROOT, SETTINGS, path, pg_dsn
 from egx_mi.ingestion.quant.raw_inputs import index_file, pending_files, period_manifest_file, stock_price_files
 
 JUMP_THRESHOLD = SETTINGS["data_quality"]["jump_threshold"]            # consecutive-day move -> manual review
@@ -233,14 +237,57 @@ def report(tables):
 # ---------------------------------------------------------------------------
 # Load
 # ---------------------------------------------------------------------------
-def copy_into_postgres(tables, dsn):
+CORRECTIONS = ROOT / "db" / "queries" / "corrections.sql"
+# Emptied by --replace: everything the loader writes, plus corporate_actions (filled only by corrections.sql).
+QUANT_TABLES = ["data_sources", "companies", "company_aliases", "index_periods", "index_constituents",
+                "trading_calendar", "stock_prices_daily", "corporate_actions", "index_prices_daily"]
+
+# Every table that (directly or through another table) references a quant table but is not one itself,
+# e.g. article_companies -> companies, article_sentiment -> article_companies, predictions -> companies.
+# Found from the live foreign keys, so a table added by a future migration is covered automatically.
+DEPENDENT_TABLES_SQL = """
+WITH RECURSIVE dep(tbl) AS (
+    SELECT c.conrelid::regclass::text FROM pg_constraint c
+    WHERE c.contype = 'f' AND c.confrelid::regclass::text = ANY(%(quant)s)
+  UNION
+    SELECT c.conrelid::regclass::text FROM pg_constraint c JOIN dep ON c.confrelid::regclass::text = dep.tbl
+    WHERE c.contype = 'f'
+)
+SELECT tbl FROM dep WHERE tbl <> ALL(%(quant)s) ORDER BY tbl"""
+
+
+def empty_quant_tables(cur, confirm_delete_dependent):
+    """Inside the caller's transaction: TRUNCATE the quant tables (after checking what would go with them)."""
+    cur.execute(DEPENDENT_TABLES_SQL, {"quant": QUANT_TABLES})
+    dependent = {}
+    for (t,) in cur.fetchall():
+        cur.execute(f"SELECT count(*) FROM {t}")
+        dependent[t] = cur.fetchone()[0]
+    in_use = {t: n for t, n in dependent.items() if n}
+    if in_use:
+        listing = ", ".join(f"{t} ({n:,} rows)" for t, n in in_use.items())
+        if not confirm_delete_dependent:
+            raise SystemExit(f"Refusing to --replace: these rows reference the companies and would be DELETED: "
+                             f"{listing}. Back up first (scripts/backup_db.ps1), then re-run with "
+                             f"--replace --confirm-delete-dependent if you really mean it. Nothing was changed.")
+        print(f"  --confirm-delete-dependent: also deleting {listing}")
+    # RESTART IDENTITY: serial ids (company_aliases.alias_id ...) start from 1 again, exactly like a fresh load.
+    # CASCADE: required because other tables have foreign keys to these (checked above).
+    cur.execute(f"TRUNCATE {', '.join(QUANT_TABLES)} RESTART IDENTITY CASCADE")
+    print(f"  emptied {len(QUANT_TABLES)} quant tables" + (f" + {len(dependent)} dependent tables ({sum(dependent.values()):,} rows)" if dependent else ""))
+
+
+def copy_into_postgres(tables, dsn, replace=False, confirm_delete_dependent=False):
+    """Load all tables in one transaction. With replace=True: empty first, re-apply corrections.sql after."""
     import psycopg
-    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:   # one transaction: commit at the end, rollback on any error
+        if replace:
+            empty_quant_tables(cur, confirm_delete_dependent)
         for name, df in tables.items():
             cur.execute(f"SELECT count(*) FROM {name}")
             if cur.fetchone()[0]:
-                raise SystemExit(f"Table {name} already has data. To reload, reset the database first "
-                                 "(see README: 'Reset the database').")
+                raise SystemExit(f"Table {name} already has data. To reload, use --replace, or reset the "
+                                 "database first (see README: 'Reset the database').")
             buf = io.StringIO()
             df.to_csv(buf, index=False)
             buf.seek(0)
@@ -251,6 +298,9 @@ def copy_into_postgres(tables, dsn):
         # keep SERIAL counters in sync after inserting explicit ids
         for tbl, col in [("data_sources", "source_id"), ("index_periods", "period_id")]:
             cur.execute(f"SELECT setval(pg_get_serial_sequence('{tbl}','{col}'), (SELECT max({col}) FROM {tbl}))")
+        if replace:
+            cur.execute(CORRECTIONS.read_text(encoding="utf-8"))
+            print(f"  re-applied {CORRECTIONS.relative_to(ROOT).as_posix()}")
         conn.commit()
 
 
@@ -258,7 +308,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", default=str(path("raw_quant")))
     ap.add_argument("--csv-only", action="store_true", help="write cleaned tables to data/interim/clean_quant")
+    ap.add_argument("--replace", action="store_true",
+                    help="empty the quant tables, reload and re-apply corrections.sql, all in one transaction")
+    ap.add_argument("--confirm-delete-dependent", action="store_true",
+                    help="with --replace: also delete news/sentiment/prediction rows that reference companies")
     args = ap.parse_args()
+    if args.confirm_delete_dependent and not args.replace:
+        ap.error("--confirm-delete-dependent only makes sense with --replace")
 
     tables = build_tables(args.data_dir)
     report(tables)
@@ -271,9 +327,10 @@ def main():
         print(f"\nWrote {out}")
         return
 
-    print("\nLoading into PostgreSQL ...")
-    copy_into_postgres(tables, pg_dsn())
-    print("Done.")
+    print("\nReplacing the quant data in PostgreSQL (one transaction) ..." if args.replace
+          else "\nLoading into PostgreSQL ...")
+    copy_into_postgres(tables, pg_dsn(), replace=args.replace, confirm_delete_dependent=args.confirm_delete_dependent)
+    print("Done." + (" Now run .\\scripts\\verify_db.ps1" if args.replace else ""))
 
 
 if __name__ == "__main__":
