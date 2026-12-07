@@ -25,11 +25,12 @@ PostgreSQL is the single source of truth. Everything else can be rebuilt from it
 ```
 egx-market-intelligence/
 ├── README.md · CONTRIBUTING.md        start here · team rules and who owns what
-├── docker-compose.yml                 PostgreSQL 16 for everyone
+├── docker-compose.yml                 PostgreSQL 16 + Flyway migrations for everyone
 ├── pyproject.toml · .env.example      packages · database connection (copy to .env)
 ├── config/settings.yaml               paths, market hours, data-quality thresholds
 ├── db/
-│   ├── schema.sql                     all tables and views
+│   ├── migration/                     Flyway migrations: every table, index and view
+│   ├── schema_snapshot.sql            generated read-only snapshot (scripts/dump_schema.ps1)
 │   └── queries/                       health checks · manual corrections (with evidence)
 ├── src/egx_mi/
 │   ├── ingestion/
@@ -82,17 +83,60 @@ Or simply run `.\scripts\setup.ps1`.
 ### Database: option 1, Docker (recommended: identical for everyone)
 
 ```powershell
-docker compose up -d              # PostgreSQL 16; creates all tables on first start
+docker compose up -d              # starts PostgreSQL 16, then Flyway applies db/migration/
+docker compose logs flyway        # should end with "Successfully applied ..." or "Schema ... is up to date"
 ```
+
+`docker compose up -d` runs Flyway every time: it applies only migrations that are new, so it is
+safe to run again after every `git pull`.
 
 ### Database: option 2, PostgreSQL installed on Windows
 
-Create a database called `egx_gp`, put its connection string in `.env` as `PG_DSN`, then:
+Create a database called `egx_gp`, put its connection string in `.env` as `PG_DSN`, then let the
+Flyway container build the tables in it (Docker is still needed for Flyway itself):
 ```powershell
-psql -d egx_gp -f db/schema.sql
+docker compose run --rm --no-deps -e FLYWAY_URL=jdbc:postgresql://host.docker.internal:5432/egx_gp flyway migrate
 ```
 
+### Check the database
+
+```powershell
+docker exec egx_postgres psql -U gp -d egx_gp -c "SELECT table_type, count(*) FROM information_schema.tables WHERE table_schema = 'public' GROUP BY 1"
+```
+Expected: **19 BASE TABLE** (18 project tables + `flyway_schema_history`) and **4 VIEW**.
+
+## Database migrations (Flyway)
+
+The structure of the database (tables, indexes, constraints, views) is defined **only** by the
+files in `db/migration/`. Data is not: the loader and `db/queries/corrections.sql` fill the tables
+after Flyway has created them. Why: `docs/decisions/0004-flyway-migrations.md`.
+
+| File | Creates |
+|---|---|
+| `V1__reference_and_companies.sql` | data_sources, companies, company_aliases |
+| `V2__index_membership_calendar.sql` | index_periods, index_constituents, trading_calendar |
+| `V3__market_prices.sql` | stock_prices_daily, corporate_actions, index_prices_daily |
+| `V4__news_and_nlp.sql` | news_sources, news_articles, article_companies, nlp_models, article_sentiment, review_queue, human_labels |
+| `V5__model_outputs.sql` | model_runs, predictions |
+| `R__views.sql` | all 4 views (re-applied whenever the file changes) |
+
+See which migrations are applied:
+```powershell
+docker compose run --rm flyway info     # every row should say Success
+```
+
+Add a migration (for example, a new column):
+1. Create the next number: `db/migration/V6__add_sector_to_companies.sql`
+   (`V<next number>__<what_it_does>.sql`, two underscores). Never edit a V file that is already on `main`.
+2. Views: edit `db/migration/R__views.sql` instead; Flyway re-runs it when it changes.
+3. Apply it locally: `docker compose up -d`, then `docker compose run --rm flyway info`.
+4. Refresh the snapshot: `.\scripts\dump_schema.ps1` (updates `db/schema_snapshot.sql`).
+5. Update `docs/data_dictionary.md` in the same pull request. Rules: `CONTRIBUTING.md`.
+
 ## Load the data
+
+The loader only loads data: the tables must already exist, so run `docker compose up -d` first
+(Flyway creates them).
 
 1. Unzip the price data into `data/raw/quant/` so you have
    `data/raw/quant/stock_prices/by_period/...` and `data/raw/quant/EGX30_INDEX/...`
@@ -124,7 +168,7 @@ Before trusting the backtest, set real EGX trading costs and the price-limit rul
 
 ```powershell
 docker compose down -v            # deletes the data volume
-docker compose up -d              # fresh empty schema
+docker compose up -d              # fresh database; Flyway recreates every table and view
 ```
 
 ## Data quality
@@ -140,5 +184,5 @@ Full rules and ownership: `CONTRIBUTING.md`.
 
 - Never commit `.env` or anything in `data/`.
 - One branch per task; merge through pull requests.
-- New tables or columns: change `db/schema.sql` and `docs/data_dictionary.md` in the same commit.
+- New tables or columns: a new Flyway migration in `db/migration/` plus `docs/data_dictionary.md`, in the same PR.
 - Pipeline code lives in `src/egx_mi/`; notebooks are for exploration only.
