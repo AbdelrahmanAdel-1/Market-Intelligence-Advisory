@@ -14,9 +14,7 @@ Options:
     --csv-only        write cleaned tables to data/interim/clean_quant/ instead of loading
 """
 import argparse
-import glob
 import io
-import os
 import re
 
 import numpy as np
@@ -25,6 +23,7 @@ import pandas as pd
 ARABIC = re.compile(r"[؀-ۿ]")
 ID_WITH_ISIN = re.compile(r"^EGXCO_(EGS[0-9A-Z]{9})$")
 from egx_mi.config import SETTINGS, path, pg_dsn
+from egx_mi.ingestion.quant.raw_inputs import index_file, pending_files, period_manifest_file, stock_price_files
 
 JUMP_THRESHOLD = SETTINGS["data_quality"]["jump_threshold"]            # consecutive-day move -> manual review
 MAX_NORMAL_GAP_DAYS = SETTINGS["data_quality"]["max_normal_gap_days"]  # longer gap = series restart
@@ -35,25 +34,22 @@ PERIOD_FROM_FOLDER = re.compile(r"^(.+?_\d{4})_\d{4}-\d{2}-\d{2}_to_")   # folde
 # Read
 # ---------------------------------------------------------------------------
 def read_stock_files(data_dir):
-    base = os.path.join(data_dir, "stock_prices", "by_period")
+    # File lists come from raw_inputs (sorted, LEGACY folder skipped) so they match db/data_manifest.csv.
     frames = []
-    for path in sorted(glob.glob(os.path.join(base, "*", "daily_stock_prices.csv"))):
-        folder = os.path.basename(os.path.dirname(path))
-        if "LEGACY" in folder:          # one-day duplicate of Pre_Feb_2022 (rounded values) -> skip
-            continue
-        d = pd.read_csv(path, encoding="utf-8-sig", dtype=str)
-        d["period_name"] = PERIOD_FROM_FOLDER.match(folder).group(1)
+    for f in stock_price_files(data_dir):
+        d = pd.read_csv(f, encoding="utf-8-sig", dtype=str)
+        d["period_name"] = PERIOD_FROM_FOLDER.match(f.parent.name).group(1)
         frames.append(d)
     prices = pd.concat(frames, ignore_index=True)
 
     pending = []
-    for path in glob.glob(os.path.join(base, "*", "supplemental_price_basis_pending.csv")):
-        d = pd.read_csv(path, encoding="utf-8-sig", dtype=str)
-        d["period_name"] = PERIOD_FROM_FOLDER.match(os.path.basename(os.path.dirname(path))).group(1)
+    for f in pending_files(data_dir):
+        d = pd.read_csv(f, encoding="utf-8-sig", dtype=str)
+        d["period_name"] = PERIOD_FROM_FOLDER.match(f.parent.name).group(1)
         pending.append(d)
     pending = pd.concat(pending, ignore_index=True) if pending else pd.DataFrame()
 
-    manifest = pd.read_csv(os.path.join(base, "period_manifest.csv"), encoding="utf-8-sig")
+    manifest = pd.read_csv(period_manifest_file(data_dir), encoding="utf-8-sig")
     return prices, pending, manifest
 
 
@@ -176,7 +172,7 @@ def parse_volume(v):
 
 
 def clean_index(data_dir):
-    d = pd.read_csv(os.path.join(data_dir, "EGX30_INDEX", "EGX30_all_daily.csv"), encoding="utf-8-sig", dtype=str)
+    d = pd.read_csv(index_file(data_dir), encoding="utf-8-sig", dtype=str)
     num = lambda s: pd.to_numeric(s.str.replace(",", "", regex=False), errors="coerce")
     return pd.DataFrame({
         "index_code": "EGX30",
