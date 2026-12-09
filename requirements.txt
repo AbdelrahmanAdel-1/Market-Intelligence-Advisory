@@ -1,7 +1,7 @@
 # Exact package versions the project is tested with (Python 3.10, Windows).
 # Install:  pip install -r requirements.txt
 # The last line also installs this project (egx_mi) so `python -m egx_mi...` works.
-# Model / scraping / NLP extras are not pinned yet: pip install -e ".[model]" etc. when you need them.
+# Qlib + LightGBM (Model A/B) are pinned below; scraping / NLP extras are not pinned yet.
 
 colorama==0.4.6
 exceptiongroup==1.3.2
@@ -23,5 +23,9 @@ six==1.17.0
 tomli==2.5.0
 typing_extensions==4.16.0
 tzdata==2026.6
+
+# modelling (dump_bin.py in tools/qlib_scripts/ is from the matching Qlib v0.9.7)
+pyqlib==0.9.7
+lightgbm==4.7.0
 
 -e .

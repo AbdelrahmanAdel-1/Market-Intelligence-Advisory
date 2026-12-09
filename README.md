@@ -59,6 +59,7 @@ egx-market-intelligence/
 ├── notebooks/                         exploration only
 ├── scripts/                           Windows helpers: setup, load data, reset DB
 ├── tests/                             pytest (runs on GitHub for every PR)
+├── tools/qlib_scripts/                dump_bin.py from Qlib v0.9.7 (MIT), used by qlib_export
 └── data/                              local only, never in git
 ```
 ✅ working · 🟨 started · ⬜ to build
@@ -71,7 +72,7 @@ on macOS/Linux use `source .venv/bin/activate` and `cp`.
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt   # exact versions everyone uses; extras later: pip install -e ".[model]"
+pip install -r requirements.txt   # exact versions everyone uses, including Qlib 0.9.7 + LightGBM
 copy .env.example .env            # then edit the password if you want
 ```
 Or simply run `.\scripts\setup.ps1`.
@@ -117,12 +118,23 @@ unrecoverable missing-open rows unusable; V9 adds 1,125 `WARMUP_ONLY` rows (15 P
 
 ## Run the models
 
+Export the database to Qlib's format. `dump_bin.py` (Qlib's converter) is already in
+`tools/qlib_scripts/`, matching the installed Qlib 0.9.7, so there is nothing to clone.
+
 ```powershell
-git clone https://github.com/microsoft/qlib.git ..\qlib          # only for scripts/dump_bin.py
-python -m egx_mi.features.qlib_export --dump-bin ..\qlib\scripts\dump_bin.py
+# POC (current focus): 15 companies, Aug 2021 - Jul 2022, price data only (Model A)
+python -m egx_mi.features.qlib_export --poc --dump-bin
+#   -> data/qlib/egx_poc/, universe `poc15` (every stock 2021-08-01 .. 2022-07-31);
+#      Apr-Jul 2021 WARMUP_ONLY rows are in the data for 60-day look-back only
+
+# Full EGX100 export (all periods, with sentiment columns for Model B)
+python -m egx_mi.features.qlib_export --dump-bin
 qrun qlib_workflows/model_a.yaml
 qrun qlib_workflows/model_b.yaml                                  # once sentiment data exists
 ```
+
+If `pip install` fails with "No space left on device" while drive D has space, point the
+temporary folder there first: `$env:TMP='D:\pip-tmp'; $env:TEMP='D:\pip-tmp'; pip install --no-cache-dir -r requirements.txt`.
 
 Before trusting the backtest, set real EGX trading costs and the price-limit rule in both yaml files (marked `TODO`).
 

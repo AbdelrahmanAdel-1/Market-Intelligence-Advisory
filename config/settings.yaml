@@ -5,6 +5,15 @@ paths:
   raw_news: data/raw/news
   qlib_csv: data/processed/qlib_csv    # per-symbol CSVs exported from PostgreSQL
   qlib_data: data/qlib/egx             # Qlib binary format (output of dump_bin)
+  qlib_csv_poc: data/processed/qlib_csv_poc   # POC export (qlib_export --poc)
+  qlib_data_poc: data/qlib/egx_poc
+  dump_bin: tools/qlib_scripts/dump_bin.py    # from microsoft/qlib v0.9.7 (matches pyqlib 0.9.7)
+
+poc:                                   # proof of concept: 15 companies, quant only (Model A)
+  start: "2021-08-01"                  # first sample day; every segment starts on/after this
+  end: "2022-07-31"
+  warmup_start: "2021-04-01"           # WARMUP_ONLY rows (V9): look-back for 60-day features only
+  instruments: poc15                   # data/qlib/egx_poc/instruments/poc15.txt
 
 market:
   timezone: Africa/Cairo
