@@ -111,3 +111,17 @@ def test_abuk_feature_generation(features):
     assert abuk.shape == (POC["eval_days"], 157)
     assert abuk.index.min() == pd.Timestamp(POC["start"]) and abuk.index.max() == pd.Timestamp(POC["end"])
     assert not abuk.filter(regex="60$").iloc[0].isna().any()
+
+
+def test_true_opens_throughout_poc_year(features):
+    """V10: from Feb 2022 the open must be the true open, not the previous close."""
+    from qlib.data import D
+
+    px = D.features(sorted(POC["companies"]), ["$open", "Ref($close, 1)"],
+                    start_time=POC["start"], end_time=POC["end"])
+    fake = (px["$open"] - px["Ref($close, 1)"]).abs() < 1e-6
+    dates = px.index.get_level_values("datetime")
+    first_half = fake[dates < pd.Timestamp("2022-02-01")].mean()
+    second_half = fake[dates >= pd.Timestamp("2022-02-01")].mean()
+    assert second_half < 0.2, f"{second_half:.0%} of Feb-Jul 2022 opens equal the previous close"
+    assert abs(second_half - first_half) < 0.1

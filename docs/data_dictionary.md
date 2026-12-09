@@ -26,6 +26,7 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 | `SERIES_RESTART` | first day back in EGX100 after a gap > 10 days | used; starts a new Qlib symbol (`TICKER_S1`) |
 | `PRICE_JUMP_REVIEW` | > 35 % move between consecutive days | used until reviewed; see `docs/data_quality/` |
 | `PENDING_BASIS` | supplemental rows with unverified price basis | **not used** (`is_usable = false`) |
+| `OPEN_CORRECTED` | POC companies, 2022-02-01 – 2022-07-31 (V10): stored open was the source's uncorrected `open_raw` (usually the previous close); replaced by the mirror's true open | used |
 | `WARMUP_ONLY` | 2021-04-01 – 2021-07-29 prices for the 15 POC companies (V9), from the same mirror as the stored series | look-back only: feeds 60-day rolling features; every train/valid/test segment must start on or after 2021-08-01 |
 
 ## News and NLP

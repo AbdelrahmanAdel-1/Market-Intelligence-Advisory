@@ -112,9 +112,11 @@ yourself (and re-run `R__views.sql` if it changed).
    ```
 
 Expected: 153 companies, 128,321 stock rows (128,097 usable), 1,289 EGX30 rows, 11 EGX100 periods.
-After migrations V7–V9: 129,446 stock rows (129,057 usable) and 1,365 trading days. V7 marks 165
+After migrations V7–V10: 129,446 stock rows (129,057 usable) and 1,365 trading days. V7 marks 165
 unrecoverable missing-open rows unusable; V9 adds 1,125 `WARMUP_ONLY` rows (15 POC companies × 75 days,
-2021-04-01 to 2021-07-29) used only as look-back for rolling features.
+2021-04-01 to 2021-07-29) used only as look-back for rolling features; V10 corrects 1,607 opening prices
+of the POC companies (2022-02-01 to 2022-07-31, flag `OPEN_CORRECTED`). After pulling V10, rebuild the
+Qlib export: `python -m egx_mi.features.qlib_export --poc --dump-bin --overwrite`.
 
 ## Run the models
 
