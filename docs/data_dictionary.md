@@ -10,7 +10,7 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 | `company_aliases` | one name/ticker of a company | `alias_type`, `alias`, `valid_from`, `valid_to` | Handles ticker changes (EIUD→GPIM, QNBA→QNBE). Also used to link news to companies. |
 | `index_periods` | one EGX100 snapshot window | `period_name`, `start_date`, `end_date` | 11 periods, Aug 2021 – Nov 2026 |
 | `index_constituents` | company × period | `period_id`, `company_id` | Who was in EGX100 when. Basis of the survivorship-free universe. |
-| `trading_calendar` | a trading day | `trade_date` | EGX trades Sunday–Thursday |
+| `trading_calendar` | a trading day | `trade_date` | EGX trades Sunday–Thursday. Starts 2021-04-01 after V9 (warm-up days); 2021-08-01 before. |
 | `stock_prices_daily` | company × day | OHLCV, `price_basis`, `quality_flag`, `is_usable` | Raw prices as received. Only `is_usable` rows go to models. |
 | `corporate_actions` | split / bonus / dividend | `ex_date`, `ratio` | Filled by hand from EGX disclosures; builds the adjustment factor. |
 | `index_prices_daily` | index × day | `index_code` = `EGX30`, OHLC, volume | Benchmark |
@@ -26,6 +26,7 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 | `SERIES_RESTART` | first day back in EGX100 after a gap > 10 days | used; starts a new Qlib symbol (`TICKER_S1`) |
 | `PRICE_JUMP_REVIEW` | > 35 % move between consecutive days | used until reviewed; see `docs/data_quality/` |
 | `PENDING_BASIS` | supplemental rows with unverified price basis | **not used** (`is_usable = false`) |
+| `WARMUP_ONLY` | 2021-04-01 – 2021-07-29 prices for the 15 POC companies (V9), from the same mirror as the stored series | look-back only: feeds 60-day rolling features; every train/valid/test segment must start on or after 2021-08-01 |
 
 ## News and NLP
 

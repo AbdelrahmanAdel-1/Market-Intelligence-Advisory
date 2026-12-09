@@ -111,6 +111,9 @@ yourself (and re-run `R__views.sql` if it changed).
    ```
 
 Expected: 153 companies, 128,321 stock rows (128,097 usable), 1,289 EGX30 rows, 11 EGX100 periods.
+After migrations V7–V9: 129,446 stock rows (129,057 usable) and 1,365 trading days. V7 marks 165
+unrecoverable missing-open rows unusable; V9 adds 1,125 `WARMUP_ONLY` rows (15 POC companies × 75 days,
+2021-04-01 to 2021-07-29) used only as look-back for rolling features.
 
 ## Run the models
 
