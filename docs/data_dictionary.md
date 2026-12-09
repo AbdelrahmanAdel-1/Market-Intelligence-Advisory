@@ -29,6 +29,12 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 | `OPEN_CORRECTED` | POC companies, 2022-02-01 – 2022-07-31 (V10): stored open was the source's uncorrected `open_raw` (usually the previous close); replaced by the mirror's true open | used |
 | `WARMUP_ONLY` | 2021-04-01 – 2021-07-29 prices for the 15 POC companies (V9), from the same mirror as the stored series | look-back only: feeds 60-day rolling features; every train/valid/test segment must start on or after 2021-08-01 |
 
+### Known limitations (POC data, audited 2026-12-09)
+
+- **ASCM high, 2022-06-19 – 2022-07-20 (19 trading days):** the source feed's high is frozen at 6.34 while the close moves between 5.52 and 6.34; EGX0 (same feed) shows the same freeze in its open, high and close. No source has the true high, so the rows are kept unchanged and unflagged. High-based features (k-bar, `HIGH0`, `MAX`, `RSV`, `IMAX`, …) for ASCM on these days are unreliable.
+- **MASR 2022-01-24:** open exceeds high by 0.00001 (rounding); flagged `INVALID_OHLC_RANGE`, kept.
+- **Unverified large moves** (same in every available source): HRHO −20 % (2022-04-14), ISPH −15 % (2022-07-04), ABUK +20 % (2021-12-09); GBCO −17 % (2022-03-27) and MASR −12 % (2021-05-04) have no second source.
+
 ## News and NLP
 
 | Table | One row = | Notes |
