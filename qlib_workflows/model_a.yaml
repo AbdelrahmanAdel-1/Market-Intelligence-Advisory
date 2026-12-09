@@ -56,8 +56,8 @@ task:
         module_path: qlib.data.dataset
         kwargs:
             handler:
-                class: Alpha158
-                module_path: qlib.contrib.data.handler
+                class: Alpha158EGX        # Alpha158 without VWAP0 (no traded value on EGX)
+                module_path: egx_mi.features.handlers
                 kwargs: *data_handler_config
             segments:
                 train: [2021-08-01, 2024-07-31]

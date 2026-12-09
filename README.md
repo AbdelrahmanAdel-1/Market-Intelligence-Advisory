@@ -123,7 +123,7 @@ Export the database to Qlib's format. `dump_bin.py` (Qlib's converter) is alread
 
 ```powershell
 # POC (current focus): 15 companies, Aug 2021 - Jul 2022, price data only (Model A)
-python -m egx_mi.features.qlib_export --poc --dump-bin
+python -m egx_mi.features.qlib_export --poc --dump-bin     # add --overwrite to replace an earlier export
 #   -> data/qlib/egx_poc/, universe `poc15` (every stock 2021-08-01 .. 2022-07-31);
 #      Apr-Jul 2021 WARMUP_ONLY rows are in the data for 60-day look-back only
 

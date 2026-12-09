@@ -1,0 +1,158 @@
+feature,group,operator,window_days,qlib_expression,meaning
+KMID,kbar (today's candle),KMID,,($close-$open)/$open,candle body: (close - open) / open
+KLEN,kbar (today's candle),KLEN,,($high-$low)/$open,candle range: (high - low) / open
+KMID2,kbar (today's candle),KMID2,,($close-$open)/($high-$low+1e-12),body as a share of the range: (close - open) / (high - low)
+KUP,kbar (today's candle),KUP,,"($high-Greater($open, $close))/$open","upper shadow: (high - max(open, close)) / open"
+KUP2,kbar (today's candle),KUP2,,"($high-Greater($open, $close))/($high-$low+1e-12)",upper shadow as a share of the range
+KLOW,kbar (today's candle),KLOW,,"(Less($open, $close)-$low)/$open","lower shadow: (min(open, close) - low) / open"
+KLOW2,kbar (today's candle),KLOW2,,"(Less($open, $close)-$low)/($high-$low+1e-12)",lower shadow as a share of the range
+KSFT,kbar (today's candle),KSFT,,(2*$close-$high-$low)/$open,where the close sits in the day: (2*close - high - low) / open
+KSFT2,kbar (today's candle),KSFT2,,(2*$close-$high-$low)/($high-$low+1e-12),KSFT as a share of the range
+OPEN0,price (today),OPEN,,$open/$close,today's open / today's close
+HIGH0,price (today),HIGH,,$high/$close,today's high / today's close
+LOW0,price (today),LOW,,$low/$close,today's low / today's close
+ROC5,rolling (past d days),ROC,5,"Ref($close, 5)/$close",rate of change: close d days ago / today's close
+ROC10,rolling (past d days),ROC,10,"Ref($close, 10)/$close",rate of change: close d days ago / today's close
+ROC20,rolling (past d days),ROC,20,"Ref($close, 20)/$close",rate of change: close d days ago / today's close
+ROC30,rolling (past d days),ROC,30,"Ref($close, 30)/$close",rate of change: close d days ago / today's close
+ROC60,rolling (past d days),ROC,60,"Ref($close, 60)/$close",rate of change: close d days ago / today's close
+MA5,rolling (past d days),MA,5,"Mean($close, 5)/$close",moving average of close over d days / today's close
+MA10,rolling (past d days),MA,10,"Mean($close, 10)/$close",moving average of close over d days / today's close
+MA20,rolling (past d days),MA,20,"Mean($close, 20)/$close",moving average of close over d days / today's close
+MA30,rolling (past d days),MA,30,"Mean($close, 30)/$close",moving average of close over d days / today's close
+MA60,rolling (past d days),MA,60,"Mean($close, 60)/$close",moving average of close over d days / today's close
+STD5,rolling (past d days),STD,5,"Std($close, 5)/$close",standard deviation of close over d days / today's close
+STD10,rolling (past d days),STD,10,"Std($close, 10)/$close",standard deviation of close over d days / today's close
+STD20,rolling (past d days),STD,20,"Std($close, 20)/$close",standard deviation of close over d days / today's close
+STD30,rolling (past d days),STD,30,"Std($close, 30)/$close",standard deviation of close over d days / today's close
+STD60,rolling (past d days),STD,60,"Std($close, 60)/$close",standard deviation of close over d days / today's close
+BETA5,rolling (past d days),BETA,5,"Slope($close, 5)/$close",slope of close over d days / today's close (trend speed)
+BETA10,rolling (past d days),BETA,10,"Slope($close, 10)/$close",slope of close over d days / today's close (trend speed)
+BETA20,rolling (past d days),BETA,20,"Slope($close, 20)/$close",slope of close over d days / today's close (trend speed)
+BETA30,rolling (past d days),BETA,30,"Slope($close, 30)/$close",slope of close over d days / today's close (trend speed)
+BETA60,rolling (past d days),BETA,60,"Slope($close, 60)/$close",slope of close over d days / today's close (trend speed)
+RSQR5,rolling (past d days),RSQR,5,"Rsquare($close, 5)",R-squared of a linear fit of close over d days (how straight the trend is)
+RSQR10,rolling (past d days),RSQR,10,"Rsquare($close, 10)",R-squared of a linear fit of close over d days (how straight the trend is)
+RSQR20,rolling (past d days),RSQR,20,"Rsquare($close, 20)",R-squared of a linear fit of close over d days (how straight the trend is)
+RSQR30,rolling (past d days),RSQR,30,"Rsquare($close, 30)",R-squared of a linear fit of close over d days (how straight the trend is)
+RSQR60,rolling (past d days),RSQR,60,"Rsquare($close, 60)",R-squared of a linear fit of close over d days (how straight the trend is)
+RESI5,rolling (past d days),RESI,5,"Resi($close, 5)/$close",residual of that linear fit / today's close
+RESI10,rolling (past d days),RESI,10,"Resi($close, 10)/$close",residual of that linear fit / today's close
+RESI20,rolling (past d days),RESI,20,"Resi($close, 20)/$close",residual of that linear fit / today's close
+RESI30,rolling (past d days),RESI,30,"Resi($close, 30)/$close",residual of that linear fit / today's close
+RESI60,rolling (past d days),RESI,60,"Resi($close, 60)/$close",residual of that linear fit / today's close
+MAX5,rolling (past d days),MAX,5,"Max($high, 5)/$close",highest high over d days / today's close
+MAX10,rolling (past d days),MAX,10,"Max($high, 10)/$close",highest high over d days / today's close
+MAX20,rolling (past d days),MAX,20,"Max($high, 20)/$close",highest high over d days / today's close
+MAX30,rolling (past d days),MAX,30,"Max($high, 30)/$close",highest high over d days / today's close
+MAX60,rolling (past d days),MAX,60,"Max($high, 60)/$close",highest high over d days / today's close
+MIN5,rolling (past d days),MIN,5,"Min($low, 5)/$close",lowest low over d days / today's close
+MIN10,rolling (past d days),MIN,10,"Min($low, 10)/$close",lowest low over d days / today's close
+MIN20,rolling (past d days),MIN,20,"Min($low, 20)/$close",lowest low over d days / today's close
+MIN30,rolling (past d days),MIN,30,"Min($low, 30)/$close",lowest low over d days / today's close
+MIN60,rolling (past d days),MIN,60,"Min($low, 60)/$close",lowest low over d days / today's close
+QTLU5,rolling (past d days),QTLU,5,"Quantile($close, 5, 0.8)/$close",80% quantile of close over d days / today's close
+QTLU10,rolling (past d days),QTLU,10,"Quantile($close, 10, 0.8)/$close",80% quantile of close over d days / today's close
+QTLU20,rolling (past d days),QTLU,20,"Quantile($close, 20, 0.8)/$close",80% quantile of close over d days / today's close
+QTLU30,rolling (past d days),QTLU,30,"Quantile($close, 30, 0.8)/$close",80% quantile of close over d days / today's close
+QTLU60,rolling (past d days),QTLU,60,"Quantile($close, 60, 0.8)/$close",80% quantile of close over d days / today's close
+QTLD5,rolling (past d days),QTLD,5,"Quantile($close, 5, 0.2)/$close",20% quantile of close over d days / today's close
+QTLD10,rolling (past d days),QTLD,10,"Quantile($close, 10, 0.2)/$close",20% quantile of close over d days / today's close
+QTLD20,rolling (past d days),QTLD,20,"Quantile($close, 20, 0.2)/$close",20% quantile of close over d days / today's close
+QTLD30,rolling (past d days),QTLD,30,"Quantile($close, 30, 0.2)/$close",20% quantile of close over d days / today's close
+QTLD60,rolling (past d days),QTLD,60,"Quantile($close, 60, 0.2)/$close",20% quantile of close over d days / today's close
+RANK5,rolling (past d days),RANK,5,"Rank($close, 5)",percentile of today's close among the last d closes
+RANK10,rolling (past d days),RANK,10,"Rank($close, 10)",percentile of today's close among the last d closes
+RANK20,rolling (past d days),RANK,20,"Rank($close, 20)",percentile of today's close among the last d closes
+RANK30,rolling (past d days),RANK,30,"Rank($close, 30)",percentile of today's close among the last d closes
+RANK60,rolling (past d days),RANK,60,"Rank($close, 60)",percentile of today's close among the last d closes
+RSV5,rolling (past d days),RSV,5,"($close-Min($low, 5))/(Max($high, 5)-Min($low, 5)+1e-12)",position of close between the d-day low and high (stochastic oscillator)
+RSV10,rolling (past d days),RSV,10,"($close-Min($low, 10))/(Max($high, 10)-Min($low, 10)+1e-12)",position of close between the d-day low and high (stochastic oscillator)
+RSV20,rolling (past d days),RSV,20,"($close-Min($low, 20))/(Max($high, 20)-Min($low, 20)+1e-12)",position of close between the d-day low and high (stochastic oscillator)
+RSV30,rolling (past d days),RSV,30,"($close-Min($low, 30))/(Max($high, 30)-Min($low, 30)+1e-12)",position of close between the d-day low and high (stochastic oscillator)
+RSV60,rolling (past d days),RSV,60,"($close-Min($low, 60))/(Max($high, 60)-Min($low, 60)+1e-12)",position of close between the d-day low and high (stochastic oscillator)
+IMAX5,rolling (past d days),IMAX,5,"IdxMax($high, 5)/5","days since the d-day high, as a share of d (Aroon)"
+IMAX10,rolling (past d days),IMAX,10,"IdxMax($high, 10)/10","days since the d-day high, as a share of d (Aroon)"
+IMAX20,rolling (past d days),IMAX,20,"IdxMax($high, 20)/20","days since the d-day high, as a share of d (Aroon)"
+IMAX30,rolling (past d days),IMAX,30,"IdxMax($high, 30)/30","days since the d-day high, as a share of d (Aroon)"
+IMAX60,rolling (past d days),IMAX,60,"IdxMax($high, 60)/60","days since the d-day high, as a share of d (Aroon)"
+IMIN5,rolling (past d days),IMIN,5,"IdxMin($low, 5)/5","days since the d-day low, as a share of d (Aroon)"
+IMIN10,rolling (past d days),IMIN,10,"IdxMin($low, 10)/10","days since the d-day low, as a share of d (Aroon)"
+IMIN20,rolling (past d days),IMIN,20,"IdxMin($low, 20)/20","days since the d-day low, as a share of d (Aroon)"
+IMIN30,rolling (past d days),IMIN,30,"IdxMin($low, 30)/30","days since the d-day low, as a share of d (Aroon)"
+IMIN60,rolling (past d days),IMIN,60,"IdxMin($low, 60)/60","days since the d-day low, as a share of d (Aroon)"
+IMXD5,rolling (past d days),IMXD,5,"(IdxMax($high, 5)-IdxMin($low, 5))/5","days between the d-day low and high, as a share of d"
+IMXD10,rolling (past d days),IMXD,10,"(IdxMax($high, 10)-IdxMin($low, 10))/10","days between the d-day low and high, as a share of d"
+IMXD20,rolling (past d days),IMXD,20,"(IdxMax($high, 20)-IdxMin($low, 20))/20","days between the d-day low and high, as a share of d"
+IMXD30,rolling (past d days),IMXD,30,"(IdxMax($high, 30)-IdxMin($low, 30))/30","days between the d-day low and high, as a share of d"
+IMXD60,rolling (past d days),IMXD,60,"(IdxMax($high, 60)-IdxMin($low, 60))/60","days between the d-day low and high, as a share of d"
+CORR5,rolling (past d days),CORR,5,"Corr($close, Log($volume+1), 5)",correlation of close with log(volume) over d days
+CORR10,rolling (past d days),CORR,10,"Corr($close, Log($volume+1), 10)",correlation of close with log(volume) over d days
+CORR20,rolling (past d days),CORR,20,"Corr($close, Log($volume+1), 20)",correlation of close with log(volume) over d days
+CORR30,rolling (past d days),CORR,30,"Corr($close, Log($volume+1), 30)",correlation of close with log(volume) over d days
+CORR60,rolling (past d days),CORR,60,"Corr($close, Log($volume+1), 60)",correlation of close with log(volume) over d days
+CORD5,rolling (past d days),CORD,5,"Corr($close/Ref($close,1), Log($volume/Ref($volume, 1)+1), 5)",correlation of daily price change with daily volume change over d days
+CORD10,rolling (past d days),CORD,10,"Corr($close/Ref($close,1), Log($volume/Ref($volume, 1)+1), 10)",correlation of daily price change with daily volume change over d days
+CORD20,rolling (past d days),CORD,20,"Corr($close/Ref($close,1), Log($volume/Ref($volume, 1)+1), 20)",correlation of daily price change with daily volume change over d days
+CORD30,rolling (past d days),CORD,30,"Corr($close/Ref($close,1), Log($volume/Ref($volume, 1)+1), 30)",correlation of daily price change with daily volume change over d days
+CORD60,rolling (past d days),CORD,60,"Corr($close/Ref($close,1), Log($volume/Ref($volume, 1)+1), 60)",correlation of daily price change with daily volume change over d days
+CNTP5,rolling (past d days),CNTP,5,"Mean($close>Ref($close, 1), 5)",share of up days in the last d days
+CNTP10,rolling (past d days),CNTP,10,"Mean($close>Ref($close, 1), 10)",share of up days in the last d days
+CNTP20,rolling (past d days),CNTP,20,"Mean($close>Ref($close, 1), 20)",share of up days in the last d days
+CNTP30,rolling (past d days),CNTP,30,"Mean($close>Ref($close, 1), 30)",share of up days in the last d days
+CNTP60,rolling (past d days),CNTP,60,"Mean($close>Ref($close, 1), 60)",share of up days in the last d days
+CNTN5,rolling (past d days),CNTN,5,"Mean($close<Ref($close, 1), 5)",share of down days in the last d days
+CNTN10,rolling (past d days),CNTN,10,"Mean($close<Ref($close, 1), 10)",share of down days in the last d days
+CNTN20,rolling (past d days),CNTN,20,"Mean($close<Ref($close, 1), 20)",share of down days in the last d days
+CNTN30,rolling (past d days),CNTN,30,"Mean($close<Ref($close, 1), 30)",share of down days in the last d days
+CNTN60,rolling (past d days),CNTN,60,"Mean($close<Ref($close, 1), 60)",share of down days in the last d days
+CNTD5,rolling (past d days),CNTD,5,"Mean($close>Ref($close, 1), 5)-Mean($close<Ref($close, 1), 5)",CNTP - CNTN
+CNTD10,rolling (past d days),CNTD,10,"Mean($close>Ref($close, 1), 10)-Mean($close<Ref($close, 1), 10)",CNTP - CNTN
+CNTD20,rolling (past d days),CNTD,20,"Mean($close>Ref($close, 1), 20)-Mean($close<Ref($close, 1), 20)",CNTP - CNTN
+CNTD30,rolling (past d days),CNTD,30,"Mean($close>Ref($close, 1), 30)-Mean($close<Ref($close, 1), 30)",CNTP - CNTN
+CNTD60,rolling (past d days),CNTD,60,"Mean($close>Ref($close, 1), 60)-Mean($close<Ref($close, 1), 60)",CNTP - CNTN
+SUMP5,rolling (past d days),SUMP,5,"Sum(Greater($close-Ref($close, 1), 0), 5)/(Sum(Abs($close-Ref($close, 1)), 5)+1e-12)",total gains / total absolute changes over d days (like RSI)
+SUMP10,rolling (past d days),SUMP,10,"Sum(Greater($close-Ref($close, 1), 0), 10)/(Sum(Abs($close-Ref($close, 1)), 10)+1e-12)",total gains / total absolute changes over d days (like RSI)
+SUMP20,rolling (past d days),SUMP,20,"Sum(Greater($close-Ref($close, 1), 0), 20)/(Sum(Abs($close-Ref($close, 1)), 20)+1e-12)",total gains / total absolute changes over d days (like RSI)
+SUMP30,rolling (past d days),SUMP,30,"Sum(Greater($close-Ref($close, 1), 0), 30)/(Sum(Abs($close-Ref($close, 1)), 30)+1e-12)",total gains / total absolute changes over d days (like RSI)
+SUMP60,rolling (past d days),SUMP,60,"Sum(Greater($close-Ref($close, 1), 0), 60)/(Sum(Abs($close-Ref($close, 1)), 60)+1e-12)",total gains / total absolute changes over d days (like RSI)
+SUMN5,rolling (past d days),SUMN,5,"Sum(Greater(Ref($close, 1)-$close, 0), 5)/(Sum(Abs($close-Ref($close, 1)), 5)+1e-12)",total losses / total absolute changes over d days
+SUMN10,rolling (past d days),SUMN,10,"Sum(Greater(Ref($close, 1)-$close, 0), 10)/(Sum(Abs($close-Ref($close, 1)), 10)+1e-12)",total losses / total absolute changes over d days
+SUMN20,rolling (past d days),SUMN,20,"Sum(Greater(Ref($close, 1)-$close, 0), 20)/(Sum(Abs($close-Ref($close, 1)), 20)+1e-12)",total losses / total absolute changes over d days
+SUMN30,rolling (past d days),SUMN,30,"Sum(Greater(Ref($close, 1)-$close, 0), 30)/(Sum(Abs($close-Ref($close, 1)), 30)+1e-12)",total losses / total absolute changes over d days
+SUMN60,rolling (past d days),SUMN,60,"Sum(Greater(Ref($close, 1)-$close, 0), 60)/(Sum(Abs($close-Ref($close, 1)), 60)+1e-12)",total losses / total absolute changes over d days
+SUMD5,rolling (past d days),SUMD,5,"(Sum(Greater($close-Ref($close, 1), 0), 5)-Sum(Greater(Ref($close, 1)-$close, 0), 5))/(Sum(Abs($close-Ref($close, 1)), 5)+1e-12)",SUMP - SUMN
+SUMD10,rolling (past d days),SUMD,10,"(Sum(Greater($close-Ref($close, 1), 0), 10)-Sum(Greater(Ref($close, 1)-$close, 0), 10))/(Sum(Abs($close-Ref($close, 1)), 10)+1e-12)",SUMP - SUMN
+SUMD20,rolling (past d days),SUMD,20,"(Sum(Greater($close-Ref($close, 1), 0), 20)-Sum(Greater(Ref($close, 1)-$close, 0), 20))/(Sum(Abs($close-Ref($close, 1)), 20)+1e-12)",SUMP - SUMN
+SUMD30,rolling (past d days),SUMD,30,"(Sum(Greater($close-Ref($close, 1), 0), 30)-Sum(Greater(Ref($close, 1)-$close, 0), 30))/(Sum(Abs($close-Ref($close, 1)), 30)+1e-12)",SUMP - SUMN
+SUMD60,rolling (past d days),SUMD,60,"(Sum(Greater($close-Ref($close, 1), 0), 60)-Sum(Greater(Ref($close, 1)-$close, 0), 60))/(Sum(Abs($close-Ref($close, 1)), 60)+1e-12)",SUMP - SUMN
+VMA5,rolling (past d days),VMA,5,"Mean($volume, 5)/($volume+1e-12)",moving average of volume over d days / today's volume
+VMA10,rolling (past d days),VMA,10,"Mean($volume, 10)/($volume+1e-12)",moving average of volume over d days / today's volume
+VMA20,rolling (past d days),VMA,20,"Mean($volume, 20)/($volume+1e-12)",moving average of volume over d days / today's volume
+VMA30,rolling (past d days),VMA,30,"Mean($volume, 30)/($volume+1e-12)",moving average of volume over d days / today's volume
+VMA60,rolling (past d days),VMA,60,"Mean($volume, 60)/($volume+1e-12)",moving average of volume over d days / today's volume
+VSTD5,rolling (past d days),VSTD,5,"Std($volume, 5)/($volume+1e-12)",standard deviation of volume over d days / today's volume
+VSTD10,rolling (past d days),VSTD,10,"Std($volume, 10)/($volume+1e-12)",standard deviation of volume over d days / today's volume
+VSTD20,rolling (past d days),VSTD,20,"Std($volume, 20)/($volume+1e-12)",standard deviation of volume over d days / today's volume
+VSTD30,rolling (past d days),VSTD,30,"Std($volume, 30)/($volume+1e-12)",standard deviation of volume over d days / today's volume
+VSTD60,rolling (past d days),VSTD,60,"Std($volume, 60)/($volume+1e-12)",standard deviation of volume over d days / today's volume
+WVMA5,rolling (past d days),WVMA,5,"Std(Abs($close/Ref($close, 1)-1)*$volume, 5)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 5)+1e-12)",volume-weighted volatility of price changes over d days
+WVMA10,rolling (past d days),WVMA,10,"Std(Abs($close/Ref($close, 1)-1)*$volume, 10)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 10)+1e-12)",volume-weighted volatility of price changes over d days
+WVMA20,rolling (past d days),WVMA,20,"Std(Abs($close/Ref($close, 1)-1)*$volume, 20)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 20)+1e-12)",volume-weighted volatility of price changes over d days
+WVMA30,rolling (past d days),WVMA,30,"Std(Abs($close/Ref($close, 1)-1)*$volume, 30)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 30)+1e-12)",volume-weighted volatility of price changes over d days
+WVMA60,rolling (past d days),WVMA,60,"Std(Abs($close/Ref($close, 1)-1)*$volume, 60)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 60)+1e-12)",volume-weighted volatility of price changes over d days
+VSUMP5,rolling (past d days),VSUMP,5,"Sum(Greater($volume-Ref($volume, 1), 0), 5)/(Sum(Abs($volume-Ref($volume, 1)), 5)+1e-12)",total volume increases / total absolute volume changes over d days
+VSUMP10,rolling (past d days),VSUMP,10,"Sum(Greater($volume-Ref($volume, 1), 0), 10)/(Sum(Abs($volume-Ref($volume, 1)), 10)+1e-12)",total volume increases / total absolute volume changes over d days
+VSUMP20,rolling (past d days),VSUMP,20,"Sum(Greater($volume-Ref($volume, 1), 0), 20)/(Sum(Abs($volume-Ref($volume, 1)), 20)+1e-12)",total volume increases / total absolute volume changes over d days
+VSUMP30,rolling (past d days),VSUMP,30,"Sum(Greater($volume-Ref($volume, 1), 0), 30)/(Sum(Abs($volume-Ref($volume, 1)), 30)+1e-12)",total volume increases / total absolute volume changes over d days
+VSUMP60,rolling (past d days),VSUMP,60,"Sum(Greater($volume-Ref($volume, 1), 0), 60)/(Sum(Abs($volume-Ref($volume, 1)), 60)+1e-12)",total volume increases / total absolute volume changes over d days
+VSUMN5,rolling (past d days),VSUMN,5,"Sum(Greater(Ref($volume, 1)-$volume, 0), 5)/(Sum(Abs($volume-Ref($volume, 1)), 5)+1e-12)",total volume decreases / total absolute volume changes over d days
+VSUMN10,rolling (past d days),VSUMN,10,"Sum(Greater(Ref($volume, 1)-$volume, 0), 10)/(Sum(Abs($volume-Ref($volume, 1)), 10)+1e-12)",total volume decreases / total absolute volume changes over d days
+VSUMN20,rolling (past d days),VSUMN,20,"Sum(Greater(Ref($volume, 1)-$volume, 0), 20)/(Sum(Abs($volume-Ref($volume, 1)), 20)+1e-12)",total volume decreases / total absolute volume changes over d days
+VSUMN30,rolling (past d days),VSUMN,30,"Sum(Greater(Ref($volume, 1)-$volume, 0), 30)/(Sum(Abs($volume-Ref($volume, 1)), 30)+1e-12)",total volume decreases / total absolute volume changes over d days
+VSUMN60,rolling (past d days),VSUMN,60,"Sum(Greater(Ref($volume, 1)-$volume, 0), 60)/(Sum(Abs($volume-Ref($volume, 1)), 60)+1e-12)",total volume decreases / total absolute volume changes over d days
+VSUMD5,rolling (past d days),VSUMD,5,"(Sum(Greater($volume-Ref($volume, 1), 0), 5)-Sum(Greater(Ref($volume, 1)-$volume, 0), 5))/(Sum(Abs($volume-Ref($volume, 1)), 5)+1e-12)",VSUMP - VSUMN
+VSUMD10,rolling (past d days),VSUMD,10,"(Sum(Greater($volume-Ref($volume, 1), 0), 10)-Sum(Greater(Ref($volume, 1)-$volume, 0), 10))/(Sum(Abs($volume-Ref($volume, 1)), 10)+1e-12)",VSUMP - VSUMN
+VSUMD20,rolling (past d days),VSUMD,20,"(Sum(Greater($volume-Ref($volume, 1), 0), 20)-Sum(Greater(Ref($volume, 1)-$volume, 0), 20))/(Sum(Abs($volume-Ref($volume, 1)), 20)+1e-12)",VSUMP - VSUMN
+VSUMD30,rolling (past d days),VSUMD,30,"(Sum(Greater($volume-Ref($volume, 1), 0), 30)-Sum(Greater(Ref($volume, 1)-$volume, 0), 30))/(Sum(Abs($volume-Ref($volume, 1)), 30)+1e-12)",VSUMP - VSUMN
+VSUMD60,rolling (past d days),VSUMD,60,"(Sum(Greater($volume-Ref($volume, 1), 0), 60)-Sum(Greater(Ref($volume, 1)-$volume, 0), 60))/(Sum(Abs($volume-Ref($volume, 1)), 60)+1e-12)",VSUMP - VSUMN

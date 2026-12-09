@@ -1,0 +1,4 @@
+feature,instrument,empty_days,first_date,last_date
+CORD5,PHAR,5,2021-10-04,2021-10-18
+CORR5,PHAR,9,2021-10-03,2021-11-30
+RSQR5,PHAR,9,2021-10-03,2021-11-30

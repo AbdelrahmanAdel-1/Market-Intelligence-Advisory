@@ -14,6 +14,24 @@ poc:                                   # proof of concept: 15 companies, quant o
   end: "2022-07-31"
   warmup_start: "2021-04-01"           # WARMUP_ONLY rows (V9): look-back for 60-day features only
   instruments: poc15                   # data/qlib/egx_poc/instruments/poc15.txt
+  warmup_days: 75                      # expected per company, 2021-04-01 .. 2021-07-29
+  eval_days: 243                       # expected per company, poc.start .. poc.end
+  companies:                           # the 15 approved POC companies (V8): symbol -> company_id
+    ABUK: EGXCO_EGS38191C010           # Abu Qir Fertilizers
+    ASCM: EGXCO_EGS10001C013           # ASCOM for Mining
+    COMI: EGXCO_EGS60121C018           # Commercial International Bank
+    EAST: EGXCO_EGS37091C013           # Eastern Company
+    EGAL: EGXCO_EGS3E181C010           # Egypt Aluminium
+    ETEL: EGXCO_EGS48031C016           # Telecom Egypt
+    GBCO: EGXCO_EGS673T1C012           # GB Auto (historical POC ticker AUTO)
+    HRHO: EGXCO_EGS69101C011           # EFG Hermes
+    ISPH: EGXCO_EGS512O1C012           # Ibn Sina Pharma
+    MASR: EGXCO_EGS65571C019           # Madinet Masr
+    PHAR: EGXCO_EGS38081C013           # EIPICO
+    PHDC: EGXCO_EGS655L1C012           # Palm Hills Developments
+    SKPC: EGXCO_EGS380S1C017           # Sidi Kerir Petrochemicals
+    SUGR: EGXCO_EGS30201C015           # Delta Sugar
+    SWDY: EGXCO_EGS3G0Z1C014           # Elsewedy Electric
 
 market:
   timezone: Africa/Cairo
