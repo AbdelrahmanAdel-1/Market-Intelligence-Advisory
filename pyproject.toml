@@ -16,11 +16,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-model = ["pyqlib==0.9.7", "lightgbm==4.7.0"]
+model = ["lightgbm==4.7.0", "scikit-learn==1.10.0", "optuna==5.1.0"]
+qlib = ["pyqlib==0.9.7"]
 scrape = ["requests", "beautifulsoup4", "lxml"]
 nlp = ["transformers", "torch"]
 dev = ["pytest", "ruff"]
-all = ["egx_mi[model,scrape,nlp,dev]"]
+all = ["egx_mi[model,qlib,scrape,nlp,dev]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

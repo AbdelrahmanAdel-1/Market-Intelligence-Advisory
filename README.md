@@ -66,13 +66,18 @@ egx-market-intelligence/
 
 ## Setup (once per laptop)
 
-Python 3.10 is the safest choice for Qlib. Commands are for Windows PowerShell;
-on macOS/Linux use `source .venv/bin/activate` and `cp`.
+For quantitative LambdaMART on prepared ranking CSVs, the recorded successful environment is
+Windows Python 3.13.5; see `docs/QUANT_TRAINING_HANDOFF.md` and
+`requirements-quant-training.txt`. The general setup below installs the broader project,
+including Qlib for feature generation, and needs a Python version supported by that Qlib
+release. These commands are for Windows PowerShell; on macOS/Linux use
+`source .venv/bin/activate` and `cp`. Neither requirements file guarantees cross-platform
+compatibility.
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt   # exact versions everyone uses, including Qlib 0.9.7 + LightGBM
+pip install -r requirements.txt   # full project, including Qlib; not the quant-only Python 3.13 setup
 copy .env.example .env            # then edit the password if you want
 ```
 Or simply run `.\scripts\setup.ps1`.

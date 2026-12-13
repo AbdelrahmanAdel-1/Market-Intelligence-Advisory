@@ -325,7 +325,6 @@ def generate_splits(
     }
     if calendar_validation is not None:
         checks["price_feature_calendar_match"] = dict(calendar_validation)
-    output_dir.mkdir(parents=True, exist_ok=True)
     summary_rows: list[dict[str, Any]] = []
     round_reports: list[dict[str, Any]] = []
     train_keysets: list[set[tuple[str, str]]] = []
@@ -333,16 +332,7 @@ def generate_splits(
     lockbox_test_keys: set[tuple[str, str]] = set()
     source_keys = set(zip(dataset["company_id"].astype(str), enriched["_signal_date"].dt.strftime("%Y-%m-%d")))
     round_outputs: dict[int, dict[str, pd.DataFrame]] = {}
-
-    # Remove only the six obsolete Option A segment files requested by this migration.
-    for rc in rounds:
-        round_dir = output_dir / f"round_{rc['round']}"
-        round_dir.mkdir(parents=True, exist_ok=True)
-        allowed = set(rc["segments"])
-        for segment in {"train", "validation", "test"} - allowed:
-            obsolete = round_dir / f"{segment}.csv"
-            if obsolete.exists():
-                obsolete.unlink()
+    pending_segment_outputs: dict[Path, pd.DataFrame] = {}
 
     for rc in rounds:
         round_number = int(rc["round"])
@@ -383,7 +373,30 @@ def generate_splits(
             if not keys.issubset(source_keys):
                 raise ValueError(f"Round {round_number} {segment} contains rows absent from US-02 source.")
             frame = _ordered_output(selected, original_columns)
-            frame.to_csv(round_dir / f"{segment}.csv", index=False)
+            emitted = frame
+            if list(emitted.columns) != original_columns or len(emitted) != len(selected):
+                raise ValueError(f"Round {round_number} {segment} output does not reconcile to selected rows.")
+            emitted_dates = pd.to_datetime(emitted["trade_date"], errors="raise").dt.normalize()
+            if segment == "train":
+                date_start, date_end = _date("2021-08-01"), _date(rc["training_cutoff"])
+            elif segment == "validation":
+                date_start, date_end = _date(rc["validation_start"]), _date(rc["validation_end"])
+            else:
+                date_start, date_end = _date(rc["test_start"]), _date(rc["test_end"])
+            if not emitted_dates.between(date_start, date_end).all():
+                raise ValueError(f"Round {round_number} {segment} output escapes approved date boundaries.")
+            emitted_group_sizes = emitted.groupby(emitted_dates, sort=True).size()
+            if not len(emitted_group_sizes) or not emitted_group_sizes.eq(15).all():
+                raise ValueError(f"Round {round_number} {segment} output contains incomplete daily groups.")
+            if emitted.duplicated(["company_id", "trade_date"]).any() or emitted.duplicated(["instrument", "trade_date"]).any():
+                raise ValueError(f"Round {round_number} {segment} output contains duplicate observations.")
+            emitted_keys = set(zip(emitted["company_id"].astype(str), emitted_dates.dt.strftime("%Y-%m-%d")))
+            if not emitted_keys.issubset(source_keys):
+                raise ValueError(f"Round {round_number} {segment} output failed source membership audit.")
+            ordered_pairs = list(zip(emitted_dates.dt.strftime("%Y-%m-%d"), emitted["instrument"].astype(str)))
+            if ordered_pairs != sorted(ordered_pairs):
+                raise ValueError(f"Round {round_number} {segment} output is not chronologically sorted.")
+            pending_segment_outputs[round_dir / f"{segment}.csv"] = frame
             segment_frames[segment] = selected
             stats = _segment_stats(selected, rc, segment, purge_reasons)
             summary_rows.append(stats)
@@ -391,15 +404,6 @@ def generate_splits(
                 **stats,
                 "actual_signal_dates": [day.date().isoformat() for day in sorted(selected["_signal_date"].unique())],
             })
-
-            # Re-read emitted output and check counts, source membership, and daily groups.
-            emitted = pd.read_csv(round_dir / f"{segment}.csv")
-            if list(emitted.columns) != original_columns or len(emitted) != len(selected):
-                raise ValueError(f"Round {round_number} {segment} output does not reconcile to selected rows.")
-            emitted_dates = pd.to_datetime(emitted["trade_date"], errors="raise").dt.strftime("%Y-%m-%d")
-            emitted_keys = set(zip(emitted["company_id"].astype(str), emitted_dates))
-            if not emitted_keys.issubset(source_keys) or (emitted.groupby("trade_date").size() != 15).any():
-                raise ValueError(f"Round {round_number} {segment} output failed source/group audit.")
 
         train = segment_frames["train"]
         train_keyset = set(zip(train["company_id"].astype(str), train["_signal_date"].dt.strftime("%Y-%m-%d")))
@@ -476,18 +480,26 @@ def generate_splits(
     if not all(check.get("passed", False) for check in checks.values()):
         raise ValueError("One or more critical Option B checks failed.")
 
-    # Verify the exact expected segment-file set; unknown files are preserved and flagged.
+    # Verify the projected exact segment-file set before making any output changes.
     expected_segment_paths = {
         output_dir / f"round_{rc['round']}" / f"{segment}.csv"
         for rc in rounds for segment in rc["segments"]
     }
-    actual_segment_paths = set(output_dir.glob("round_*/*.csv"))
-    if actual_segment_paths != expected_segment_paths:
+    if set(pending_segment_outputs) != expected_segment_paths:
+        raise ValueError(
+            "Pending segment outputs do not match the expected split segment paths."
+        )
+    obsolete_segment_paths = {
+        output_dir / f"round_{rc['round']}" / f"{segment}.csv"
+        for rc in rounds for segment in ({"train", "validation", "test"} - set(rc["segments"]))
+    }
+    existing_segment_paths = set(output_dir.glob("round_*/*.csv"))
+    projected_segment_paths = (existing_segment_paths - obsolete_segment_paths) | expected_segment_paths
+    if projected_segment_paths != expected_segment_paths:
         raise ValueError("Generated split segment CSV structure does not match Option B's exact 12 files.")
-    checks["exact_output_structure"] = {"passed": True, "segment_csv_count": len(actual_segment_paths), "expected_segment_csv_count": 12}
+    checks["exact_output_structure"] = {"passed": True, "segment_csv_count": len(expected_segment_paths), "expected_segment_csv_count": 12}
 
     summary = pd.DataFrame(summary_rows)
-    summary.to_csv(output_dir / "split_summary.csv", index=False)
     period_counts = {}
     for rc in rounds:
         for segment in rc["segments"]:
@@ -525,8 +537,6 @@ def generate_splits(
         "model_features": "ranking_features.txt is authoritative; identifiers, target columns, relevance_grade, and LABEL0 excluded",
         "option_b_segment_roles": "rounds 1-4 train+validation only; rounds 5-6 train+test only",
     }
-    (output_dir / "split_config.json").write_text(json.dumps(effective_config, indent=2), encoding="utf-8")
-
     report = {
         "execution_status": "passed_with_warnings" if warnings else "passed",
         "methodology": "expanding chronological walk-forward",
@@ -585,6 +595,17 @@ def generate_splits(
         },
         "warnings": warnings,
     }
+    # All segment-level and cross-round validations have passed. Apply the
+    # established obsolete-file cleanup and write each segment exactly once.
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for obsolete in obsolete_segment_paths:
+        if obsolete.exists():
+            obsolete.unlink()
+    for path, frame in pending_segment_outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_csv(path, index=False)
+    summary.to_csv(output_dir / "split_summary.csv", index=False)
+    (output_dir / "split_config.json").write_text(json.dumps(effective_config, indent=2), encoding="utf-8")
     (output_dir / "split_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 
