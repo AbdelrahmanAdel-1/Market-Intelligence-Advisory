@@ -15,8 +15,12 @@ See CONTRIBUTING.md > Branches and pull requests. Write "n/a" instead of deletin
 <!-- Main files or modules, grouped by purpose. -->
 
 ## How to test
+<!-- Keep the commands for each environment your change touches; see CONTRIBUTING.md > Pull request descriptions. -->
 ```powershell
-python -m pytest -q
+# core: Python 3.10, requirements.txt
+python -m pytest -q --ignore=tests/models
+# quant: Python 3.13, requirements-quant-training.txt (modelling / evaluation changes)
+python -m pytest -q tests/models tests/evaluation
 ```
 
 ## Results / evidence
@@ -27,8 +31,8 @@ python -m pytest -q
 
 ## Checklist
 - [ ] Branch and PR title follow CONTRIBUTING.md
-- [ ] Runs locally; `pytest` passes
-- [ ] No secrets, no files from `data/`
+- [ ] Runs locally; the tests for each environment the change touches pass
+- [ ] No secrets, no new files from `data/`
 - [ ] Schema changed? new migration in `database/migrations/` **and** `docs/data_dictionary.md` updated
 - [ ] Data fixed by hand? Added to `db/queries/corrections.sql` with an evidence link
 - [ ] Quant: freeze-bound files, feature list and split config unchanged, and no lockbox data opened (or a new approved decision is linked)
