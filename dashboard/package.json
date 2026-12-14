@@ -9,6 +9,7 @@
     "lint": "eslint",
     "prepare-data": "python -X utf8 scripts/prepare_data.py",
     "smoke": "tsx --conditions=react-server scripts/smoke-data.ts",
+    "smoke:results": "tsx --conditions=react-server scripts/smoke-results.ts",
     "typecheck": "tsc --noEmit",
     "audit": "node scripts/audit.mjs"
   },

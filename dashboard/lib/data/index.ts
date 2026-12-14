@@ -9,9 +9,9 @@
  */
 import "server-only";
 import { cacheLife } from "next/cache";
-import { httpSource } from "./adapters/http";
+import { httpResults, httpSource } from "./adapters/http";
 import { mockSource } from "./adapters/mock";
-import type { ArticleQuery, ModelId, PeriodId } from "./schemas";
+import type { ArticleQuery, ModelId, PeriodId, RankingStage } from "./schemas";
 import type { DataSource } from "./source";
 
 const source: DataSource = process.env.DATA_SOURCE === "http" ? httpSource : mockSource;
@@ -118,5 +118,29 @@ export async function getDataQuality() {
   return source.getDataQuality();
 }
 
+// ── walk-forward ranking results (REAL) ─────────────────────────────────────
+// Always from the results API (PostgreSQL), whatever DATA_SOURCE says; there is no mock.
+// "seconds" keeps them out of prerenders (expire < 5 min), so a build never bakes in an API
+// state and newly loaded results show up within a minute. Errors are not cached.
+
+export async function getRankingResults() {
+  "use cache";
+  cacheLife("seconds");
+  return httpResults.getRankingResults();
+}
+
+export async function getRankingRound(stage: RankingStage, round: number) {
+  "use cache";
+  cacheLife("seconds");
+  return httpResults.getRankingRound(stage, round);
+}
+
+export async function getRankedList(stage: RankingStage, round: number, date: string) {
+  "use cache";
+  cacheLife("seconds");
+  return httpResults.getRankedList(stage, round, date);
+}
+
+export { resultsErrorKind } from "./adapters/http";
 export type * from "./schemas";
 export type { Envelope } from "./source";
