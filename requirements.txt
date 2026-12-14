@@ -1,14 +1,19 @@
-# Exact package versions the project is tested with (Python 3.10, Windows).
+# Core quantitative runtime pins below match the successful Windows Python
+# 3.13.5 nested-validation record. Other retained project pins are not an
+# attestation that every package was used by that run. This is not a
+# cross-machine reproducibility guarantee; see docs/QUANT_TRAINING_HANDOFF.md.
 # Install:  pip install -r requirements.txt
 # The last line also installs this project (egx_mi) so `python -m egx_mi...` works.
-# Qlib + LightGBM (Model A/B) are pinned below; scraping / NLP extras are not pinned yet.
+# Qlib supports feature generation; LightGBM, scikit-learn, and Optuna support
+# quantitative model training. The quant-only Python 3.13.5 installation uses
+# requirements-quant-training.txt.
 
 colorama==0.4.6
 exceptiongroup==1.3.2
 iniconfig==2.3.1
-numpy==2.2.6
+numpy==2.5.5
 packaging==26.4
-pandas==2.3.3
+pandas==3.1.2
 pluggy==1.7.0
 psycopg==3.3.9
 psycopg-binary==3.3.9
@@ -27,5 +32,7 @@ tzdata==2026.6
 # modelling (dump_bin.py in tools/qlib_scripts/ is from the matching Qlib v0.9.7)
 pyqlib==0.9.7
 lightgbm==4.7.0
+optuna==5.1.0
+scikit-learn==1.10.0
 
 -e .

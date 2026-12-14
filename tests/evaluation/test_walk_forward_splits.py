@@ -1,7 +1,11 @@
 import json
+from pathlib import Path
+
 import pandas as pd
+import pytest
 
 from egx_mi.config import ROOT
+from egx_mi.evaluation import walk_forward_splits as split_module
 from egx_mi.evaluation.walk_forward_splits import _date, _segment_rows, derive_target_dates, generate_splits
 
 
@@ -167,3 +171,74 @@ def test_validation_maturity_purges_whole_daily_group(tmp_path):
     )
     assert (selected.groupby("_signal_date").size() == 15).all()
     assert purge_reasons["target_exit_not_available_before_lockbox_freeze"] >= 15
+
+
+def test_split_generator_does_not_reread_generated_lockbox_tests(tmp_path, monkeypatch):
+    dataset, features, calendar, config = _fixture()
+    real_read_csv = pd.read_csv
+    real_to_csv = pd.DataFrame.to_csv
+    reads = []
+    writes = []
+
+    def guarded_read_csv(path, *args, **kwargs):
+        candidate = Path(path)
+        if candidate.name.casefold() == "test.csv" and candidate.parent.name.casefold() in {"round_5", "round_6"}:
+            pytest.fail(f"Split generation reread lockbox test output: {candidate}")
+        reads.append(candidate)
+        return real_read_csv(path, *args, **kwargs)
+
+    def counted_to_csv(frame, path_or_buf=None, *args, **kwargs):
+        candidate = Path(path_or_buf)
+        if candidate.name in {"train.csv", "validation.csv", "test.csv"}:
+            writes.append(candidate)
+        return real_to_csv(frame, path_or_buf, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "read_csv", guarded_read_csv)
+    monkeypatch.setattr(pd.DataFrame, "to_csv", counted_to_csv)
+    report = generate_splits(dataset, features, calendar, config, output_dir=tmp_path)
+
+    for round_number in (5, 6):
+        test_path = tmp_path / f"round_{round_number}" / "test.csv"
+        assert test_path.is_file()
+        summary = next(
+            segment
+            for round_data in report["rounds"] if round_data["round"] == round_number
+            for segment in round_data["segments"] if segment["segment"] == "test"
+        )
+        assert summary["observation_count"] > 0
+    assert not any(path.name.casefold() == "test.csv" and path.parent.name.casefold() in {"round_5", "round_6"}
+                   for path in reads)
+    expected = {
+        tmp_path / f"round_{round_data['round']}" / f"{segment}.csv"
+        for round_data in report["rounds"] for segment in round_data["segment_roles"]
+    }
+    assert set(writes) == expected
+    assert len(writes) == len(expected) == 12
+
+
+def test_invalid_in_memory_test_output_writes_no_segments(tmp_path, monkeypatch):
+    dataset, features, calendar, config = _fixture()
+    output_dir = tmp_path / "not-yet-created"
+    real_ordered_output = split_module._ordered_output
+    real_to_csv = pd.DataFrame.to_csv
+    writes = []
+
+    def corrupt_lockbox_test(rows, columns):
+        frame = real_ordered_output(rows, columns)
+        if rows["_signal_date"].between(pd.Timestamp("2022-05-30"), pd.Timestamp("2022-06-20")).all():
+            frame.loc[0, "trade_date"] = "2022-01-01"
+        return frame
+
+    def counted_to_csv(frame, path_or_buf=None, *args, **kwargs):
+        writes.append(Path(path_or_buf))
+        return real_to_csv(frame, path_or_buf, *args, **kwargs)
+
+    monkeypatch.setattr(split_module, "_ordered_output", corrupt_lockbox_test)
+    monkeypatch.setattr(pd.DataFrame, "to_csv", counted_to_csv)
+    with pytest.raises(ValueError, match="date boundaries"):
+        generate_splits(dataset, features, calendar, config, output_dir=output_dir)
+
+    assert writes == []
+    assert not output_dir.exists()
+    assert not list(output_dir.glob("round_5/test.csv"))
+    assert not list(output_dir.glob("round_6/test.csv"))
