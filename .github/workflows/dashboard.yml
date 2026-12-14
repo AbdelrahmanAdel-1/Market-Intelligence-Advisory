@@ -1,5 +1,6 @@
-# Type-checks and lints the Next.js dashboard in dashboard/.
-# No build step: `next build` needs the processed news data, which is never in git.
+# Type-checks, lints and compiles the Next.js dashboard in dashboard/.
+# A full `next build` also prerenders pages, which needs the processed news data (never in git),
+# so CI runs the compile-only build: it still catches CSS, client/server-boundary and route errors.
 name: Dashboard
 on:
   push:
@@ -27,3 +28,6 @@ jobs:
       - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
+      - run: npx next build --experimental-build-mode=compile
+      # The dashboard's only Python file; the core ruff job checks src/ and tests/ only.
+      - run: pipx run ruff check scripts --select E9,F63,F7,F82
