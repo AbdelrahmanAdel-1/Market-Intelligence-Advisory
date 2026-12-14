@@ -71,6 +71,43 @@ Both commands refuse to overwrite an existing output directory. Use a new path f
 - **No freeze-bound changes.** The freeze-bound files (`train_ranker.py`, `nested_validation.py`, `ranking_metrics.py`, `walk_forward_splits.py`), `config/*` and `ranking_features.txt` are unchanged.
 - **Reproducibility.** CSV and summary outputs carry no timestamps and always use LF line endings, so a rerun on the same inputs is byte-identical. `reproducibility.json` records the git commit and dirty flag, Python, platform and package versions, and SHA-256 hashes of the config, feature list, split config and every input file.
 
+## Load into PostgreSQL and serve to the dashboard
+
+The dashboard (`dashboard/`) reads these results from PostgreSQL through a read-only API. Nothing is
+recomputed on the way: the loader copies the report files, and the API serves them.
+
+```powershell
+# 1. Database with migration V24 (docker compose up -d runs Flyway)
+docker compose up -d
+
+# 2. Copy a report stage into model_runs, predictions, prediction_outcomes,
+#    ranking_daily_metrics and ranking_evaluation_stages (one transaction)
+python -m egx_mi.evaluation.load_ranking_results data/processed/ranking/ranking_evaluation/development
+
+# 3. Serve it (pip install -e ".[api]" once); the dashboard calls this from its server
+uvicorn --factory egx_mi.api.main:create_app --port 8000
+```
+
+- **Checks before anything is written:**
+  - every file has report version `ranking-report-v1`
+  - the stage has exactly its rounds from `config/walk_forward_splits.json`
+  - each date has 15 rows ranked 1–15
+  - the daily-metric dates equal the ranked-list dates
+  - the counts in `round_report.json` match the files
+  - every `company_id` exists in `companies`
+- **Missing target dates are fine.** The real split files have no `target_entry_date` / `target_exit_date`; those columns are optional and stored as NULL.
+- **Reloads:**
+  - identical files change nothing
+  - different files are refused unless `--replace` is given, which replaces the whole stage in one transaction
+- **Lockbox:**
+  - The loader refuses a lockbox stage unless `--allow-lockbox` is given. Rows in a shared database are visible to everyone with access, so get the project owner's disclosure approval first.
+  - The API hides the lockbox stage (404) unless it is started with `EGX_API_INCLUDE_LOCKBOX=1`.
+- **Endpoints**, all `{data, provenance}` with camelCase fields:
+  - `GET /v1/ranking-results`: stages, rounds, and the stored R1–R4 mean row. Counts and t-statistics are blank on the mean row, as in `report.md`.
+  - `GET /v1/ranking-results/{stage}/rounds/{round}`: round summary, daily metrics and dates.
+  - `GET /v1/ranking-results/{stage}/rounds/{round}/ranked-lists/{date}`: the 15 ranked companies, with names from `companies`.
+  - `GET /health`.
+
 ## Limitations
 
 - Six-session forward targets overlap across consecutive dates, so daily metrics are autocorrelated and t-statistics are only indicative.

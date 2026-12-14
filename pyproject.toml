@@ -21,6 +21,8 @@ qlib = ["pyqlib==0.9.7"]
 scrape = ["requests", "beautifulsoup4", "lxml"]
 nlp = ["transformers", "torch"]
 dev = ["pytest", "ruff"]
+# Read-only API for the dashboard. Newest releases that still support Python 3.10.
+api = ["fastapi==0.162.5", "uvicorn==0.54.0", "httpx"]
 all = ["egx_mi[model,qlib,scrape,nlp,dev]"]
 
 [tool.setuptools.packages.find]

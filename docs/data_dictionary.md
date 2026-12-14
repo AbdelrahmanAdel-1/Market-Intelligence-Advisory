@@ -49,8 +49,15 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 
 | Table | One row = |
 |---|---|
-| `model_runs` | one training/backtest run (A or B), with config and metrics |
+| `model_runs` | one training/backtest run (A or B), with config and metrics. Ranking evaluations (V24) also fill `stage` (`development` / `lockbox`), `walk_forward_round` and `source_sha256`; at most one per model, stage and round |
 | `predictions` | run × stock × day: score and rank |
+| `prediction_outcomes` | one `predictions` row's realized outcome: `instrument`, `relevance_grade` (0-4), `risk_adjusted_return`, `forward_return_5d`, `score_tie_size`; `target_entry_date` / `target_exit_date` are NULL when the split files lack them. Known only after the target exit |
+| `ranking_daily_metrics` | evaluated run × ranking date: NDCG@3/5/10, IC / RankIC vs the target and vs the return (NULL = undefined, e.g. constant scores), top-3 / bottom-3 means, plain and tie-aware spreads, distinct-score count and boundary-tie flags |
+| `ranking_evaluation_stages` | model × stage: the ranking report's `summary.json` (per-round rows, the R1-R4 mean row, the stage note) and `reproducibility.json`, exactly as written |
+
+All four ranking-evaluation tables are written only by `python -m egx_mi.evaluation.load_ranking_results`,
+which copies the ranking report and recomputes nothing. Development and lockbox rows never mix; loading
+a lockbox stage needs `--allow-lockbox` and the project owner's disclosure approval.
 
 ## Views
 

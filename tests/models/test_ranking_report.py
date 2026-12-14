@@ -358,3 +358,21 @@ def test_lockbox_reads_only_the_configured_execution_directory(env, monkeypatch)
     env["lockbox"].rename(moved)
     with pytest.raises(RuntimeError, match="completed US-04 lockbox execution"):
         _lockbox(env, env["tmp"] / "lockbox_out")
+
+
+@pytest.mark.parametrize("with_target_dates", [False, True])
+def test_report_output_is_accepted_by_the_results_loader(env, with_target_dates):
+    """The PostgreSQL loader reads exactly what the report writes, including real splits without target dates."""
+    from egx_mi.evaluation.load_ranking_results import read_stage
+
+    if not with_target_dates:  # like the real US-03 split CSVs
+        for path in env["splits"].glob("round_*/validation.csv"):
+            frame = pd.read_csv(path)
+            frame.drop(columns=["target_entry_date", "target_exit_date"]).to_csv(path, index=False)
+    output = env["tmp"] / "ranking_evaluation" / "development"
+    _development(env, output)
+    data = read_stage(output)
+    assert data.stage == "development" and [r.round_number for r in data.rounds] == [1, 2, 3, 4]
+    for loaded in data.rounds:
+        assert ("target_entry_date" in loaded.ranked.columns) is with_target_dates
+        assert loaded.report["model_iterations"] == env["iterations"]
