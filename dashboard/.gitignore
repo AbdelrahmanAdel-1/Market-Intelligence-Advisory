@@ -1,0 +1,47 @@
+# Raw data (100 MB, licensing not confirmed) — never commit
+data/raw/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Env & local
+.env*
+!.env.example
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+
+# Test artifacts
+playwright-report/
+test-results/
+screenshots/
+.vercel
+*.pem
+/coverage
+npm-debug.log*
+
+# Processed data (article titles/excerpts; reuse rights not confirmed) — regenerate with `npm run prepare-data`
+data/processed/
+
+# Temp & editor files
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+*.log
+tmp/
+.temp/
+.idea/
+.vscode/
+~$*

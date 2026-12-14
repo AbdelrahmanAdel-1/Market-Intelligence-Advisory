@@ -4,6 +4,8 @@
 # data never goes into git (too big, and some sources have terms of use)
 data/**
 !data/README.md
+# the dashboard's own data folder (raw news, processed news) stays local too
+dashboard/data/**
 
 # Qlib run outputs
 mlruns/

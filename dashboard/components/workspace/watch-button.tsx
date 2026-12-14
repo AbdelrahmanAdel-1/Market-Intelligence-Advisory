@@ -1,0 +1,58 @@
+"use client";
+
+import Link from "next/link";
+import { Star } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { toggleTicker, useWatchlists } from "@/lib/local-store";
+import { cn } from "@/lib/utils";
+
+/** Company header "Watch ☆" (design-spec §3.5): add or remove the company in any watchlist. */
+export function WatchButton({ ticker }: { ticker: string }) {
+  const { lists, setLists } = useWatchlists();
+  const inLists = lists.filter((l) => l.tickers.includes(ticker));
+  const watched = inLists.length > 0;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-8 items-center gap-1.5 rounded-lg border bg-surface-1 px-3 text-[13px] font-medium hover:border-border-strong",
+            watched ? "border-primary/60 text-foreground" : "border-border text-text-2",
+          )}
+        >
+          <Star className={cn("size-4", watched && "fill-current text-accent-ink")} aria-hidden />
+          {watched ? "Watching" : "Watch"}
+          <span className="sr-only">{watched ? ` ${ticker}: in ${inLists.length} watchlist${inLists.length === 1 ? "" : "s"}` : ` ${ticker}`}</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuLabel className="text-[12px] text-subtle">Watchlists in this workspace</DropdownMenuLabel>
+        {lists.map((l) => (
+          <DropdownMenuCheckboxItem
+            key={l.id}
+            checked={l.tickers.includes(ticker)}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={() => setLists(toggleTicker(lists, l.id, ticker)[0])}
+          >
+            <span className="truncate">{l.name}</span>
+            <span className="num ml-auto pl-2 text-[12px] text-subtle">{l.tickers.length}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        {lists.length === 0 && <div className="px-2 py-1.5 text-[13px] text-muted-foreground">No watchlists yet.</div>}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/watchlists">Manage watchlists</Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
