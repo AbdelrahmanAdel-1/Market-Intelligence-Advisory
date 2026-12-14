@@ -147,19 +147,27 @@ Before trusting the backtest, set real EGX trading costs and the price-limit rul
 
 ## Run the dashboard
 
-The web dashboard lives in `dashboard/` (Next.js; Node 20+). It has its own guide in
-`dashboard/README.md` and its own data rules in `dashboard/CLAUDE.md`.
+The web dashboard lives in `dashboard/` (Next.js; Node 20+, plus Python 3.11+ for its one-off
+news preparation). It has its own guide in `dashboard/README.md` and its own data rules in
+`dashboard/CLAUDE.md`.
 
 ```powershell
 cd dashboard
 npm ci
-npm run prepare-data      # needs data/raw/EGX_News_100MB_Sample.json inside dashboard/ (never in git)
+# Put the team's EGX_News_100MB_Sample.json in dashboard/data/raw/ first
+# (not the repository's root data/raw/; never in git).
+npm run prepare-data      # writes dashboard/data/processed/ (git-ignored)
 npm run dev               # http://localhost:3000
 ```
 
-Model results reach the dashboard through PostgreSQL (`model_runs` + `predictions`), never
-by reading files from `data/` directly. Until a page is wired to real results, it shows
-generated numbers tagged *Illustrative*.
+Where its numbers come from today:
+- **News:** the dashboard's own processed files under `dashboard/data/processed/`, built locally by
+  `npm run prepare-data`. The plan is to read news from PostgreSQL (`news_articles`,
+  `v_daily_sentiment`) once the NLP pipeline fills those tables.
+- **Model results:** only through PostgreSQL (`model_runs` + `predictions`), never from files in the
+  repository's `data/` folder.
+- **Everything else:** until a page is wired to real results or prices (`stock_prices_daily`,
+  `index_prices_daily`), it shows generated numbers tagged *Illustrative*.
 
 ## Reset the database
 

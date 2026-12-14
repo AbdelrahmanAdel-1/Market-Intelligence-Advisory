@@ -58,10 +58,10 @@ Requirements: Node 20+ (tested on 24), Python 3.11+ (only for data preparation).
 
 The news data is **not in the repository**: its bulk-reuse rights aren't confirmed. Each teammate gets the raw file privately and generates the processed data locally:
 
-1. Clone the repo and run `npm install`.
+1. Clone the repo, `cd dashboard` and run `npm install`. All paths below are inside `dashboard/`.
 2. Get `EGX_News_100MB_Sample.json` from the team (shared privately, never through git).
-3. Put it at **`data/raw/EGX_News_100MB_Sample.json`** (create the `data/raw/` folder if it doesn't exist).
-4. Run **`npm run prepare-data`**. It writes everything under `data/processed/`.
+3. Put it at **`dashboard/data/raw/EGX_News_100MB_Sample.json`** (create the folder if it doesn't exist). Not the repository's root `data/raw/`: `prepare_data.py` resolves its paths from `dashboard/`.
+4. Run **`npm run prepare-data`**. It writes everything under `dashboard/data/processed/`.
 5. Run `npm run dev` and open http://localhost:3000.
 
 Until step 4 has run, the app has no data to read and pages fail to load. Both `data/raw/` and `data/processed/` are git-ignored, so don't force-add them.
@@ -236,7 +236,7 @@ An unknown ticker shows a "No company with that ticker" page.
 | Section | What it shows | Data |
 |---|---|---|
 | News corpus | 17,926 unique articles (from 19,859 raw), 3,136 linked to 104 companies, 14,790 unlinked (market/macro news) | **Real** |
-| Security master | 155 securities, 128,097 daily price rows, 1,289 EGX30 index days, as stated by the data layer (its exports aren't in this repo yet) | Stated figures |
+| Security master | 155 securities, 128,097 daily price rows, 1,289 EGX30 index days, as stated by the data layer (not yet read from its PostgreSQL tables) | Stated figures |
 | Index membership by review | EGX30 and EGX100 per semi-annual review: members, ▲ joined / ▼ left, how many are in the real snapshot; the review in effect on the as-of date is highlighted | Mixed |
 | Members per security | A ticker × review grid (changes only, or all 104). Darker = EGX30, lighter = EGX100 only, **dot = in the real Al Mal snapshot** | Mixed |
 | Articles per month | Unique articles by source (Al Mal, Amwal Al Ghad) | **Real** |

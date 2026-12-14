@@ -28,5 +28,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
-# Keep a bare `pytest` out of dashboard/node_modules.
+# All Python tests live in tests/; a bare `pytest` doesn't walk dashboard/, scripts/ or tools/.
 testpaths = ["tests"]
