@@ -5,7 +5,8 @@
  * both adapters implement DataSource and return schema-valid envelopes.
  *
  * Every function is a cached server function (`"use cache"`); arguments are part of the
- * cache key, so read searchParams in the page and pass plain values in.
+ * cache key, so read searchParams in the page and pass plain values in. The walk-forward
+ * ranking results at the end are the exception (see there).
  */
 import "server-only";
 import { cacheLife } from "next/cache";
@@ -120,24 +121,20 @@ export async function getDataQuality() {
 
 // ── walk-forward ranking results (REAL) ─────────────────────────────────────
 // Always from the results API (PostgreSQL), whatever DATA_SOURCE says; there is no mock.
-// "seconds" keeps them out of prerenders (expire < 5 min), so a build never bakes in an API
-// state and newly loaded results show up within a minute. Errors are not cached.
+// Deliberately NOT "use cache": an error thrown inside a cached function crosses a Flight
+// boundary and production builds replace its message, so the page could no longer tell
+// "API not running" from "contract mismatch". They're called after the page reads the
+// request, so a build never bakes in an API state; three small local calls per request.
 
 export async function getRankingResults() {
-  "use cache";
-  cacheLife("seconds");
   return httpResults.getRankingResults();
 }
 
 export async function getRankingRound(stage: RankingStage, round: number) {
-  "use cache";
-  cacheLife("seconds");
   return httpResults.getRankingRound(stage, round);
 }
 
 export async function getRankedList(stage: RankingStage, round: number, date: string) {
-  "use cache";
-  cacheLife("seconds");
   return httpResults.getRankedList(stage, round, date);
 }
 

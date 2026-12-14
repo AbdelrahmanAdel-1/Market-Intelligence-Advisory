@@ -56,7 +56,7 @@ export const httpSource: DataSource = {
 // ── walk-forward ranking results ─────────────────────────────────────────────
 // Always served by the API (PostgreSQL), whatever DATA_SOURCE is: these are real results and
 // have no mock. Failures carry a message prefix so the page can tell "API not running" from
-// "API answered something the schemas reject" (class identity may not survive "use cache").
+// "API answered something the schemas reject".
 export const RESULTS_UNAVAILABLE = "RESULTS_API_UNAVAILABLE";
 export const RESULTS_CONTRACT = "RESULTS_API_CONTRACT";
 

@@ -13,7 +13,7 @@ import { fmt, resultsHref } from "@/components/ranking-results/format";
 import { RankedListTable } from "@/components/ranking-results/ranked-list-table";
 import { SummaryTable } from "@/components/ranking-results/summary-table";
 import { getRankedList, getRankingResults, getRankingRound, listCompanies, resultsErrorKind } from "@/lib/data";
-import type { Envelope, Provenance, RankingResults } from "@/lib/data";
+import type { Envelope, Provenance, RankingResults, RankingStageResults } from "@/lib/data";
 import { cairoTime, date, int } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Ranking results" };
@@ -79,6 +79,7 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
   }
   if (!detail) return <ErrorState title={`R${round} not found`}>The results API has no {stage.stage} results for round {round}.</ErrorState>;
   const { daily, dates, summary } = detail.data;
+  if (!dates.length) return <ErrorState title={`R${round} has no ranking dates`}>The results API lists no ranked lists for this round.</ErrorState>;
   const day = dates.includes(first(params.date) ?? "") ? first(params.date)! : dates.at(-1)!;
 
   let list;
@@ -121,7 +122,7 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
             : "One row per round; lockbox rounds are never averaged with development rounds. Pick a round to see its days."
         }
         provenance={results.provenance}
-        footnote="NDCG@3 is the primary metric (1 = the model's top 3 were the actual top 3). IC and RankIC correlate the score with the realized risk-adjusted return; the spread is the top 3 minus the bottom 3."
+        footnote={<RoundsFootnote stage={stage} />}
       >
         <SummaryTable stage={stage} selectedRound={round} roundHref={(r) => resultsHref(params, { stage: stage.stage, round: String(r), date: undefined })} />
       </Panel>
@@ -175,7 +176,11 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
         id="ranked-list"
         className="col-span-12 2xl:col-span-8"
         title={`Ranked list, ${date(day)}`}
-        description={`R${round}: all ${list?.data.rows.length ?? 0} companies ordered by the model's score on this date, with what actually happened over the next six sessions.`}
+        description={
+          list
+            ? `R${round}: all ${list.data.rows.length} companies ordered by the model's score on this date, with what actually happened after it (entry at t+1, exit at t+6).`
+            : `R${round}: no ranked list for this date.`
+        }
         actions={<DatePicker dates={dates} selected={day} />}
         provenance={list?.provenance}
       >
@@ -196,6 +201,22 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
         </ul>
       </Panel>
     </div>
+  );
+}
+
+/** What each summary column means, in visible text (the header hints are hover-only). */
+function RoundsFootnote({ stage }: { stage: RankingStageResults }) {
+  const undefinedDays = stage.rounds
+    .filter((r) => (r.rankIc.undefinedDates ?? 0) > 0)
+    .map((r) => `${r.label}: ${int(r.rankIc.undefinedDates)} of ${int(r.nDates)}`);
+  return (
+    <>
+      NDCG@3 is the primary metric (1 = the model&apos;s top 3 were the actual top 3). IC and RankIC correlate the score with the realized
+      risk-adjusted return; RankIC IR is its mean divided by its daily standard deviation. Spreads are the top 3 minus the bottom 3, as a
+      risk-adjusted return and as a plain return from t+1 to t+6; &ldquo;Spread &gt; 0&rdquo; is the share of dates the top 3 did better.
+      {undefinedDays.length > 0 &&
+        ` IC and RankIC are undefined on dates where every score is equal (${undefinedDays.join(", ")} dates); their means cover the other dates.`}
+    </>
   );
 }
 

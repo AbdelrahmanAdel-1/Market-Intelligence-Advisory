@@ -1,6 +1,7 @@
 // Smoke test for a running results API: API_BASE_URL=http://localhost:8000 npm run smoke:results
-// Every response goes through the same Zod schemas the page uses; the ranked-list checks
-// mirror the ranking report's acceptance criteria.
+// Every response goes through the same Zod schemas the page uses. For every ranking date of every
+// round it checks: 15 companies with distinct EGXCO_ ids, ranks 1..15 in descending score order
+// (equal scores ordered by instrument), and top/bottom-3 flags on exactly ranks 1-3 and 13-15.
 import { httpResults as api } from "../lib/data/adapters/http";
 
 const problems: string[] = [];
@@ -28,7 +29,8 @@ async function main() {
       const { dates, daily } = round.data;
       check(dates.length === summary.nDates, `${where}: ${dates.length} dates, summary says ${summary.nDates}`);
       check(daily.map((d) => d.date).join() === dates.join(), `${where}: daily metric dates differ from ranked-list dates`);
-      for (const day of [dates[0], dates.at(-1)!]) {
+      let checked = 0;
+      for (const day of dates) {
         const list = (await api.getRankedList(stage.stage, roundNumber, day))?.data;
         if (!list) {
           check(false, `${where} ${day}: listed date returns 404`);
@@ -37,11 +39,16 @@ async function main() {
         const rows = list.rows;
         check(rows.length === 15, `${where} ${day}: ${rows.length} companies, expected 15`);
         check(rows.every((r, i) => r.rank === i + 1), `${where} ${day}: ranks are not 1..${rows.length} in order`);
-        check(rows.every((r, i) => i === 0 || rows[i - 1].score >= r.score), `${where} ${day}: not ordered by predicted score`);
+        check(
+          rows.every((r, i) => i === 0 || rows[i - 1].score > r.score || (rows[i - 1].score === r.score && rows[i - 1].instrument < r.instrument)),
+          `${where} ${day}: not ordered by score, then instrument`,
+        );
         check(new Set(rows.map((r) => r.companyId)).size === rows.length, `${where} ${day}: duplicate company ids`);
-        check(rows.filter((r) => r.isTop3).length === 3 && rows.filter((r) => r.isBottom3).length === 3, `${where} ${day}: top/bottom-3 flags`);
-        console.log(`  R${summary.round} ${day}: ${rows.length} rows, #1 ${rows[0].instrument} (${rows[0].companyId}) score ${rows[0].score.toFixed(4)}`);
+        check(rows.every((r) => r.companyId.startsWith("EGXCO_")), `${where} ${day}: a company id is not EGXCO_<...>`);
+        check(rows.every((r) => r.isTop3 === r.rank <= 3 && r.isBottom3 === r.rank > rows.length - 3), `${where} ${day}: top/bottom-3 flags`);
+        checked += 1;
       }
+      console.log(`  R${summary.round}: ${checked} of ${dates.length} dates checked`);
     }
   }
   if (problems.length) {
