@@ -10,6 +10,19 @@ import pytest
 
 from egx_mi.models import nested_validation, train_ranker
 
+# Split CSVs and nested artifacts live under the git-ignored data/ tree and are
+# only available from the team's authorized storage (never in CI).
+requires_local_splits = pytest.mark.skipif(
+    not all((train_ranker.SPLIT_DIR / f"round_{r}" / f"{segment}.csv").is_file()
+            for r in (1, 2, 3, 4) for segment in ("train", "validation")),
+    reason="needs the authorized R1-R4 ranking split CSVs (not in git)",
+)
+requires_nested_artifacts = pytest.mark.skipif(
+    not all((train_ranker.NESTED_ARTIFACT_DIR / name).is_file()
+            for name in ("experiment_plan.json", "outer_validation_summary.json")),
+    reason="needs the saved R1-R4 nested validation artifacts (not in git)",
+)
+
 
 def _synthetic_ranking_data(date_count: int = 100) -> train_ranker.RankingData:
     dates = pd.bdate_range("2021-01-01", periods=date_count)
@@ -84,6 +97,7 @@ def test_frozen_lockbox_protocol_has_independent_deterministic_round_seeds():
         nested_validation.lockbox_selection_protocol(4, cfg)
 
 
+@requires_nested_artifacts
 def test_saved_r1_r4_nested_evidence_is_validated_for_freeze():
     cfg = train_ranker.load_config()
     decision = train_ranker.build_nested_freeze_decision(cfg)
@@ -97,6 +111,7 @@ def test_saved_r1_r4_nested_evidence_is_validated_for_freeze():
             for i in range(1, 5)] == [10, 6, 1, 8]
 
 
+@requires_nested_artifacts
 def test_nested_freeze_schema_and_trusted_hash_validate_without_test_access(tmp_path):
     cfg = train_ranker.load_config()
     manifest = train_ranker.build_nested_proposed_manifest(cfg)
@@ -178,6 +193,7 @@ def test_study_objective_accepts_only_inner_folds_and_predeclares_fold_scores(tm
     assert "outer_validation" not in inspect.signature(nested_validation._run_study).parameters
 
 
+@requires_local_splits
 def test_prepare_experiment_loads_only_outer_training_before_selection(tmp_path, monkeypatch):
     real_loader = train_ranker.load_ranking_data
     loaded = []
@@ -209,6 +225,7 @@ def test_prepare_refuses_existing_output_without_touching_it(tmp_path):
     assert sentinel.read_text(encoding="utf-8") == "keep"
 
 
+@requires_local_splits
 def test_outer_validation_is_loaded_only_after_selection_and_refit(tmp_path, monkeypatch):
     real_loader = train_ranker.load_ranking_data
     loaded_segments: list[tuple[int, str]] = []
