@@ -19,6 +19,7 @@ from egx_mi.api import schemas as s
 # Same label load_ranking_results writes (not imported: that would pull pandas into the API).
 MODEL_LABEL = "A_quant_only_evaluation"
 CONNECT_TIMEOUT_SECONDS = 5
+STATEMENT_TIMEOUT = "10s"
 MEAN_ROUND = "mean_R1_R4"
 STAGE_ORDER = ("development", "lockbox")
 STAGE_LABELS = {
@@ -42,6 +43,8 @@ def connection(request: Request) -> Iterator[psycopg.Connection]:
     # Without a timeout libpq waits on an unreachable host for as long as the OS lets it.
     conn = psycopg.connect(request.app.state.dsn, row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT_SECONDS)
     conn.read_only = True
+    # A query waiting on a lock (e.g. during a migration) fails with 503 instead of hanging.
+    conn.execute(f"SET statement_timeout = '{STATEMENT_TIMEOUT}'")
     try:
         yield conn
     finally:
@@ -144,6 +147,8 @@ def list_results(request: Request, conn: Connection):
         rounds = [_round_summary(run["metrics"], round_number=run["walk_forward_round"], run_id=run["run_id"],
                                  first=run["first_date"], last=run["last_date"])
                   for run in runs if run["stage"] == row["stage"]]
+        if not rounds:  # a stage row whose runs were deleted by hand: don't list a mean without rounds
+            continue
         mean = next((record for record in row["summary"].get("rounds", []) if record.get("round") == MEAN_ROUND),
                     None)
         results.append(s.StageResults(
@@ -189,6 +194,7 @@ def ranked_list(stage: str, round_number: int, trade_date: dt.date, request: Req
     if not rows:
         raise HTTPException(status_code=404, detail=f"R{round_number} has no ranked list on {trade_date}.")
     size = len(rows)
+    # Flags follow from the rank; the loader checked that they equal the report's own flags.
     ranked = [s.RankedListRow(**row, is_top3=row["rank"] <= 3, is_bottom3=row["rank"] > size - 3) for row in rows]
     return s.Envelope[s.RankedList](
         data=s.RankedList(stage=stage, round=round_number, date=trade_date, rows=ranked),

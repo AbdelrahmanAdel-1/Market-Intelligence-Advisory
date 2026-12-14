@@ -31,6 +31,10 @@ RANKED_LIST_COLUMNS = [
     "is_bottom3", "score_tie_size",
 ]
 STAGE_ROUNDS = {"development": (1, 2, 3, 4), "lockbox": (5, 6)}
+# Synthetic dates sit inside each round's real evaluation window, which the loader checks.
+_SCHEDULE = json.loads((ROOT / "config" / "walk_forward_splits.json").read_text(encoding="utf-8"))
+ROUND_WINDOWS = {int(r["round"]): (r.get("validation_start") or r["test_start"], r.get("validation_end") or r["test_end"])
+                 for r in _SCHEDULE["rounds"]}
 COMPANY_IDS = [f"EGXCO_T{i:02d}" for i in range(15)]
 MIGRATIONS = ("V1__reference_and_companies.sql", "V5__model_outputs.sql", "V24__ranking_evaluation_results.sql")
 
@@ -56,7 +60,10 @@ def _dump(path: Path, value) -> None:
 def _segment(round_number: int, n_dates: int, with_dates: bool, constant_first_date: bool, seed: int):
     rng = np.random.default_rng(seed + round_number)
     rows = []
-    for d, day in enumerate(pd.bdate_range(f"2022-0{round_number}-03", periods=n_dates)):
+    days = pd.bdate_range(*ROUND_WINDOWS[round_number])[:n_dates]
+    if len(days) < n_dates:
+        raise ValueError(f"R{round_number}'s window has only {len(days)} weekdays")
+    for d, day in enumerate(days):
         target = rng.normal(size=15)
         grades = np.empty(15, dtype=int)
         grades[np.argsort(-target, kind="mergesort")] = np.repeat([4, 3, 2, 1, 0], 3)

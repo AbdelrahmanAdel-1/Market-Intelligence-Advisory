@@ -14,7 +14,9 @@ ALTER TABLE model_runs
     ADD COLUMN walk_forward_round SMALLINT CHECK (walk_forward_round > 0),
     ADD COLUMN source_sha256      CHAR(64),           -- hash of the round's report files
     ADD CONSTRAINT model_runs_stage_round_together
-        CHECK ((stage IS NULL) = (walk_forward_round IS NULL));
+        CHECK ((stage IS NULL) = (walk_forward_round IS NULL)),
+    ADD CONSTRAINT model_runs_evaluation_has_source
+        CHECK (stage IS NULL OR source_sha256 IS NOT NULL);
 
 -- At most one loaded evaluation per model, stage and round.
 CREATE UNIQUE INDEX model_runs_one_evaluation_per_round

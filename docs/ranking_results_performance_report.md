@@ -73,8 +73,10 @@ Both commands refuse to overwrite an existing output directory. Use a new path f
 
 ## Load into PostgreSQL and serve to the dashboard
 
-The dashboard (`dashboard/`) reads these results from PostgreSQL through a read-only API. Nothing is
-recomputed on the way: the loader copies the report files, and the API serves them.
+The dashboard (`dashboard/`) reads these results from PostgreSQL through a read-only API. No metric is
+recomputed on the way: the loader copies the report files, and the API serves them. The only derived
+fields are each ranked row's top-3 / bottom-3 flags, which the API takes from the rank; the loader has
+already checked that they equal the report's own flags.
 
 ```powershell
 # 1. Database with migration V24 (docker compose up -d runs Flyway)
@@ -90,7 +92,9 @@ uvicorn --factory egx_mi.api.main:create_app --port 8000
 
 - **Checks before anything is written:**
   - every file has report version `ranking-report-v1`
-  - the stage has exactly its rounds from `config/walk_forward_splits.json`
+  - the stage has exactly its rounds from `config/walk_forward_splits.json`, and every ranking date lies
+    inside its round's validation (development) or test (lockbox) window there
+  - numbers are finite (a missing value is an empty cell, never `nan` or `inf` text)
   - each date has 15 rows ranked 1–15
   - the daily-metric dates equal the ranked-list dates
   - the counts in `round_report.json` match the files
@@ -107,6 +111,7 @@ uvicorn --factory egx_mi.api.main:create_app --port 8000
   - `GET /v1/ranking-results/{stage}/rounds/{round}`: round summary, daily metrics and dates.
   - `GET /v1/ranking-results/{stage}/rounds/{round}/ranked-lists/{date}`: the 15 ranked companies, with names from `companies`.
   - `GET /health`.
+  - A database that is down, slow (10 s statement timeout) or missing the V24 tables gives 503.
 
 ## Limitations
 

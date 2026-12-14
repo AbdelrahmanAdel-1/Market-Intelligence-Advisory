@@ -95,10 +95,25 @@ def stage_rounds(stage: str, split_config: Path = SPLIT_CONFIG) -> tuple[int, ..
     return tuple(int(value) for value in config[f"{stage}_rounds"])
 
 
+def stage_windows(stage: str, split_config: Path = SPLIT_CONFIG) -> dict[int, tuple[pd.Timestamp, pd.Timestamp]]:
+    """Each round's evaluation window: validation dates for development, test dates for lockbox."""
+    config = json.loads(split_config.read_text(encoding="utf-8"))
+    kind = "validation" if stage == "development" else "test"
+    rounds = set(stage_rounds(stage, split_config))
+    return {int(entry["round"]): (pd.Timestamp(entry[f"{kind}_start"]), pd.Timestamp(entry[f"{kind}_end"]))
+            for entry in config["rounds"] if int(entry["round"]) in rounds}
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise RankingResultsError(f"Missing report file: {path.name}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as err:
+        raise RankingResultsError(f"{path.name} is not valid JSON: {err}") from None
+    if not isinstance(record, dict):
+        raise RankingResultsError(f"{path.name} must hold a JSON object.")
+    return record
 
 
 def _digest(parts: list[tuple[str, bytes]]) -> str:
@@ -122,6 +137,13 @@ def _flags(column: pd.Series):
     if mapped.isna().any():
         raise RankingResultsError(f"Column {column.name!r} must hold only True/False.")
     return mapped.to_numpy(dtype=bool)
+
+
+def _number(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite number {text!r} (missing values are written as empty cells)")
+    return value
 
 
 def _integer(text: str) -> int:
@@ -151,7 +173,7 @@ def _convert(frame: pd.DataFrame, where: str, *, ints: list[str], floats: list[s
         for column in ints:
             frame[column] = [_integer(text) for text in frame[column]]
         for column in floats:
-            frame[column] = [float(text) if text else math.nan for text in frame[column]]
+            frame[column] = [_number(text) if text else math.nan for text in frame[column]]
         for column in dates:
             frame[column] = pd.to_datetime(frame[column].where(frame[column] != ""), format="%Y-%m-%d")
     except ValueError as err:
@@ -188,6 +210,8 @@ def _read_ranked(path: Path, stage: str, round_number: int) -> pd.DataFrame:
         raise RankingResultsError(f"R{round_number} ranked_lists.csv top/bottom-3 flags disagree with the ranks.")
     if not ranked["relevance_grade"].between(0, 4).all():
         raise RankingResultsError(f"R{round_number} ranked_lists.csv has grades outside 0..4.")
+    if not ranked["score_tie_size"].between(1, GROUP_SIZE).all():
+        raise RankingResultsError(f"R{round_number} ranked_lists.csv has score_tie_size outside 1..{GROUP_SIZE}.")
     return ranked.sort_values(["trade_date", "rank"], kind="mergesort").reset_index(drop=True)
 
 
@@ -202,6 +226,8 @@ def _read_daily(path: Path, stage: str, round_number: int, dates: pd.Series) -> 
         raise RankingResultsError(f"R{round_number} daily_metrics.csv rows belong to another stage or round.")
     for column in ("top3_boundary_tie", "bottom3_boundary_tie"):
         daily[column] = _flags(daily[column])
+    if not daily["n_distinct_scores"].between(1, GROUP_SIZE).all():
+        raise RankingResultsError(f"R{round_number} daily_metrics.csv has n_distinct_scores outside 1..{GROUP_SIZE}.")
     if daily["trade_date"].duplicated().any() or set(daily["trade_date"]) != set(dates):
         raise RankingResultsError(f"R{round_number} daily_metrics.csv dates differ from ranked_lists.csv dates.")
     return daily.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
@@ -233,11 +259,14 @@ def read_stage(directory: Path, *, allow_lockbox: bool = False, split_config: Pa
                    if path.is_dir() and path.name.split("_", 1)[1].isdigit())
     if found != sorted(expected):
         raise RankingResultsError(f"The {stage} stage needs rounds {list(expected)}; found {found}.")
-    summary_rounds = [row.get("round") for row in summary.get("rounds", [])]
+    if not isinstance(summary.get("rounds"), list) or not all(isinstance(row, dict) for row in summary["rounds"]):
+        raise RankingResultsError("summary.json must hold a list of round objects under 'rounds'.")
+    summary_rounds = [row.get("round") for row in summary["rounds"]]
     expected_rows = [str(n) for n in expected] + ([MEAN_ROUND] if stage == "development" else [])
     if sorted(map(str, summary_rounds)) != sorted(expected_rows):
         raise RankingResultsError(f"summary.json rounds {summary_rounds} do not match {expected_rows}.")
 
+    windows = stage_windows(stage, split_config)
     rounds = []
     stage_parts = [("summary.json", (directory / "summary.json").read_bytes()),
                    ("reproducibility.json", (directory / "reproducibility.json").read_bytes())]
@@ -248,6 +277,14 @@ def read_stage(directory: Path, *, allow_lockbox: bool = False, split_config: Pa
         if report.get("stage") != stage or report.get("round") != round_number:
             raise RankingResultsError(f"R{round_number} round_report.json belongs to another stage or round.")
         ranked = _read_ranked(round_dir / "ranked_lists.csv", stage, round_number)
+        # The stage label alone must not decide where rows go: a mislabelled round could otherwise put
+        # lockbox-period rankings into the development stage, which is served without any approval.
+        start, end = windows[round_number]
+        outside = ranked.loc[~ranked["trade_date"].between(start, end), "trade_date"]
+        if len(outside):
+            raise RankingResultsError(
+                f"R{round_number} has ranking dates outside its {stage} window {start.date()}..{end.date()} "
+                f"in config/walk_forward_splits.json (e.g. {outside.iloc[0].date()}).")
         dates = ranked["trade_date"].drop_duplicates()
         daily = _read_daily(round_dir / "daily_metrics.csv", stage, round_number, dates)
         if report.get("n_dates") != len(daily) or report.get("n_observations") != len(ranked):
@@ -348,14 +385,17 @@ def main() -> None:
     parser.add_argument("--allow-lockbox", action="store_true",
                         help="Allow the final lockbox stage (needs the project owner's disclosure approval)")
     args = parser.parse_args()
-    data = read_stage(args.stage_dir, allow_lockbox=args.allow_lockbox)
+    try:
+        data = read_stage(args.stage_dir, allow_lockbox=args.allow_lockbox)
 
-    import psycopg
+        import psycopg
 
-    from egx_mi.config import pg_dsn
+        from egx_mi.config import pg_dsn
 
-    with psycopg.connect(args.dsn or pg_dsn()) as conn:
-        result = load(data, conn, replace=args.replace)
+        with psycopg.connect(args.dsn or pg_dsn()) as conn:
+            result = load(data, conn, replace=args.replace)
+    except RankingResultsError as err:
+        parser.exit(2, f"{parser.prog}: error: {err}\n")
     print(json.dumps({"stage": result.stage, "status": result.status, "run_ids": result.run_ids}, indent=2))
 
 

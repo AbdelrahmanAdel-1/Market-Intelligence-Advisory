@@ -29,9 +29,14 @@ def create_app(dsn: str | None = None, include_lockbox: bool | None = None) -> F
     app.state.include_lockbox = include_lockbox
     app.include_router(ranking_results.router)
 
-    @app.exception_handler(psycopg.OperationalError)
+    @app.exception_handler(psycopg.OperationalError)  # includes statement timeouts (QueryCanceled)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": "The database is not reachable."})
+
+    @app.exception_handler(psycopg.errors.UndefinedTable)
+    async def results_tables_missing(request: Request, exc: psycopg.errors.UndefinedTable) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": "The results tables are missing: apply the "
+                                                                "database migrations (V24)."})
 
     @app.get("/health", tags=["health"])
     def health() -> dict[str, str]:

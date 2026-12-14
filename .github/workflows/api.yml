@@ -34,7 +34,10 @@ jobs:
           python-version: "3.10"
       - run: pip install -e ".[dev,api]"
       - run: ruff check src tests --select E9,F63,F7,F82
-      - run: pytest -q tests/api tests/evaluation/test_load_ranking_results.py
+      # Fail if anything is skipped: a missing fastapi or database would otherwise pass silently.
+      - run: pytest -q -rs tests/api tests/evaluation/test_load_ranking_results.py | tee pytest.log
+        shell: bash -o pipefail {0}
+      - run: "! grep -E '[0-9]+ skipped' pytest.log"
 
   loader-training-stack:
     # The report is produced on the Python 3.13 training stack (pandas 3); load its real output there too.
@@ -59,4 +62,6 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements-quant-training.txt
-      - run: pytest -q tests/evaluation/test_load_ranking_results.py tests/models/test_ranking_report.py
+      - run: pytest -q -rs tests/evaluation/test_load_ranking_results.py tests/models/test_ranking_report.py | tee pytest.log
+        shell: bash -o pipefail {0}
+      - run: "! grep -E '[0-9]+ skipped' pytest.log"

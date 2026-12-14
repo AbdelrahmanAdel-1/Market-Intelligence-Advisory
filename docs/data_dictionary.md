@@ -50,7 +50,7 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 | Table | One row = |
 |---|---|
 | `model_runs` | one training/backtest run (A or B), with config and metrics. Ranking evaluations (V24) also fill `stage` (`development` / `lockbox`), `walk_forward_round` and `source_sha256` and use `model_label = 'A_quant_only_evaluation'`, never the live `A_quant_only`; at most one per model, stage and round. Readers of live model runs filter `stage IS NULL` |
-| `predictions` | run × stock × day: score and rank |
+| `predictions` | run × stock × day: score and rank. Evaluation rows (V24) are kept apart only through their run: join `model_runs` and filter `stage IS NULL` for live predictions |
 | `prediction_outcomes` | one `predictions` row's realized outcome: `instrument`, `relevance_grade` (0-4), `risk_adjusted_return`, `forward_return_5d`, `score_tie_size`; `target_entry_date` / `target_exit_date` are NULL when the split files lack them. Known only after the target exit |
 | `ranking_daily_metrics` | evaluated run × ranking date: NDCG@3/5/10, IC / RankIC vs the target and vs the return (NULL = undefined, e.g. constant scores), top-3 / bottom-3 means, plain and tie-aware spreads, distinct-score count and boundary-tie flags |
 | `ranking_evaluation_stages` | model × stage: the ranking report's `summary.json` (per-round rows, the R1-R4 mean row, the stage note) and `reproducibility.json`, exactly as written |

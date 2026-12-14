@@ -87,6 +87,29 @@ def _fractional_grade(frame):
     return frame
 
 
+def _infinite_score(frame):
+    frame["predicted_score"] = frame["predicted_score"].astype(object)
+    frame.loc[0, "predicted_score"] = "inf"
+    return frame
+
+
+def _nan_text_return(frame):
+    frame["forward_return_5d"] = frame["forward_return_5d"].astype(object)
+    frame.loc[0, "forward_return_5d"] = "nan"
+    return frame
+
+
+def _zero_tie_size(frame):
+    frame.loc[0, "score_tie_size"] = 0
+    return frame
+
+
+def _date_in_the_lockbox_window(frame):
+    first = frame["trade_date"].min()
+    frame.loc[frame["trade_date"] == first, "trade_date"] = "2022-06-01"
+    return frame
+
+
 @pytest.mark.parametrize("change, message", [
     (_drop_column, "columns differ"),
     (_extra_column, "columns differ"),
@@ -97,6 +120,10 @@ def _fractional_grade(frame):
     (_blank_round, "empty required values"),
     (_bad_date, "malformed value"),
     (_fractional_grade, "malformed value"),
+    (_infinite_score, "non-finite"),
+    (_nan_text_return, "non-finite"),
+    (_zero_tie_size, "score_tie_size outside"),
+    (_date_in_the_lockbox_window, "outside its development window"),
 ])
 def test_rejects_ranked_lists_that_do_not_match_the_report(ranking_stage, change, message):
     stage_dir = ranking_stage()
@@ -140,6 +167,22 @@ def test_rejects_other_report_version(ranking_stage):
         read_stage(stage_dir)
 
 
+@pytest.mark.parametrize("name", ["summary.json", "reproducibility.json"])
+@pytest.mark.parametrize("text, message", [("{not json", "not valid JSON"), ("[1, 2]", "JSON object")])
+def test_rejects_unreadable_report_records(ranking_stage, name, text, message):
+    stage_dir = ranking_stage()
+    (stage_dir / name).write_text(text, encoding="utf-8")
+    with pytest.raises(RankingResultsError, match=message):
+        read_stage(stage_dir)
+
+
+def test_rejects_summary_without_round_objects(ranking_stage):
+    stage_dir = ranking_stage()
+    _edit_json(stage_dir / "summary.json", lambda r: r.update(rounds=[1, 2]))
+    with pytest.raises(RankingResultsError, match="list of round objects"):
+        read_stage(stage_dir)
+
+
 def test_rejects_counts_that_differ_from_the_files(ranking_stage):
     stage_dir = ranking_stage()
     _edit_json(stage_dir / "round_2" / "round_report.json", lambda r: r.update(n_dates=99))
@@ -160,6 +203,15 @@ def test_lockbox_needs_explicit_permission(ranking_stage):
         read_stage(stage_dir)
     data = read_stage(stage_dir, allow_lockbox=True)
     assert [r.round_number for r in data.rounds] == [5, 6]
+
+
+def test_command_line_refuses_lockbox_without_the_flag(ranking_stage, monkeypatch, capsys):
+    stage_dir = ranking_stage("lockbox")
+    monkeypatch.setattr("sys.argv", ["load_ranking_results", str(stage_dir), "--dsn", "host=unused"])
+    with pytest.raises(SystemExit) as exit_info:
+        lrr.main()
+    assert exit_info.value.code == 2
+    assert "--allow-lockbox" in capsys.readouterr().err
 
 
 def test_lockbox_needs_the_approved_report_record(ranking_stage):
@@ -236,6 +288,27 @@ def test_development_and_lockbox_are_stored_apart(ranking_stage, pg_dsn):
         rounds = conn.execute("SELECT stage, array_agg(walk_forward_round ORDER BY walk_forward_round) "
                               "FROM model_runs GROUP BY stage ORDER BY stage").fetchall()
         assert rounds == [("development", [1, 2, 3, 4]), ("lockbox", [5, 6])]
+
+
+def test_replacing_development_leaves_lockbox_untouched(ranking_stage, pg_dsn):
+    import psycopg
+
+    def lockbox_rows(conn):
+        return conn.execute(
+            "SELECT r.run_id, r.walk_forward_round, r.source_sha256, p.company_id, p.trade_date, p.score "
+            "FROM model_runs r JOIN predictions p USING (run_id) WHERE r.stage = 'lockbox' "
+            "ORDER BY r.run_id, p.trade_date, p.rank").fetchall()
+
+    with psycopg.connect(pg_dsn) as conn:
+        lrr.load(read_stage(ranking_stage(seed=1)), conn)
+        lrr.load(read_stage(ranking_stage("lockbox"), allow_lockbox=True), conn)
+        before = lockbox_rows(conn)
+        stage_before = conn.execute("SELECT source_sha256, loaded_at FROM ranking_evaluation_stages "
+                                    "WHERE stage = 'lockbox'").fetchone()
+        lrr.load(read_stage(ranking_stage(seed=2)), conn, replace=True)
+        assert lockbox_rows(conn) == before and len(before) == 2 * 45
+        assert conn.execute("SELECT source_sha256, loaded_at FROM ranking_evaluation_stages "
+                            "WHERE stage = 'lockbox'").fetchone() == stage_before
 
 
 def test_unknown_companies_are_listed_and_nothing_is_written(ranking_stage, pg_dsn):
