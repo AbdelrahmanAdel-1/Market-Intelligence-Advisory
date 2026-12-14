@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { RotateCw, ServerOff, Trophy } from "lucide-react";
+import { DatabaseZap, RotateCw, ServerOff, Trophy } from "lucide-react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
@@ -9,6 +9,7 @@ import { SegmentedLinks } from "@/components/data/segmented-links";
 import { EmptyState, ErrorState, PanelSkeleton } from "@/components/data/states";
 import { NdcgDailyChart, SpreadDailyBars } from "@/components/ranking-results/daily-charts";
 import { DatePicker } from "@/components/ranking-results/date-picker";
+import { DayChangeNotice } from "@/components/ranking-results/day-change-notice";
 import { fmt, resultsHref } from "@/components/ranking-results/format";
 import { RankedListTable } from "@/components/ranking-results/ranked-list-table";
 import { SummaryTable } from "@/components/ranking-results/summary-table";
@@ -73,7 +74,14 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
 
   let detail, companies;
   try {
-    [detail, { data: companies }] = await Promise.all([getRankingRound(stage.stage, round), listCompanies()]);
+    // Companies only supply link targets: if they fail, the real results still show, without links.
+    [detail, companies] = await Promise.all([
+      getRankingRound(stage.stage, round),
+      listCompanies().then(
+        (env) => env.data,
+        () => [],
+      ),
+    ]);
   } catch (err) {
     return <ResultsError err={err} params={params} />;
   }
@@ -174,7 +182,7 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
 
       <Panel
         id="ranked-list"
-        className="col-span-12 2xl:col-span-8"
+        className="col-span-12 scroll-mt-[68px] 2xl:col-span-8"
         title={`Ranked list, ${date(day)}`}
         description={
           list
@@ -184,6 +192,7 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
         actions={<DatePicker dates={dates} selected={day} />}
         provenance={list?.provenance}
       >
+        <DayChangeNotice day={day} label={date(day)} targetId="ranked-list" />
         {list ? (
           <RankedListTable list={list.data} companyTickers={companyTickers} />
         ) : (
@@ -194,7 +203,12 @@ async function Results({ searchParams }: { searchParams: Promise<SearchParams> }
       <Panel id="read-this" className="col-span-12 2xl:col-span-4" title="Read this first">
         <ul className="grid gap-x-8 gap-y-2.5 text-dense text-text-2 md:grid-cols-2 2xl:grid-cols-1">
           <li>These are quant-only results (Model A). Whether news improves them is answered once Model B exists; that comparison is still illustrative on Model comparison.</li>
-          {!lockbox && <li>Only four development periods, and earlier experiments already looked at them, so they are not an independent estimate of future performance.</li>}
+          {!lockbox && (
+            <li>
+              Only {stage.rounds.length} development periods, and earlier experiments already looked at them, so they are not an independent estimate of future
+              performance.
+            </li>
+          )}
           <li>Six-session targets overlap from one day to the next, so daily values are correlated and t-statistics are only indicative.</li>
           <li>Spreads are gross and equal-weight: no trading costs or liquidity limits. They are not portfolio returns, and nothing here shows profitability or beating the EGX30.</li>
           {lockbox && <li className="text-warn">Lockbox results are reported once. They must not be used to change the model, and publishing them needs the project owner&apos;s approval.</li>}
@@ -222,12 +236,16 @@ function RoundsFootnote({ stage }: { stage: RankingStageResults }) {
 
 function ResultsError({ err, params }: { err: unknown; params: SearchParams }) {
   const kind = resultsErrorKind(err);
-  if (kind === "unavailable") {
+  const message = err instanceof Error ? err.message : String(err);
+  if (kind === "unavailable" || kind === "database") {
+    const reason = message.slice(message.indexOf(":") + 1).trim();
+    const slow = kind === "unavailable" && reason.includes("did not answer");
+    const command = "mt-3 overflow-x-auto rounded-md bg-surface-2 p-3 text-left text-[12px]";
     return (
       <Panel>
         <EmptyState
-          icon={ServerOff}
-          title="The results API isn't reachable"
+          icon={kind === "database" ? DatabaseZap : ServerOff}
+          title={kind === "database" ? "The results API can't read the database" : slow ? "The results API didn't answer in time" : "The results API isn't reachable"}
           action={
             <Link href={resultsHref(params, {})} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] font-medium hover:border-border-strong">
               <RotateCw className="size-3.5" aria-hidden />
@@ -235,13 +253,24 @@ function ResultsError({ err, params }: { err: unknown; params: SearchParams }) {
             </Link>
           }
         >
-          Ranking results come only from the results API, which reads PostgreSQL. Start it from the repository root (set <code>API_BASE_URL</code> here if it isn&apos;t on localhost:8000):
-          <pre className="mt-3 overflow-x-auto rounded-md bg-surface-2 p-3 text-left text-[12px]">uvicorn --factory egx_mi.api.main:create_app --port 8000</pre>
+          {kind === "database" ? (
+            <>
+              The API is running, but PostgreSQL didn&apos;t answer: {reason} Start the database (it applies the migrations) from the repository root:
+              <pre className={command}>docker compose up -d</pre>
+            </>
+          ) : slow ? (
+            <>The API is running but took longer than 10 seconds. Check its terminal and the database, then try again.</>
+          ) : (
+            <>
+              Ranking results come only from the results API, which reads PostgreSQL. Start it from the repository root (set <code>API_BASE_URL</code> here if it isn&apos;t on
+              localhost:8000):
+              <pre className={command}>uvicorn --factory egx_mi.api.main:create_app --port 8000</pre>
+            </>
+          )}
         </EmptyState>
       </Panel>
     );
   }
-  const message = err instanceof Error ? err.message : String(err);
   return (
     <ErrorState title={kind === "contract" ? "The results API answered in an unexpected format" : "Ranking results couldn't load"}>
       {kind === "contract" ? "The dashboard and the API disagree on the data contract (lib/data/schemas.ts vs src/egx_mi/api/schemas.py). " : ""}

@@ -55,9 +55,10 @@ export const httpSource: DataSource = {
 
 // ── walk-forward ranking results ─────────────────────────────────────────────
 // Always served by the API (PostgreSQL), whatever DATA_SOURCE is: these are real results and
-// have no mock. Failures carry a message prefix so the page can tell "API not running" from
-// "API answered something the schemas reject".
+// have no mock. Failures carry a message prefix so the page can tell "API not running or too
+// slow" from "API running but its database isn't" from "API answered something the schemas reject".
 export const RESULTS_UNAVAILABLE = "RESULTS_API_UNAVAILABLE";
+export const RESULTS_DATABASE = "RESULTS_API_DATABASE";
 export const RESULTS_CONTRACT = "RESULTS_API_CONTRACT";
 
 async function getResults<T extends z.ZodTypeAny>(pathname: string, schema: T): Promise<Envelope<z.infer<T>> | null> {
@@ -65,11 +66,19 @@ async function getResults<T extends z.ZodTypeAny>(pathname: string, schema: T): 
   let res: Response;
   try {
     res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
-  } catch {
-    throw new Error(`${RESULTS_UNAVAILABLE}: no response from ${url.origin}`);
+  } catch (err) {
+    const timedOut = err instanceof Error && err.name === "TimeoutError";
+    throw new Error(`${RESULTS_UNAVAILABLE}: ${timedOut ? `${url.origin} did not answer within 10 seconds` : `no response from ${url.origin}`}`);
   }
   if (res.status === 404) return null;
-  if (res.status === 503) throw new Error(`${RESULTS_UNAVAILABLE}: the API cannot reach PostgreSQL`);
+  if (res.status === 503) {
+    // The API's own reason: database down, too slow, or its results tables missing.
+    const detail = await res.json().then(
+      (body: { detail?: unknown }) => (typeof body?.detail === "string" ? body.detail : ""),
+      () => "",
+    );
+    throw new Error(`${RESULTS_DATABASE}: ${detail || "the API cannot read PostgreSQL"}`);
+  }
   if (!res.ok) throw new Error(`GET ${url.pathname} failed: ${res.status} ${res.statusText}`);
   const parsed = S.envelope(schema).safeParse(await res.json());
   if (!parsed.success) {
@@ -92,9 +101,10 @@ export const httpResults = {
 };
 
 /** Which kind of results failure an error is (see the prefixes above). */
-export function resultsErrorKind(err: unknown): "unavailable" | "contract" | "other" {
+export function resultsErrorKind(err: unknown): "unavailable" | "database" | "contract" | "other" {
   const message = err instanceof Error ? err.message : String(err);
   if (message.includes(RESULTS_UNAVAILABLE)) return "unavailable";
+  if (message.includes(RESULTS_DATABASE)) return "database";
   if (message.includes(RESULTS_CONTRACT)) return "contract";
   return "other";
 }

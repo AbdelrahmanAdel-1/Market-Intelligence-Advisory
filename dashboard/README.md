@@ -192,7 +192,7 @@ CIs come from a paired block bootstrap over rebalances. All values are illustrat
 *How well Model A ranked the 15 PoC companies on each walk-forward evaluation date.*
 - **Results by round:** NDCG@3 (primary), NDCG@5, NDCG@10, IC, RankIC and its IR, the top-3 minus bottom-3 spread (risk-adjusted and plain return) and the share of days it was positive. The development table ends with the mean row exactly as the report wrote it.
 - **By day:** NDCG@3 and the spread for the chosen round. Click a day, or use the table view, to open its ranked list.
-- **Ranked list:** all 15 companies in score order with the actual grade and realized returns. Those columns are known only after the exit date. Ties at the top/bottom-3 boundary are flagged.
+- **Ranked list:** all 15 companies in score order with the actual grade and realized returns. Those columns are known only after the exit date. Tied scores are marked (tied ×N); a tie that crosses the top/bottom-3 line is noted in the spread chart's tooltip and footnote.
 - The final lockbox (R5–R6) appears as its own tab only when the API is started with `EGX_API_INCLUDE_LOCKBOX=1`, which needs the project owner's approval. It is never averaged with development.
 
 ### Companies (`/companies`) and company detail (`/companies/COMI`)

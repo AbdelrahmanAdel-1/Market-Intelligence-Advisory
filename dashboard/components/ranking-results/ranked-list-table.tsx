@@ -31,7 +31,9 @@ export function RankedListTable({ list, companyTickers }: { list: RankedList; co
             <th scope="col" className="py-2 text-right font-medium">Exit</th>
           </tr>
           <tr className="text-[11px] text-subtle">
-            <th colSpan={3} />
+            <th colSpan={3} scope="colgroup" className="pb-1.5 text-left font-normal">
+              Model: known on the ranking date
+            </th>
             <th colSpan={4} scope="colgroup" className="border-l border-border pb-1.5 pl-3 text-left font-normal">
               Realized: known only after the exit date, never used for the ranking
             </th>

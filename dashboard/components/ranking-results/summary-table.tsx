@@ -70,7 +70,16 @@ export function SummaryTable({ stage, selectedRound, roundHref }: { stage: Ranki
                   const value = c.value(r);
                   return (
                     <td key={c.label} className={cn("num py-2.5 pl-3 text-right", c.label === "NDCG@3" && "font-semibold")}>
-                      {value === DASH ? <span className="text-subtle" aria-label="Undefined">{DASH}</span> : value}
+                      {value === DASH ? (
+                        <>
+                          <span className="text-subtle" aria-hidden>
+                            {DASH}
+                          </span>
+                          <span className="sr-only">{r.isMean ? "not reported for the mean" : "undefined"}</span>
+                        </>
+                      ) : (
+                        value
+                      )}
                     </td>
                   );
                 })}
