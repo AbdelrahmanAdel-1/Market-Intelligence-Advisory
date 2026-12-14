@@ -27,7 +27,11 @@ flowchart LR
         QB[Model B: Alpha158 + sentiment]
         EV[compare_models]
     end
-    DASH[Dashboard]
+    subgraph Serving
+        RR[ranking_report + load_ranking_results]
+        API[FastAPI egx_mi.api]
+    end
+    DASH[Dashboard: dashboard/]
 
     P --> LQ --> DB
     I --> LQ
@@ -37,7 +41,8 @@ flowchart LR
     DB --> SM --> GR --> DB
     GR -- failed --> RV --> DB
     DB --> QX --> QA & QB --> EV --> DB
-    DB --> DASH
+    QA --> RR --> DB
+    DB --> API --> DASH
 ```
 
 ## Data model (simplified)
@@ -58,12 +63,15 @@ erDiagram
     article_companies ||--o{ human_labels : "labelled"
     model_runs ||--o{ predictions : "outputs"
     companies ||--o{ predictions : "ranked"
+    predictions ||--o| prediction_outcomes : "realized"
+    model_runs ||--o{ ranking_daily_metrics : "evaluated daily"
 ```
 
 Full definitions: `database/migrations/`. Column-level explanations: `docs/data_dictionary.md`.
 
 ## Key rules
 - PostgreSQL is the single source of truth; Qlib files are rebuilt from it.
+- The dashboard reads results only through the read-only API (`egx_mi.api`), which reads only PostgreSQL.
 - No look-ahead: news after 14:30 Cairo counts for the next trading day; train/valid/test split by time;
   no features across a stock's absence from EGX100 (`SERIES_RESTART`).
 - Raw data is never edited; fixes go through flags, `corporate_actions` and `db/queries/corrections.sql`.
