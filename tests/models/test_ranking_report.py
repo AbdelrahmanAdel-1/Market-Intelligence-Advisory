@@ -360,19 +360,43 @@ def test_lockbox_reads_only_the_configured_execution_directory(env, monkeypatch)
         _lockbox(env, env["tmp"] / "lockbox_out")
 
 
-@pytest.mark.parametrize("with_target_dates", [False, True])
-def test_report_output_is_accepted_by_the_results_loader(env, with_target_dates):
-    """The PostgreSQL loader reads exactly what the report writes, including real splits without target dates."""
-    from egx_mi.evaluation.load_ranking_results import read_stage
-
+def _report_for_loader(env, with_target_dates):
     if not with_target_dates:  # like the real US-03 split CSVs
         for path in env["splits"].glob("round_*/validation.csv"):
             frame = pd.read_csv(path)
             frame.drop(columns=["target_entry_date", "target_exit_date"]).to_csv(path, index=False)
     output = env["tmp"] / "ranking_evaluation" / "development"
     _development(env, output)
-    data = read_stage(output)
+    return output
+
+
+@pytest.mark.parametrize("with_target_dates", [False, True])
+def test_report_output_is_accepted_by_the_results_loader(env, with_target_dates):
+    """The PostgreSQL loader reads exactly what the report writes, including real splits without target dates."""
+    from egx_mi.evaluation.load_ranking_results import read_stage
+
+    data = read_stage(_report_for_loader(env, with_target_dates))
     assert data.stage == "development" and [r.round_number for r in data.rounds] == [1, 2, 3, 4]
     for loaded in data.rounds:
         assert ("target_entry_date" in loaded.ranked.columns) is with_target_dates
         assert loaded.report["model_iterations"] == env["iterations"]
+
+
+@pytest.mark.parametrize("with_target_dates", [False, True])
+def test_report_output_loads_into_postgres_exactly(env, pg_dsn, stored_exactly, with_target_dates):
+    """Report -> loader -> PostgreSQL on the training stack: the database holds the report's numbers exactly."""
+    import psycopg
+
+    from egx_mi.evaluation import load_ranking_results as lrr
+
+    output = _report_for_loader(env, with_target_dates)
+    data = lrr.read_stage(output)
+    companies = sorted({company for r in data.rounds for company in r.ranked["company_id"]})
+    with psycopg.connect(pg_dsn) as conn:
+        conn.execute("INSERT INTO companies (company_id) SELECT unnest(%s::text[]) ON CONFLICT DO NOTHING",
+                     (companies,))
+        result = lrr.load(data, conn)
+        assert result.status == "loaded" and sorted(result.run_ids) == [1, 2, 3, 4]
+        stored_exactly(conn, output, result.run_ids)
+        missing_dates = conn.execute("SELECT count(*) FROM prediction_outcomes WHERE target_exit_date IS NULL")
+        assert (missing_dates.fetchone()[0] == 0) is with_target_dates

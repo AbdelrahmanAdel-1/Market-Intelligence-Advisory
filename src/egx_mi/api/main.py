@@ -35,7 +35,7 @@ def create_app(dsn: str | None = None, include_lockbox: bool | None = None) -> F
 
     @app.get("/health", tags=["health"])
     def health() -> dict[str, str]:
-        with psycopg.connect(app.state.dsn) as conn:
+        with psycopg.connect(app.state.dsn, connect_timeout=ranking_results.CONNECT_TIMEOUT_SECONDS) as conn:
             conn.execute("SELECT 1")
         return {"status": "ok", "database": "ok"}
 

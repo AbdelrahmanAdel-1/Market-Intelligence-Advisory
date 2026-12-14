@@ -16,7 +16,9 @@ from psycopg.rows import dict_row
 
 from egx_mi.api import schemas as s
 
-MODEL_LABEL = "A_quant_only"
+# Same label load_ranking_results writes (not imported: that would pull pandas into the API).
+MODEL_LABEL = "A_quant_only_evaluation"
+CONNECT_TIMEOUT_SECONDS = 5
 MEAN_ROUND = "mean_R1_R4"
 STAGE_ORDER = ("development", "lockbox")
 STAGE_LABELS = {
@@ -25,9 +27,10 @@ STAGE_LABELS = {
 }
 CORRELATIONS = ("ic", "rank_ic", "ic_return", "rank_ic_return")
 SPREADS = ("spread_target", "spread_return", "spread_target_tie_aware", "spread_return_tie_aware")
-# Blank on the stage mean row, as in report.md: an average count or t-statistic means nothing.
+# Blank on the stage mean row, as in report.md: an average count, t-statistic or standard deviation
+# means nothing.
 MEAN_ROW_BLANK = {"n_dates", "n_observations", "model_iterations", "min_distinct_scores",
-                  "top3_boundary_tie_dates", "bottom3_boundary_tie_dates", "t_stat",
+                  "top3_boundary_tie_dates", "bottom3_boundary_tie_dates", "t_stat", "std",
                   "defined_dates", "undefined_dates"}
 SOURCES = ["PostgreSQL: model_runs, predictions, prediction_outcomes, ranking_daily_metrics, ranking_evaluation_stages"]
 
@@ -36,7 +39,8 @@ router = APIRouter(prefix="/v1/ranking-results", tags=["ranking results"])
 
 def connection(request: Request) -> Iterator[psycopg.Connection]:
     """One read-only connection per request."""
-    conn = psycopg.connect(request.app.state.dsn, row_factory=dict_row)
+    # Without a timeout libpq waits on an unreachable host for as long as the OS lets it.
+    conn = psycopg.connect(request.app.state.dsn, row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT_SECONDS)
     conn.read_only = True
     try:
         yield conn
@@ -47,14 +51,14 @@ def connection(request: Request) -> Iterator[psycopg.Connection]:
 Connection = Annotated[psycopg.Connection, Depends(connection)]
 
 
-def _provenance(stage: str | None = None) -> s.Provenance:
+def _provenance(*stages: str) -> s.Provenance:
     note = ("Real results: Model A (LambdaMART, price features only) ranking the 15 PoC companies on each "
             "walk-forward evaluation date, copied from the ranking report into PostgreSQL. No trading costs; "
             "not evidence of profitability or of beating the EGX30.")
-    if stage == "lockbox":
-        note += " Final lockbox: reported once and never used for tuning."
-    elif stage == "development":
+    if "development" in stages:
         note += " Development rounds R1-R4 were examined by earlier experiments, so they are not an independent estimate."
+    if "lockbox" in stages:
+        note += " Final lockbox: reported once and never used for tuning."
     return s.Provenance(kind="real", note=note, sources=SOURCES)
 
 
@@ -146,7 +150,8 @@ def list_results(request: Request, conn: Connection):
             stage=row["stage"], label=STAGE_LABELS[row["stage"]], note=row["summary"].get("note", ""),
             report_version=row["report_version"], loaded_at=row["loaded_at"], rounds=rounds,
             mean=_round_summary(mean, round_number=None) if mean else None))
-    return s.Envelope[s.RankingResults](data=s.RankingResults(stages=results), provenance=_provenance())
+    return s.Envelope[s.RankingResults](data=s.RankingResults(stages=results),
+                                         provenance=_provenance(*(stage.stage for stage in results)))
 
 
 @router.get("/{stage}/rounds/{round_number}", response_model=s.Envelope[s.RoundDetail])

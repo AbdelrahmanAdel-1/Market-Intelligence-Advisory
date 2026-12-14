@@ -70,6 +70,23 @@ def _only_entry_date(frame):
     return frame.assign(target_entry_date="2022-01-04")
 
 
+def _blank_round(frame):
+    frame["round"] = frame["round"].astype(float)
+    frame.loc[0, "round"] = float("nan")
+    return frame
+
+
+def _bad_date(frame):
+    frame.loc[0, "trade_date"] = "2022-13-45"
+    return frame
+
+
+def _fractional_grade(frame):
+    frame["relevance_grade"] = frame["relevance_grade"].astype(float)
+    frame.loc[0, "relevance_grade"] = 2.5
+    return frame
+
+
 @pytest.mark.parametrize("change, message", [
     (_drop_column, "columns differ"),
     (_extra_column, "columns differ"),
@@ -77,6 +94,9 @@ def _only_entry_date(frame):
     (_rank_gap, "ranks must be exactly"),
     (_wrong_top_flag, "top/bottom-3 flags"),
     (_only_entry_date, "has only"),
+    (_blank_round, "empty required values"),
+    (_bad_date, "malformed value"),
+    (_fractional_grade, "malformed value"),
 ])
 def test_rejects_ranked_lists_that_do_not_match_the_report(ranking_stage, change, message):
     stage_dir = ranking_stage()
@@ -155,10 +175,11 @@ def _count(conn, table):
     return conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
 
-def test_load_writes_every_row_once(ranking_stage, pg_dsn):
+def test_load_writes_every_row_once(ranking_stage, pg_dsn, stored_exactly):
     import psycopg
 
-    data = read_stage(ranking_stage(with_dates=True, constant_first_date=True))
+    stage_dir = ranking_stage(with_dates=True, constant_first_date=True)
+    data = read_stage(stage_dir)
     with psycopg.connect(pg_dsn) as conn:
         result = lrr.load(data, conn)
         assert result.status == "loaded" and sorted(result.run_ids) == [1, 2, 3, 4]
@@ -176,6 +197,9 @@ def test_load_writes_every_row_once(ranking_stage, pg_dsn):
         assert stored[2] == first["relevance_grade"] and stored[3] == first["target_exit_date"].date()
         undefined = conn.execute("SELECT count(*) FROM ranking_daily_metrics WHERE ic IS NULL").fetchone()[0]
         assert undefined == 4
+        stored_exactly(conn, stage_dir, result.run_ids)
+        labels = {row[0] for row in conn.execute("SELECT model_label FROM model_runs")}
+        assert labels == {"A_quant_only_evaluation"}
 
 
 def test_reloading_identical_files_changes_nothing(ranking_stage, pg_dsn):

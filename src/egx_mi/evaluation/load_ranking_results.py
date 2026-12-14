@@ -31,7 +31,9 @@ from egx_mi.config import ROOT
 from egx_mi.evaluation.ranking_evaluation import GROUP_SIZE, TOP_N
 
 REPORT_VERSION = "ranking-report-v1"
-MODEL_LABEL = "A_quant_only"
+# Not the live "A_quant_only" label: a reader picking the latest Model A run must never get an
+# evaluation round (least of all a lockbox one). Evaluation runs also always have stage set.
+MODEL_LABEL = "A_quant_only_evaluation"
 STAGES = ("development", "lockbox")
 MEAN_ROUND = "mean_R1_R4"
 SPLIT_CONFIG = ROOT / "config" / "walk_forward_splits.json"
@@ -50,6 +52,11 @@ DAILY_METRIC_COLUMNS = [
 ]
 DAILY_COLUMNS = ["stage", "round", *DAILY_METRIC_COLUMNS]
 DAILY_NULLABLE = {"ic", "rank_ic", "ic_return", "rank_ic_return"}
+RANKED_INTS = ["round", "rank", "relevance_grade", "score_tie_size"]
+RANKED_FLOATS = ["predicted_score", "risk_adjusted_return", "forward_return_5d"]
+DAILY_INTS = ["round", "n_distinct_scores"]
+DAILY_FLOATS = [column for column in DAILY_METRIC_COLUMNS
+                if column not in {"trade_date", "n_distinct_scores", "top3_boundary_tie", "bottom3_boundary_tie"}]
 ROUND_FILES = ("ranked_lists.csv", "daily_metrics.csv", "round_report.json")
 
 
@@ -117,10 +124,43 @@ def _flags(column: pd.Series):
     return mapped.to_numpy(dtype=bool)
 
 
-def _read_ranked(path: Path, stage: str, round_number: int) -> pd.DataFrame:
+def _integer(text: str) -> int:
+    try:
+        return int(text)
+    except ValueError:
+        value = float(text)
+        if not value.is_integer():
+            raise
+        return int(value)
+
+
+def _read_text(path: Path, round_number: int) -> pd.DataFrame:
     if not path.is_file():
         raise RankingResultsError(f"Missing report file: round_{round_number}/{path.name}")
-    ranked = pd.read_csv(path, dtype={"instrument": str, "company_id": str, "stage": str})
+    # Every cell as text: Python's float() then reproduces the report's values exactly, which
+    # pandas 2's default CSV float parser does not (it can be one unit off in the last place).
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def _convert(frame: pd.DataFrame, where: str, *, ints: list[str], floats: list[str], dates: list[str],
+             nullable: set[str]) -> pd.DataFrame:
+    empty = [column for column in frame.columns if column not in nullable and (frame[column] == "").any()]
+    if empty:
+        raise RankingResultsError(f"{where} has empty required values in {empty}.")
+    try:
+        for column in ints:
+            frame[column] = [_integer(text) for text in frame[column]]
+        for column in floats:
+            frame[column] = [float(text) if text else math.nan for text in frame[column]]
+        for column in dates:
+            frame[column] = pd.to_datetime(frame[column].where(frame[column] != ""), format="%Y-%m-%d")
+    except ValueError as err:
+        raise RankingResultsError(f"{where} has a malformed value: {err}") from None
+    return frame
+
+
+def _read_ranked(path: Path, stage: str, round_number: int) -> pd.DataFrame:
+    ranked = _read_text(path, round_number)
     columns = set(ranked.columns)
     missing = [column for column in RANKED_REQUIRED if column not in columns]
     unexpected = sorted(columns - set(RANKED_REQUIRED) - set(RANKED_OPTIONAL))
@@ -131,21 +171,18 @@ def _read_ranked(path: Path, stage: str, round_number: int) -> pd.DataFrame:
     present_optional = [column for column in RANKED_OPTIONAL if column in columns]
     if present_optional and len(present_optional) != len(RANKED_OPTIONAL):
         raise RankingResultsError(f"R{round_number} ranked_lists.csv has only {present_optional} of {RANKED_OPTIONAL}.")
-    for column in present_optional:
-        ranked[column] = pd.to_datetime(ranked[column], format="%Y-%m-%d")
-    ranked["trade_date"] = pd.to_datetime(ranked["trade_date"], format="%Y-%m-%d")
-    if ranked[RANKED_REQUIRED].isna().any().any():
-        raise RankingResultsError(f"R{round_number} ranked_lists.csv has empty required values.")
-    if set(ranked["stage"]) != {stage} or set(ranked["round"].astype(int)) != {round_number}:
+    ranked = _convert(ranked, f"R{round_number} ranked_lists.csv", ints=RANKED_INTS, floats=RANKED_FLOATS,
+                      dates=["trade_date", *present_optional], nullable=set(RANKED_OPTIONAL))
+    if set(ranked["stage"]) != {stage} or set(ranked["round"]) != {round_number}:
         raise RankingResultsError(f"R{round_number} ranked_lists.csv rows belong to another stage or round.")
     if ranked.duplicated(["trade_date", "company_id"]).any():
         raise RankingResultsError(f"R{round_number} ranked_lists.csv repeats a company on a date.")
     for trade_date, group in ranked.groupby("trade_date", sort=True):
-        if sorted(group["rank"].astype(int)) != list(range(1, GROUP_SIZE + 1)):
+        if sorted(group["rank"]) != list(range(1, GROUP_SIZE + 1)):
             raise RankingResultsError(
                 f"R{round_number} {trade_date.date()}: ranks must be exactly 1..{GROUP_SIZE} "
                 f"({len(group)} rows found).")
-    rank = ranked["rank"].astype(int).to_numpy()
+    rank = ranked["rank"].to_numpy()
     if not ((_flags(ranked["is_top3"]) == (rank <= TOP_N)).all()
             and (_flags(ranked["is_bottom3"]) == (rank > GROUP_SIZE - TOP_N)).all()):
         raise RankingResultsError(f"R{round_number} ranked_lists.csv top/bottom-3 flags disagree with the ranks.")
@@ -155,18 +192,14 @@ def _read_ranked(path: Path, stage: str, round_number: int) -> pd.DataFrame:
 
 
 def _read_daily(path: Path, stage: str, round_number: int, dates: pd.Series) -> pd.DataFrame:
-    if not path.is_file():
-        raise RankingResultsError(f"Missing report file: round_{round_number}/{path.name}")
-    daily = pd.read_csv(path, dtype={"stage": str})
+    daily = _read_text(path, round_number)
     if list(daily.columns) != DAILY_COLUMNS:
         raise RankingResultsError(
             f"R{round_number} daily_metrics.csv columns differ from the report format: {list(daily.columns)}.")
-    if set(daily["stage"]) != {stage} or set(daily["round"].astype(int)) != {round_number}:
+    daily = _convert(daily, f"R{round_number} daily_metrics.csv", ints=DAILY_INTS, floats=DAILY_FLOATS,
+                     dates=["trade_date"], nullable=DAILY_NULLABLE)
+    if set(daily["stage"]) != {stage} or set(daily["round"]) != {round_number}:
         raise RankingResultsError(f"R{round_number} daily_metrics.csv rows belong to another stage or round.")
-    daily["trade_date"] = pd.to_datetime(daily["trade_date"], format="%Y-%m-%d")
-    required = [column for column in DAILY_COLUMNS if column not in DAILY_NULLABLE]
-    if daily[required].isna().any().any():
-        raise RankingResultsError(f"R{round_number} daily_metrics.csv has empty required values.")
     for column in ("top3_boundary_tie", "bottom3_boundary_tie"):
         daily[column] = _flags(daily[column])
     if daily["trade_date"].duplicated().any() or set(daily["trade_date"]) != set(dates):

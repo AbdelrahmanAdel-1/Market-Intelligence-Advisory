@@ -34,6 +34,7 @@ def _close(a, b):
 def test_results_list_development_only_by_default(loaded):
     body = _client(loaded).get("/v1/ranking-results").json()
     assert body["provenance"]["kind"] == "real"
+    assert "R1-R4 were examined" in body["provenance"]["note"] and "lockbox" not in body["provenance"]["note"]
     stages = body["data"]["stages"]
     assert [stage["stage"] for stage in stages] == ["development"]
     development = stages[0]
@@ -56,6 +57,8 @@ def test_mean_row_is_served_as_written(loaded):
     assert _close(mean["spreadTarget"]["positiveShare"], written["spread_target_positive_share"])
     # Average counts and t-statistics mean nothing; they stay blank, as in report.md.
     assert mean["nDates"] is None and mean["modelIterations"] is None and mean["rankIc"]["tStat"] is None
+    # report.md never shows an average of per-round standard deviations either.
+    assert all(mean[name]["std"] is None for name in ("ic", "rankIc", "spreadTarget", "spreadReturn"))
 
 
 def test_round_rows_match_round_reports(loaded):
@@ -99,7 +102,9 @@ def test_lockbox_is_hidden_unless_enabled(loaded):
     assert hidden.get("/v1/ranking-results/lockbox/rounds/5/ranked-lists/2022-06-01").status_code == 404
 
     shown = _client(loaded, include_lockbox=True)
-    stages = shown.get("/v1/ranking-results").json()["data"]["stages"]
+    listed = shown.get("/v1/ranking-results").json()
+    assert "never used for tuning" in listed["provenance"]["note"]
+    stages = listed["data"]["stages"]
     assert [stage["stage"] for stage in stages] == ["development", "lockbox"]
     lockbox = stages[1]
     assert [r["round"] for r in lockbox["rounds"]] == [5, 6] and lockbox["mean"] is None
@@ -137,9 +142,27 @@ def test_requests_run_read_only(loaded):
 
 
 def test_unreachable_database_is_503():
-    client = TestClient(create_app(dsn="postgresql://nobody:nothing@127.0.0.1:1/none?connect_timeout=1"))
+    client = TestClient(create_app(dsn="postgresql://nobody:nothing@127.0.0.1:1/none"))
     assert client.get("/v1/ranking-results").status_code == 503
     assert client.get("/health").status_code == 503
+
+
+def test_connections_never_wait_without_a_timeout(monkeypatch):
+    import psycopg
+
+    from egx_mi.api import ranking_results
+
+    timeouts = []
+
+    def refuse(dsn, **kwargs):
+        timeouts.append(kwargs.get("connect_timeout"))
+        raise psycopg.OperationalError("unreachable")
+
+    monkeypatch.setattr(psycopg, "connect", refuse)
+    client = TestClient(create_app(dsn="postgresql://nobody@unreachable.invalid/none"))
+    assert client.get("/v1/ranking-results").status_code == 503
+    assert client.get("/health").status_code == 503
+    assert timeouts == [ranking_results.CONNECT_TIMEOUT_SECONDS] * 2
 
 
 def test_importing_the_app_module_needs_no_database():

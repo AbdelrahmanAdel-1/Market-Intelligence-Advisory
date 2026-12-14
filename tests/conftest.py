@@ -10,6 +10,7 @@ EGX_TEST_PG_DSN (never a database that holds real data); without it the DB tests
 """
 from __future__ import annotations
 
+import csv
 import json
 import math
 import os
@@ -104,6 +105,41 @@ def write_ranking_stage(directory: Path, stage: str = "development", *, with_dat
         reproducibility["manifest_sha256"] = "b" * 64
     _dump(directory / "reproducibility.json", reproducibility)
     return directory
+
+
+def _stored_exactly(conn, stage_dir: Path, run_ids: dict[int, int]) -> None:
+    """Every stored number equals Python's float() of the CSV text (empty text = NULL)."""
+    from egx_mi.evaluation.load_ranking_results import DAILY_FLOATS
+
+    def number(text: str):
+        return None if text == "" else float(text)
+
+    def rows(path: Path) -> list[dict[str, str]]:
+        with path.open(newline="", encoding="utf-8") as handle:
+            return list(csv.DictReader(handle))
+
+    for round_number, run_id in run_ids.items():
+        round_dir = Path(stage_dir) / f"round_{round_number}"
+        expected = {(r["company_id"], r["trade_date"]): tuple(number(r[c]) for c in
+                    ("predicted_score", "risk_adjusted_return", "forward_return_5d"))
+                    for r in rows(round_dir / "ranked_lists.csv")}
+        stored = {(company, day.isoformat()): tuple(values) for company, day, *values in conn.execute(
+            "SELECT p.company_id, p.trade_date, p.score, o.risk_adjusted_return, o.forward_return_5d "
+            "FROM predictions p JOIN prediction_outcomes o USING (run_id, company_id, trade_date) "
+            "WHERE p.run_id = %s", (run_id,))}
+        assert stored == expected, f"R{round_number} ranked-list numbers differ from the CSV text"
+        expected = {r["trade_date"]: tuple(number(r[c]) for c in DAILY_FLOATS)
+                    for r in rows(round_dir / "daily_metrics.csv")}
+        stored = {day.isoformat(): tuple(values) for day, *values in conn.execute(
+            f"SELECT trade_date, {', '.join(DAILY_FLOATS)} FROM ranking_daily_metrics WHERE run_id = %s",
+            (run_id,))}
+        assert stored == expected, f"R{round_number} daily metrics differ from the CSV text"
+
+
+@pytest.fixture
+def stored_exactly():
+    """stored_exactly(conn, stage_dir, run_ids): assert the database holds the report's numbers exactly."""
+    return _stored_exactly
 
 
 @pytest.fixture
