@@ -15,6 +15,8 @@ jobs:
         with:
           python-version: "3.10"
       - run: pip install -e ".[dev]"
+      # The team installs requirements.txt on Python 3.10; fail if any pin cannot resolve there.
+      - run: pip install --dry-run --quiet -r requirements.txt
       - run: ruff check src tests --select E9,F63,F7,F82   # real errors only, not style nitpicks
       # tests/models needs LightGBM/Optuna; it runs in the quant job below.
       - run: pytest -q --ignore=tests/models
