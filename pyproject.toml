@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-model = ["pyqlib", "lightgbm"]
+model = ["pyqlib==0.9.7", "lightgbm==4.7.0"]
 scrape = ["requests", "beautifulsoup4", "lxml"]
 nlp = ["transformers", "torch"]
 dev = ["pytest", "ruff"]

@@ -1,0 +1,35 @@
+{
+  "methodology": "expanding_chronological_walk_forward",
+  "strategy": "Option B",
+  "schedule_name": "US-03 four development rounds and two-period final lockbox",
+  "approximate_sessions_per_validation_or_test_block": 20,
+  "training_start": "2021-08-01",
+  "development_rounds": [1, 2, 3, 4],
+  "lockbox_rounds": [5, 6],
+  "development_validation_maturity_cutoff": "2022-05-30",
+  "legacy_overlap_resolution": [
+    {"former_test_round": 1, "former_test_start": "2022-01-26", "former_test_end": "2022-02-17", "option_b_validation_round": 2},
+    {"former_test_round": 2, "former_test_start": "2022-02-24", "former_test_end": "2022-03-17", "option_b_validation_round": 3},
+    {"former_test_round": 3, "former_test_start": "2022-03-24", "former_test_end": "2022-04-14", "option_b_validation_round": 4}
+  ],
+  "former_round_4_test_window": {"start": "2022-04-21", "end": "2022-05-23", "evaluation_segment": "none", "historical_training_use": "round 6 only when target exit is on or before 2022-05-23"},
+  "freeze_before_lockbox_access": {
+    "required": true,
+    "freeze_deadline": "2022-05-29",
+    "selection_source_rounds": [1, 2, 3, 4],
+    "lockbox_results_may_change_configuration": false,
+    "same_configuration_and_training_procedure_for_lockbox_rounds": true,
+    "frozen_decision_scope": ["feature_selection", "hyperparameters", "objective", "relevance_label_settings", "preprocessing", "early_stopping", "model_selection_criteria", "training_procedure"],
+    "round_6_may_add_only_eligible_mature_historical_training_rows": true,
+    "configuration_sha256_must_be_recorded_by_model_workflow_before_test_access": true,
+    "enforcement_owner": "downstream model-training/evaluation workflow; split generation cannot observe later human decisions"
+  },
+  "rounds": [
+    {"round": 1, "round_type": "development", "training_cutoff": "2021-12-21", "validation_start": "2021-12-28", "validation_end": "2022-01-19", "segments": ["train", "validation"]},
+    {"round": 2, "round_type": "development", "training_cutoff": "2022-01-19", "validation_start": "2022-01-26", "validation_end": "2022-02-17", "segments": ["train", "validation"]},
+    {"round": 3, "round_type": "development", "training_cutoff": "2022-02-17", "validation_start": "2022-02-24", "validation_end": "2022-03-17", "segments": ["train", "validation"]},
+    {"round": 4, "round_type": "development", "training_cutoff": "2022-03-17", "validation_start": "2022-03-24", "validation_end": "2022-04-14", "segments": ["train", "validation"]},
+    {"round": 5, "round_type": "lockbox", "training_cutoff": "2022-04-14", "test_start": "2022-05-30", "test_end": "2022-06-20", "segments": ["train", "test"]},
+    {"round": 6, "round_type": "lockbox", "training_cutoff": "2022-05-23", "test_start": "2022-06-27", "test_end": "2022-07-19", "segments": ["train", "test"]}
+  ]
+}

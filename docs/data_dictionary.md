@@ -10,7 +10,7 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 | `company_aliases` | one name/ticker of a company | `alias_type`, `alias`, `valid_from`, `valid_to` | Handles ticker changes (EIUD→GPIM, QNBA→QNBE). Also used to link news to companies. |
 | `index_periods` | one EGX100 snapshot window | `period_name`, `start_date`, `end_date` | 11 periods, Aug 2021 – Nov 2026 |
 | `index_constituents` | company × period | `period_id`, `company_id` | Who was in EGX100 when. Basis of the survivorship-free universe. |
-| `trading_calendar` | a trading day | `trade_date` | EGX trades Sunday–Thursday |
+| `trading_calendar` | a trading day | `trade_date` | EGX trades Sunday–Thursday. Starts 2021-04-01 after V9 (warm-up days); 2021-08-01 before. |
 | `stock_prices_daily` | company × day | OHLCV, `price_basis`, `quality_flag`, `is_usable` | Raw prices as received. Only `is_usable` rows go to models. |
 | `corporate_actions` | split / bonus / dividend | `ex_date`, `ratio` | Filled by hand from EGX disclosures; builds the adjustment factor. |
 | `index_prices_daily` | index × day | `index_code` = `EGX30`, OHLC, volume | Benchmark |
@@ -26,6 +26,14 @@ Full definitions: `database/migrations/`. This page explains what each table is 
 | `SERIES_RESTART` | first day back in EGX100 after a gap > 10 days | used; starts a new Qlib symbol (`TICKER_S1`) |
 | `PRICE_JUMP_REVIEW` | > 35 % move between consecutive days | used until reviewed; see `docs/data_quality/` |
 | `PENDING_BASIS` | supplemental rows with unverified price basis | **not used** (`is_usable = false`) |
+| `OPEN_CORRECTED` | POC companies, 2022-02-01 – 2022-07-31 (V10): stored open was the source's uncorrected `open_raw` (usually the previous close); replaced by the mirror's true open | used |
+| `WARMUP_ONLY` | 2021-04-01 – 2021-07-29 prices for the 15 POC companies (V9), from the same mirror as the stored series | look-back only: feeds 60-day rolling features; every train/valid/test segment must start on or after 2021-08-01 |
+
+### Known limitations (POC data, audited 2026-12-09)
+
+- **ASCM high, 2022-06-19 – 2022-07-20 (19 trading days):** the source feed's high is frozen at 6.34 while the close moves between 5.52 and 6.34; EGX0 (same feed) shows the same freeze in its open, high and close. No source has the true high, so the rows are kept unchanged and unflagged. High-based features (k-bar, `HIGH0`, `MAX`, `RSV`, `IMAX`, …) for ASCM on these days are unreliable.
+- **MASR 2022-01-24:** open exceeds high by 0.00001 (rounding); flagged `INVALID_OHLC_RANGE`, kept.
+- **Unverified large moves** (same in every available source): HRHO −20 % (2022-04-14), ISPH −15 % (2022-07-04), ABUK +20 % (2021-12-09); GBCO −17 % (2022-03-27) and MASR −12 % (2021-05-04) have no second source.
 
 ## News and NLP
 

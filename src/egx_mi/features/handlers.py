@@ -1,14 +1,32 @@
 """
 Qlib feature handlers.
 
-Model A uses Qlib's built-in Alpha158 (158 features from OHLCV).
-Model B = Alpha158 + the news-sentiment features below. Everything else is identical,
+Model A uses Alpha158EGX: Qlib's Alpha158 without its one VWAP feature (157 features
+from OHLCV). EGX daily data has no traded value, so there is no real VWAP; we exclude
+VWAP0 rather than invent a proxy.
+Model B = Alpha158EGX + the news-sentiment features below. Everything else is identical,
 so any difference in results comes from the news.
 """
 from qlib.contrib.data.handler import Alpha158
+from qlib.contrib.data.loader import Alpha158DL
+
+ROLLING_WINDOWS = [5, 10, 20, 30, 60]      # approved spec; also Qlib 0.9.7's default
 
 
-class Alpha158Sentiment(Alpha158):
+class Alpha158EGX(Alpha158):
+    """Alpha158 minus VWAP0 (157 features): 9 k-bar, OPEN0/HIGH0/LOW0, 29 rolling
+    operators x 5 windows. Same expressions, names and order as Qlib's Alpha158."""
+
+    def get_feature_config(self):
+        conf = {
+            "kbar": {},
+            "price": {"windows": [0], "feature": ["OPEN", "HIGH", "LOW"]},
+            "rolling": {"windows": ROLLING_WINDOWS},   # explicit, not Qlib's default
+        }
+        return Alpha158DL.get_feature_config(conf)
+
+
+class Alpha158Sentiment(Alpha158EGX):
     def get_feature_config(self):
         fields, names = super().get_feature_config()
         fields += [
