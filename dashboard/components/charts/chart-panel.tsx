@@ -59,7 +59,14 @@ export function ChartPanel({
   return (
     <Panel id={id} title={title} description={description} provenance={provenance} actions={toggle} footnote={footnote} className={className}>
       {legend && view === "chart" && <div className="mb-3">{legend}</div>}
-      {view === "chart" ? children : <div className="relative max-h-[360px] overflow-auto">{table}</div>}
+      {view === "chart" ? (
+        children
+      ) : (
+        // Focusable so a keyboard can scroll a long table that has no links inside (WCAG 2.1.1).
+        <div className="relative max-h-[360px] overflow-auto" tabIndex={0} role="region" aria-label={`${typeof title === "string" ? title : "Chart"}: table view, scrollable`}>
+          {table}
+        </div>
+      )}
     </Panel>
   );
 }
