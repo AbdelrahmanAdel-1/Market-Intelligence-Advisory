@@ -124,6 +124,10 @@ The nested runner refuses an existing output directory, so use a new, empty path
 
 Generated outputs belong under `data/processed/ranking/lambdamart_artifacts/`, which is intentionally ignored. Nested outputs typically include per-round Optuna SQLite studies, trial/fold records, winning configurations, histories, refit models, feature importance, outer predictions/metrics, and reproducibility metadata. Do not overwrite an existing experiment directory; use a new path and retain its plan/configuration and hashes. Freeze manifests, approval records, lockbox models/predictions/metrics, and all raw/processed data stay out of public Git unless a separate disclosure decision authorizes otherwise.
 
+## Ranked lists and performance report
+
+`python -m egx_mi.models.ranking_report development|lockbox` turns the saved US-04 refit models into daily ranked lists and per-round NDCG@3/5/10, IC/RankIC and top-3 minus bottom-3 spread reports. Development and lockbox results go to separate output trees, and nothing is refit. See `docs/ranking_results_performance_report.md`.
+
 ## Historical report reconciliation
 
 - `docs/us04_findings.md`: original baseline-era implementation/results; not the current nested freeze specification.

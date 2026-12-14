@@ -1,0 +1,70 @@
+# Generate Ranking Results & Performance Report
+
+This story turns the frozen US-04 LambdaMART models into daily ranked lists of the 15 POC companies. It then measures how well those rankings match the companies' actual future risk-adjusted performance, round by round. It does not train, tune or change the US-04 models.
+
+## What it produces
+
+| Requirement | Where |
+|---|---|
+| Predictions for every eligible company-date in the validation/test windows | `round_N/ranked_lists.csv` (`predicted_score`) |
+| All 15 companies ranked per complete date, ordered by predicted score | `rank` 1–15 per `trade_date`; ties go to instrument ascending |
+| Identifiers, dates, scores and actual grades preserved | `instrument`, `company_id`, `trade_date`, `predicted_score`, `relevance_grade`, plus the actual target values |
+| NDCG@3 (primary), NDCG@5, NDCG@10 | `daily_metrics.csv`, `round_report.json`, `summary.csv` |
+| IC and RankIC against actual outcomes | same files (`ic`, `rank_ic`, `ic_return`, `rank_ic_return`) |
+| Top-3 minus bottom-3 spread | same files (`spread_target`, `spread_return`) |
+| A report per walk-forward round | `round_N/round_report.json` |
+| Consolidated, reproducible report | `summary.csv`, `summary.json`, `report.md`, `reproducibility.json` |
+| Development kept separate from lockbox | separate `development/` and `lockbox/` output trees, never pooled |
+
+## Metric definitions
+
+Each trade date is one ranking group of 15 companies. Metrics are computed per date and then averaged with equal weight per date to give a round value. The development stage also reports an equal-weight mean across R1–R4, matching the US-04 nested summary.
+
+- **NDCG@k**: uses the shared `egx_mi.evaluation.ranking_metrics.ndcg_at_k` (gain `2^grade − 1`, relevance grades 0–4 from the dataset builder). NDCG@3 is the primary metric.
+- **IC**: Pearson correlation between the predicted score and the actual `risk_adjusted_return` (the target the grades are built from).
+- **RankIC**: Spearman correlation on the same pair (Pearson on average-tie ranks).
+- `ic_return` / `rank_ic_return` repeat IC and RankIC against the raw `forward_return_5d`.
+- The summaries give each correlation's mean, standard deviation, IR (mean / std), t-statistic and share of positive days. A date where either side is constant has an undefined correlation. It is counted in `*_undefined_dates`, not silently dropped.
+- **Top-3 minus bottom-3 spread**: on each date, the mean actual outcome of the three highest-ranked companies minus that of the three lowest-ranked. `spread_target` uses `risk_adjusted_return`; `spread_return` uses `forward_return_5d`.
+
+## How to run
+
+The commands need the quant environment (see `docs/QUANT_TRAINING_HANDOFF.md`) and the team's authorized local inputs. Split CSVs and US-04 artifacts are not in git.
+
+```powershell
+# R1-R4 development (outer validation) report
+python -m egx_mi.models.ranking_report development `
+  --nested-dir data/processed/ranking/lambdamart_artifacts/nested_validation `
+  --output-dir data/processed/ranking/ranking_evaluation/development
+```
+
+This reads `outer_round_N/refit_model.txt`, `outer_validation_metrics.json` and `outer_validation_predictions.csv`, plus `splits/round_N/validation.csv`.
+
+```powershell
+# R5-R6 final lockbox report: only with the owner's explicit go-ahead
+python -m egx_mi.models.ranking_report lockbox `
+  --manifest <approved-manifest-path> `
+  --approved-freeze-decision-sha256 <reviewer-supplied-trusted-hash> `
+  --output-dir data/processed/ranking/ranking_evaluation/lockbox
+```
+
+Both commands refuse to overwrite an existing output directory. Use a new path for every run.
+
+## Safeguards
+
+- **No refit or tuning.** Each round's saved US-04 model is loaded as is. Re-generated predictions must match the saved US-04 predictions (absolute difference ≤ 1e-9), and NDCG@3/5/10 must match the recorded US-04 values, or the run stops. This proves the reported model is the US-04 model.
+- **Development** reads only R1–R4 `validation.csv`; it never touches R5/R6 paths.
+- **Lockbox** checks run before any test data is read:
+  1. `train_ranker.validate_freeze` must pass (approved manifest plus trusted hash).
+  2. The guarded US-04 lockbox execution must have completed for both R5 and R6 (model, selection record, metrics and predictions present).
+
+  The test CSVs are then read only through the guarded `train_ranker.load_ranking_data`, which re-validates the approval. This is a post-lockbox reporting stage. It uses the loader's lockbox access token, so it needs the project owner's sign-off before it is run on real data.
+- **No freeze-bound changes.** The freeze-bound files (`train_ranker.py`, `nested_validation.py`, `ranking_metrics.py`, `walk_forward_splits.py`), `config/*` and `ranking_features.txt` are unchanged.
+- **Reproducibility.** CSV and summary outputs carry no timestamps, so a rerun on the same inputs is byte-identical. `reproducibility.json` records the git commit and dirty flag, Python, platform and package versions, and SHA-256 hashes of the config, feature list, split config and every input file.
+
+## Limitations
+
+- Six-session forward targets overlap across consecutive dates, so daily metrics are autocorrelated and t-statistics are only indicative.
+- Spreads are gross and equal-weight, with no costs or liquidity limits. They are not portfolio returns, and nothing here shows profitability or outperformance of EGX30.
+- Earlier US-04 experiments already examined R1–R4. There are only four development periods, each with its own selected hyperparameters.
+- Lockbox results are reported once and must not be used to revise the frozen methodology. Publishing them needs the project owner's disclosure approval.
