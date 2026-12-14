@@ -25,7 +25,7 @@ NDCG_TOLERANCE = 1e-12
 
 # Daily metric columns summarized with mean/std/t-stat/positive share.
 CORRELATION_COLUMNS = ("ic", "rank_ic", "ic_return", "rank_ic_return")
-SPREAD_COLUMNS = ("spread_target", "spread_return")
+SPREAD_COLUMNS = ("spread_target", "spread_return", "spread_target_tie_aware", "spread_return_tie_aware")
 
 
 def rank_daily(frame: pd.DataFrame, score_column: str = SCORE_COLUMN) -> pd.DataFrame:
@@ -58,7 +58,26 @@ def rank_daily(frame: pd.DataFrame, score_column: str = SCORE_COLUMN) -> pd.Data
     ranked.insert(1, "rank", ranked.groupby("trade_date").cumcount() + 1)
     ranked["is_top3"] = ranked["rank"] <= TOP_N
     ranked["is_bottom3"] = ranked["rank"] > GROUP_SIZE - TOP_N
+    # Companies on the same date sharing this exact score (1 = unique). Small
+    # models give tied scores, so rank order inside a tie is only the tie-break.
+    ranked["score_tie_size"] = ranked.groupby(["trade_date", score_column])[score_column].transform("size")
     return ranked
+
+
+def _slot_membership(scores: np.ndarray, first: int, last: int) -> np.ndarray:
+    """Expected share of each company in rank slots ``[first, last)`` if tied scores were ordered at random.
+
+    ``scores`` must be in rank order (descending), so tied scores are contiguous.
+    """
+    weights = np.zeros(len(scores))
+    start = 0
+    while start < len(scores):
+        end = start + 1
+        while end < len(scores) and scores[end] == scores[start]:
+            end += 1
+        weights[start:end] = max(0, min(end, last) - max(start, first)) / (end - start)
+        start = end
+    return weights
 
 
 def pearson(x: Any, y: Any) -> float:
@@ -105,12 +124,18 @@ def daily_metrics(ranked: pd.DataFrame, score_column: str = SCORE_COLUMN) -> pd.
         row["rank_ic"] = spearman(scores, target)
         row["ic_return"] = pearson(scores, returns)
         row["rank_ic_return"] = spearman(scores, returns)
+        row["n_distinct_scores"] = int(len(np.unique(scores)))
+        row["top3_boundary_tie"] = bool(scores[TOP_N - 1] == scores[TOP_N])
+        row["bottom3_boundary_tie"] = bool(scores[GROUP_SIZE - TOP_N - 1] == scores[GROUP_SIZE - TOP_N])
+        top_weights = _slot_membership(scores, 0, TOP_N)
+        bottom_weights = _slot_membership(scores, GROUP_SIZE - TOP_N, GROUP_SIZE)
         for name, values in (("target", target), ("return", returns)):
             top = float(values[:TOP_N].mean())
             bottom = float(values[-TOP_N:].mean())
             row[f"top3_mean_{name}"] = top
             row[f"bottom3_mean_{name}"] = bottom
             row[f"spread_{name}"] = top - bottom
+            row[f"spread_{name}_tie_aware"] = float((top_weights - bottom_weights) @ values / TOP_N)
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -148,6 +173,9 @@ def summarize(daily: pd.DataFrame) -> dict[str, Any]:
     for name in ("target", "return"):
         summary[f"top3_mean_{name}"] = float(daily[f"top3_mean_{name}"].mean())
         summary[f"bottom3_mean_{name}"] = float(daily[f"bottom3_mean_{name}"].mean())
+    summary["min_distinct_scores"] = int(daily["n_distinct_scores"].min())
+    summary["top3_boundary_tie_dates"] = int(daily["top3_boundary_tie"].sum())
+    summary["bottom3_boundary_tie_dates"] = int(daily["bottom3_boundary_tie"].sum())
     return summary
 
 

@@ -7,11 +7,11 @@ This story turns the frozen US-04 LambdaMART models into daily ranked lists of t
 | Requirement | Where |
 |---|---|
 | Predictions for every eligible company-date in the validation/test windows | `round_N/ranked_lists.csv` (`predicted_score`) |
-| All 15 companies ranked per complete date, ordered by predicted score | `rank` 1–15 per `trade_date`; ties go to instrument ascending |
+| All 15 companies ranked per complete date, ordered by predicted score | `rank` 1–15 per `trade_date`; ties go to instrument ascending, and `score_tie_size` shows how many companies share each score |
 | Identifiers, dates, scores and actual grades preserved | `instrument`, `company_id`, `trade_date`, `predicted_score`, `relevance_grade`, plus the actual target values |
 | NDCG@3 (primary), NDCG@5, NDCG@10 | `daily_metrics.csv`, `round_report.json`, `summary.csv` |
 | IC and RankIC against actual outcomes | same files (`ic`, `rank_ic`, `ic_return`, `rank_ic_return`) |
-| Top-3 minus bottom-3 spread | same files (`spread_target`, `spread_return`) |
+| Top-3 minus bottom-3 spread | same files (`spread_target`, `spread_return`, plus tie-aware versions) |
 | A report per walk-forward round | `round_N/round_report.json` |
 | Consolidated, reproducible report | `summary.csv`, `summary.json`, `report.md`, `reproducibility.json` |
 | Development kept separate from lockbox | separate `development/` and `lockbox/` output trees, never pooled |
@@ -26,6 +26,7 @@ Each trade date is one ranking group of 15 companies. Metrics are computed per d
 - `ic_return` / `rank_ic_return` repeat IC and RankIC against the raw `forward_return_5d`.
 - The summaries give each correlation's mean, standard deviation, IR (mean / std), t-statistic and share of positive days. A date where either side is constant has an undefined correlation. It is counted in `*_undefined_dates`, not silently dropped.
 - **Top-3 minus bottom-3 spread**: on each date, the mean actual outcome of the three highest-ranked companies minus that of the three lowest-ranked. `spread_target` uses `risk_adjusted_return`; `spread_return` uses `forward_return_5d`.
+- **Tied scores**: small models give many tied scores (the R3 refit is a single tree), so the instrument tie-break can decide who is in the top or bottom three. Each date reports `n_distinct_scores` and whether a tie crosses the top-3 or bottom-3 boundary. `spread_*_tie_aware` gives the tied companies an equal share of the boundary slots, which is the expected spread if ties were ordered at random. It equals the ordinary spread when no tie crosses a boundary. NDCG keeps the instrument tie-break so it matches the frozen shared metric.
 
 ## How to run
 
@@ -54,13 +55,21 @@ Both commands refuse to overwrite an existing output directory. Use a new path f
 
 - **No refit or tuning.** Each round's saved US-04 model is loaded as is. Re-generated predictions must match the saved US-04 predictions (absolute difference ≤ 1e-9), and NDCG@3/5/10 must match the recorded US-04 values, or the run stops. This proves the reported model is the US-04 model.
 - **Development** reads only R1–R4 `validation.csv`; it never touches R5/R6 paths.
-- **Lockbox** checks run before any test data is read:
+- **Lockbox** checks run, for both R5 and R6, before either test file is read:
   1. `train_ranker.validate_freeze` must pass (approved manifest plus trusted hash).
-  2. The guarded US-04 lockbox execution must have completed for both R5 and R6 (model, selection record, metrics and predictions present).
+  2. The frozen `run_lockbox` must have finished both rounds. Its artifacts are read only from where it writes them (`<output_dir>/nested_lockbox_execution` in the frozen config); the location cannot be overridden.
+  3. Each round's records must verify:
+     - the records mark test data as unused for selection or refit
+     - the configuration and feature-list hashes match the current frozen files
+     - the selected-configuration hash matches its content
+     - the objective, metric, cutoffs, sampler seed and trial budget are the frozen ones
+     - the iteration counts agree
+     - the metrics record repeats the selection record
+     - the refit model loads with the right iteration and feature counts
 
-  The test CSVs are then read only through the guarded `train_ranker.load_ranking_data`, which re-validates the approval. This is a post-lockbox reporting stage. It uses the loader's lockbox access token, so it needs the project owner's sign-off before it is run on real data.
+  The test CSVs are then read only through the guarded `train_ranker.load_ranking_data`, which re-validates the approval. Their size must match the recorded lockbox run. This is a post-lockbox reporting stage. It uses the loader's lockbox access token, so it needs the project owner's sign-off before it is run on real data. `run_lockbox` does not record which manifest approved it, so the artifacts are tied to the frozen config and feature list, not to one specific approval record.
 - **No freeze-bound changes.** The freeze-bound files (`train_ranker.py`, `nested_validation.py`, `ranking_metrics.py`, `walk_forward_splits.py`), `config/*` and `ranking_features.txt` are unchanged.
-- **Reproducibility.** CSV and summary outputs carry no timestamps, so a rerun on the same inputs is byte-identical. `reproducibility.json` records the git commit and dirty flag, Python, platform and package versions, and SHA-256 hashes of the config, feature list, split config and every input file.
+- **Reproducibility.** CSV and summary outputs carry no timestamps and always use LF line endings, so a rerun on the same inputs is byte-identical. `reproducibility.json` records the git commit and dirty flag, Python, platform and package versions, and SHA-256 hashes of the config, feature list, split config and every input file.
 
 ## Limitations
 

@@ -8,10 +8,13 @@ import pytest
 import yaml
 
 from egx_mi.evaluation.ranking_metrics import ndcg_at_k
+from egx_mi.models import nested_validation as nested
 from egx_mi.models import ranking_report, train_ranker
 
 FEATURES = [f"f{i}" for i in range(157)]
 APPROVAL = "a" * 64
+MODEL_PARAMS = {"objective": "lambdarank", "n_estimators": 4, "num_leaves": 3, "min_child_samples": 5,
+                "learning_rate": 0.1, "random_state": 0, "verbose": -1}
 
 
 def _segment(start: str, n_dates: int, seed: int) -> pd.DataFrame:
@@ -47,6 +50,23 @@ def _write_artifacts(segment: pd.DataFrame, csv_path: Path, model: lgb.LGBMRanke
     return {k: ndcg_at_k(segment["relevance_grade"], predictions, groups, k=k) for k in (3, 5, 10)}
 
 
+def _selection_record(round_number: int, iterations: int, feature_sha: str) -> dict:
+    """Same shape as train_ranker.run_lockbox's selection_and_refit.json."""
+    configuration = {"round": round_number, "objective": "lambdarank", "metric": "ndcg", "eval_at": [3],
+                     "feature_list_sha256": feature_sha, "selected_hyperparameters": {"num_leaves": 3},
+                     "selected_iteration_count": iterations, "sampler_seed": nested.SAMPLER_SEEDS[round_number],
+                     "trial_budget": nested.TRIALS_PER_OUTER_ROUND, "winning_trial_number": 0,
+                     "winning_fold_best_iterations": [iterations] * 3}
+    return {"round": round_number, "sampler_seed": nested.SAMPLER_SEEDS[round_number],
+            "selected_hyperparameters": {"num_leaves": 3}, "selected_iteration_count": iterations,
+            "winning_trial_number": 0, "winning_inner_mean_ndcg_at_3": 0.5,
+            "winning_fold_best_iterations": [iterations] * 3, "inner_validation_results": [],
+            "outer_or_test_data_used_for_selection_or_fit": False, "refit_training_groups": 20,
+            "refit_observations": 300, "selected_configuration": configuration,
+            "selected_configuration_sha256": train_ranker.canonical_sha256(configuration),
+            "refit_iteration_count": iterations}
+
+
 @pytest.fixture
 def env(tmp_path):
     feature_path = tmp_path / "features.txt"
@@ -54,13 +74,15 @@ def env(tmp_path):
     config_path = tmp_path / "lambdamart.yaml"
     config_path.write_text(yaml.safe_dump({
         "feature_file": str(feature_path), "label_column": "relevance_grade", "label_min": 0,
-        "label_max": 4, "expected_group_size": 15}), encoding="utf-8")
+        "label_max": 4, "expected_group_size": 15, "objective": "lambdarank", "metric": "ndcg",
+        "eval_at": [3], "output_dir": str(tmp_path / "artifacts")}), encoding="utf-8")
+    config_sha, feature_sha = train_ranker.sha256_file(config_path), train_ranker.sha256_file(feature_path)
     train = _segment("2021-09-01", 20, seed=1)
-    model = lgb.LGBMRanker(objective="lambdarank", n_estimators=4, num_leaves=3, min_child_samples=5,
-                           learning_rate=0.1, random_state=0, verbose=-1)
+    model = lgb.LGBMRanker(**MODEL_PARAMS)
     model.fit(train[FEATURES], train["relevance_grade"], group=[15] * 20)
     iterations = int(model.booster_.current_iteration())
-    split_dir, nested_dir, lockbox_dir = tmp_path / "splits", tmp_path / "nested", tmp_path / "lockbox_run"
+    split_dir, nested_dir = tmp_path / "splits", tmp_path / "nested"
+    lockbox_dir = tmp_path / "artifacts" / "nested_lockbox_execution"
     for round_number in (1, 2, 3, 4):
         segment = _segment(f"2022-0{round_number}-03", 4, seed=10 + round_number)
         round_dir = nested_dir / f"outer_round_{round_number}"
@@ -74,15 +96,23 @@ def env(tmp_path):
         round_dir = lockbox_dir / f"round_{round_number}"
         ndcg = _write_artifacts(segment, split_dir / f"round_{round_number}" / "test.csv", model,
                                 iterations, round_dir, "test_predictions.csv")
-        (round_dir / "selection_and_refit.json").write_text(
-            json.dumps({"selected_iteration_count": iterations}), encoding="utf-8")
+        selection = _selection_record(round_number, iterations, feature_sha)
+        (round_dir / "selection_and_refit.json").write_text(json.dumps(selection), encoding="utf-8")
         (round_dir / "lockbox_metrics.json").write_text(json.dumps({
-            "selected_iteration_count": iterations,
-            **{f"test_ndcg_at_{k}": value for k, value in ndcg.items()}}), encoding="utf-8")
+            **selection, **{f"test_ndcg_at_{k}": value for k, value in ndcg.items()},
+            "configuration_sha256": config_sha, "feature_list_sha256": feature_sha,
+            "test_observations": len(segment), "test_groups": int(segment["trade_date"].nunique()),
+            "test_data_used_for_selection_or_fit": False}), encoding="utf-8")
     manifest_path = tmp_path / "approved_manifest.json"
     manifest_path.write_text("{}", encoding="utf-8")
     return {"tmp": tmp_path, "config": config_path, "splits": split_dir, "nested": nested_dir,
-            "lockbox": lockbox_dir, "manifest": manifest_path}
+            "lockbox": lockbox_dir, "manifest": manifest_path, "train": train, "iterations": iterations}
+
+
+def _edit_json(path: Path, change) -> None:
+    record = json.loads(path.read_text(encoding="utf-8"))
+    change(record)
+    path.write_text(json.dumps(record), encoding="utf-8")
 
 
 def _approve(monkeypatch):
@@ -109,8 +139,8 @@ def _development(env, output: Path):
 
 
 def _lockbox(env, output: Path, manifest: Path | None = None):
-    return ranking_report.evaluate_lockbox(manifest or env["manifest"], APPROVAL, env["lockbox"],
-                                           env["splits"], output, env["config"])
+    return ranking_report.evaluate_lockbox(manifest or env["manifest"], APPROVAL, env["splits"], output,
+                                           env["config"])
 
 
 def test_development_report_ranks_every_date_and_preserves_identifiers(env, monkeypatch):
@@ -128,15 +158,18 @@ def test_development_report_ranks_every_date_and_preserves_identifiers(env, monk
             assert day["rank"].tolist() == list(range(1, 16))
             assert day["predicted_score"].is_monotonic_decreasing
             assert day["is_top3"].sum() == 3 and day["is_bottom3"].sum() == 3
+            assert (day["score_tie_size"] >= 1).all()
         daily = pd.read_csv(output / f"round_{round_number}" / "daily_metrics.csv")
         assert len(daily) == 4
         report = json.loads((output / f"round_{round_number}" / "round_report.json").read_text(encoding="utf-8"))
-        for key in ("ndcg_at_3", "ndcg_at_5", "ndcg_at_10", "ic_mean", "rank_ic_mean", "spread_target_mean"):
+        for key in ("ndcg_at_3", "ndcg_at_5", "ndcg_at_10", "ic_mean", "rank_ic_mean", "spread_target_mean",
+                    "spread_target_tie_aware_mean", "top3_boundary_tie_dates"):
             assert key in report
     summary = pd.read_csv(output / "summary.csv")
     assert summary["round"].astype(str).tolist() == ["1", "2", "3", "4", "mean_R1_R4"]
     assert summary["ndcg_at_3"].iloc[-1] == pytest.approx(summary["ndcg_at_3"].iloc[:4].mean())
-    assert "Development" in (output / "report.md").read_text(encoding="utf-8")
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    assert "Development" in markdown and "Tied scores" in markdown
     reproducibility = json.loads((output / "reproducibility.json").read_text(encoding="utf-8"))
     assert reproducibility["models_refit_or_tuned"] is False
     assert "R1/model" in reproducibility["input_sha256"]
@@ -149,6 +182,7 @@ def test_development_rerun_is_byte_identical(env):
     files = sorted(path.relative_to(first) for path in first.rglob("*") if path.is_file())
     assert files == sorted(path.relative_to(second) for path in second.rglob("*") if path.is_file())
     for relative in files:
+        assert b"\r\n" not in (first / relative).read_bytes(), relative
         if relative.name != "reproducibility.json":
             assert (first / relative).read_bytes() == (second / relative).read_bytes(), relative
 
@@ -169,6 +203,60 @@ def test_development_rejects_predictions_that_differ_from_saved_us04_output(env)
     with pytest.raises(RuntimeError, match="differ"):
         _development(env, output)
     assert not output.exists()
+
+
+def _drop_saved_row(saved: pd.DataFrame) -> pd.DataFrame:
+    return saved.iloc[:-1]
+
+
+def _change_saved_grade(saved: pd.DataFrame) -> pd.DataFrame:
+    saved.loc[0, "relevance_grade"] = (saved.loc[0, "relevance_grade"] + 1) % 5
+    return saved
+
+
+@pytest.mark.parametrize("change, message", [
+    (_drop_saved_row, "same company-date rows"),
+    (_change_saved_grade, "relevance grades differ"),
+])
+def test_development_rejects_saved_predictions_for_other_rows_or_grades(env, change, message):
+    path = env["nested"] / "outer_round_3" / "outer_validation_predictions.csv"
+    change(pd.read_csv(path)).to_csv(path, index=False)
+    output = env["tmp"] / "tampered"
+    with pytest.raises(RuntimeError, match=message):
+        _development(env, output)
+    assert not output.exists()
+
+
+def test_development_rejects_ndcg_that_differs_from_recorded_us04_value(env):
+    _edit_json(env["nested"] / "outer_round_4" / "outer_validation_metrics.json",
+               lambda record: record.update(outer_validation_ndcg_at_5=record["outer_validation_ndcg_at_5"] + 1e-6))
+    output = env["tmp"] / "tampered"
+    with pytest.raises(RuntimeError, match="NDCG@5 does not match"):
+        _development(env, output)
+    assert not output.exists()
+
+
+def test_development_rejects_model_with_other_iteration_count(env):
+    _edit_json(env["nested"] / "outer_round_1" / "outer_validation_metrics.json",
+               lambda record: record.update(refit_current_iteration=env["iterations"] + 1))
+    with pytest.raises(RuntimeError, match="iterations"):
+        _development(env, env["tmp"] / "out")
+
+
+def test_development_rejects_model_with_other_feature_count(env):
+    model = lgb.LGBMRanker(**MODEL_PARAMS)
+    model.fit(env["train"][FEATURES[:156]], env["train"]["relevance_grade"], group=[15] * 20)
+    model.booster_.save_model(str(env["nested"] / "outer_round_2" / "refit_model.txt"),
+                              num_iteration=env["iterations"])
+    with pytest.raises(RuntimeError, match="expects 156 features"):
+        _development(env, env["tmp"] / "out")
+
+
+def test_development_rejects_data_without_actual_outcomes(env):
+    path = env["splits"] / "round_3" / "validation.csv"
+    pd.read_csv(path).drop(columns=["forward_return_5d"]).to_csv(path, index=False)
+    with pytest.raises(ValueError, match="actual outcome columns"):
+        _development(env, env["tmp"] / "out")
 
 
 def test_lockbox_without_approved_freeze_never_reads_test_data(env, monkeypatch):
@@ -208,11 +296,65 @@ def test_lockbox_report_is_separate_and_never_pooled(env, monkeypatch):
     assert "manifest_sha256" in reproducibility
 
 
-def test_lockbox_rejects_iteration_mismatch(env, monkeypatch):
+def _set_metrics(**values):
+    return "lockbox_metrics.json", lambda record: record.update(values)
+
+
+def _set_selection(**values):
+    return "selection_and_refit.json", lambda record: record.update(values)
+
+
+def _change_selected_configuration(record):
+    record["selected_configuration"]["selected_hyperparameters"] = {"num_leaves": 31}
+
+
+def _change_configuration_seed(record):
+    record["selected_configuration"]["sampler_seed"] += 1
+
+
+LOCKBOX_RECORD_CORRUPTIONS = {
+    "test data used": (*_set_metrics(test_data_used_for_selection_or_fit=True), "no test data used"),
+    "other config": (*_set_metrics(configuration_sha256="0" * 64), "configuration hash"),
+    "other features": (*_set_metrics(feature_list_sha256="0" * 64), "feature list hash"),
+    "edited configuration": ("selection_and_refit.json", _change_selected_configuration,
+                             "selected configuration hash"),
+    "other seed": ("selection_and_refit.json", _change_configuration_seed, "frozen seed"),
+    "other round": (*_set_selection(round=5), "round number"),
+    "refit iterations": (*_set_selection(refit_iteration_count=99), "iteration count"),
+    "metrics iterations": (*_set_metrics(selected_iteration_count=99), "iteration count"),
+    "missing test metric": (*_set_metrics(test_ndcg_at_10=None), "recorded test metrics"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LOCKBOX_RECORD_CORRUPTIONS))
+def test_lockbox_verifies_both_rounds_before_reading_any_test_data(env, monkeypatch, name):
+    """A bad R6 record must stop the run before R5's test file is read."""
     _approve(monkeypatch)
-    path = env["lockbox"] / "round_5" / "lockbox_metrics.json"
-    recorded = json.loads(path.read_text(encoding="utf-8"))
-    recorded["selected_iteration_count"] += 1
-    path.write_text(json.dumps(recorded), encoding="utf-8")
-    with pytest.raises(RuntimeError, match="disagree"):
+    reads = _spy_reads(monkeypatch)
+    file_name, change, message = LOCKBOX_RECORD_CORRUPTIONS[name]
+    _edit_json(env["lockbox"] / "round_6" / file_name, change)
+    output = env["tmp"] / "lockbox_out"
+    with pytest.raises(RuntimeError, match=f"R6 lockbox execution record failed verification: .*{message}"):
+        _lockbox(env, output)
+    assert not any(path.endswith("test.csv") for path in reads)
+    assert not output.exists()
+
+
+def test_lockbox_requires_loadable_models_before_reading_any_test_data(env, monkeypatch):
+    _approve(monkeypatch)
+    reads = _spy_reads(monkeypatch)
+    (env["lockbox"] / "round_6" / "refit_model.txt").write_text("not a model\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="not a loadable LightGBM model"):
+        _lockbox(env, env["tmp"] / "lockbox_out")
+    assert not any(path.endswith("test.csv") for path in reads)
+
+
+def test_lockbox_reads_only_the_configured_execution_directory(env, monkeypatch):
+    """Artifacts are found where run_lockbox writes them, from the frozen config's output_dir."""
+    _approve(monkeypatch)
+    cfg = train_ranker.load_config(env["config"])
+    assert ranking_report.lockbox_execution_dir(cfg) == env["lockbox"]
+    moved = env["tmp"] / "elsewhere"
+    env["lockbox"].rename(moved)
+    with pytest.raises(RuntimeError, match="completed US-04 lockbox execution"):
         _lockbox(env, env["tmp"] / "lockbox_out")

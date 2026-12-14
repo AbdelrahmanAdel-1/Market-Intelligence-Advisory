@@ -5,8 +5,9 @@ Two stages, written to separate output trees and never pooled:
 * ``development``: R1-R4 outer-validation windows, using each round's saved
   nested-validation refit model.
 * ``lockbox``: R5/R6 final test windows, using the saved lockbox refit models.
-  This runs only after the freeze approval validates and the guarded lockbox
-  execution has finished for both rounds.
+  This runs only after the freeze approval validates and the records and models
+  of a completed lockbox execution verify for both rounds; no test file is read
+  before that.
 
 Nothing is fitted or tuned here. Re-generated predictions must match the saved
 US-04 predictions and recorded NDCG values, which proves the reported model is
@@ -39,7 +40,6 @@ REPORT_VERSION = "ranking-report-v1"
 DEVELOPMENT_ROUNDS = (1, 2, 3, 4)
 LOCKBOX_ROUNDS = (5, 6)
 NESTED_DIR = train_ranker.NESTED_ARTIFACT_DIR
-LOCKBOX_DIR = ROOT / "data" / "processed" / "ranking" / "lambdamart_artifacts" / "nested_lockbox_execution"
 OUTPUT_ROOT = ROOT / "data" / "processed" / "ranking" / "ranking_evaluation"
 PREDICTION_TOLERANCE = 1e-9
 METRIC_TOLERANCE = 1e-9
@@ -48,7 +48,7 @@ OUTCOME_COLUMNS = (rev.TARGET_COLUMN, rev.RETURN_COLUMN)
 RANKED_LIST_COLUMNS = [
     "stage", "round", "trade_date", "rank", "instrument", "company_id", rev.SCORE_COLUMN,
     rev.LABEL_COLUMN, rev.TARGET_COLUMN, rev.RETURN_COLUMN, "target_entry_date", "target_exit_date",
-    "is_top3", "is_bottom3",
+    "is_top3", "is_bottom3", "score_tie_size",
 ]
 STAGE_TITLES = {
     "development": "Development: R1-R4 outer validation",
@@ -89,7 +89,10 @@ def _positive_int(value: Any, label: str) -> int:
 def _load_booster(model_path: Path, iterations: int, feature_count: int) -> lgb.Booster:
     if not model_path.is_file():
         raise FileNotFoundError(f"Required US-04 model is missing: {model_path}")
-    booster = lgb.Booster(model_file=str(model_path))
+    try:
+        booster = lgb.Booster(model_file=str(model_path))
+    except lgb.basic.LightGBMError as error:
+        raise RuntimeError(f"{model_path} is not a loadable LightGBM model.") from error
     if booster.current_iteration() != iterations:
         raise RuntimeError(f"{model_path} holds {booster.current_iteration()} iterations; "
                            f"US-04 recorded {iterations}.")
@@ -146,6 +149,70 @@ def _load_settings(config_path: Path) -> tuple[dict[str, Any], Path]:
     return cfg, ROOT / cfg["feature_file"]
 
 
+def _feature_count(feature_path: Path) -> int:
+    return len([line for line in feature_path.read_text(encoding="utf-8").splitlines() if line.strip()])
+
+
+def lockbox_execution_dir(cfg: dict[str, Any]) -> Path:
+    """Where ``train_ranker.run_lockbox`` writes; deliberately not caller-selectable."""
+    return ROOT / cfg["output_dir"] / "nested_lockbox_execution"
+
+
+@dataclass
+class _VerifiedLockboxRound:
+    round_number: int
+    round_dir: Path
+    iterations: int
+    recorded: dict[str, Any]
+    booster: lgb.Booster
+
+
+def _verify_lockbox_round(round_number: int, round_dir: Path, cfg: dict[str, Any], config_path: Path,
+                          feature_path: Path) -> _VerifiedLockboxRound:
+    """Check one round's completed lockbox execution records and model without reading test data."""
+    from egx_mi.models import nested_validation as nested
+
+    selection = _read_json(round_dir / "selection_and_refit.json")
+    recorded = _read_json(round_dir / "lockbox_metrics.json")
+    iterations = _positive_int(selection.get("selected_iteration_count"), f"R{round_number} selected iteration count")
+    configuration = selection.get("selected_configuration")
+    configuration = configuration if isinstance(configuration, dict) else {}
+    config_sha, feature_sha = _sha256(config_path), _sha256(feature_path)
+    checks = {
+        "round number": (selection.get("round") == recorded.get("round") == configuration.get("round")
+                         == round_number),
+        "no test data used for selection or refit": (
+            selection.get("outer_or_test_data_used_for_selection_or_fit") is False
+            and recorded.get("test_data_used_for_selection_or_fit") is False),
+        "selected configuration hash": (
+            bool(configuration)
+            and selection.get("selected_configuration_sha256") == train_ranker.canonical_sha256(configuration)),
+        "frozen objective, metric and cutoffs": (
+            configuration.get("objective") == cfg.get("objective")
+            and configuration.get("metric") == cfg.get("metric")
+            and configuration.get("eval_at") == list(cfg.get("eval_at") or [])),
+        "frozen seed and trial budget": (
+            selection.get("sampler_seed") == configuration.get("sampler_seed") == nested.SAMPLER_SEEDS[round_number]
+            and configuration.get("trial_budget") == nested.TRIALS_PER_OUTER_ROUND),
+        "configuration hash": recorded.get("configuration_sha256") == config_sha,
+        "feature list hash": recorded.get("feature_list_sha256") == configuration.get("feature_list_sha256") == feature_sha,
+        "iteration count": (configuration.get("selected_iteration_count") == iterations
+                            and selection.get("refit_iteration_count") == iterations
+                            and recorded.get("selected_iteration_count") == iterations),
+        "metrics record repeats the selection record": all(recorded.get(key) == value
+                                                           for key, value in selection.items()),
+        "recorded test metrics": (
+            all(isinstance(recorded.get(f"test_ndcg_at_{k}"), (int, float)) for k in rev.NDCG_CUTOFFS)
+            and type(recorded.get("test_observations")) is int and type(recorded.get("test_groups")) is int),
+    }
+    failed = [name for name, passed in checks.items() if not passed]
+    if failed:
+        raise RuntimeError(f"R{round_number} lockbox execution record failed verification: {', '.join(failed)}. "
+                           "No test data was read.")
+    booster = _load_booster(round_dir / "refit_model.txt", iterations, _feature_count(feature_path))
+    return _VerifiedLockboxRound(round_number, round_dir, iterations, recorded, booster)
+
+
 def _ensure_new_output(output_dir: Path) -> None:
     if output_dir.exists():
         raise FileExistsError(f"Refusing to overwrite existing ranking evaluation output at {output_dir}.")
@@ -181,29 +248,29 @@ def evaluate_development(nested_dir: Path = NESTED_DIR, split_dir: Path = train_
 
 
 def evaluate_lockbox(manifest_path: Path, approved_freeze_decision_sha256: str,
-                     lockbox_dir: Path = LOCKBOX_DIR, split_dir: Path = train_ranker.SPLIT_DIR,
+                     split_dir: Path = train_ranker.SPLIT_DIR,
                      output_dir: Path = OUTPUT_ROOT / "lockbox",
                      config_path: Path = train_ranker.CONFIG_PATH) -> dict[str, Any]:
     """Rank and evaluate R5/R6 test windows after an approved, completed lockbox execution."""
     # Gate 1: approval and integrity, before any lockbox path is touched.
     cfg, _ = train_ranker.validate_freeze(config_path, manifest_path, approved_freeze_decision_sha256)
-    # Gate 2: the guarded US-04 lockbox run must have finished for both rounds.
+    feature_path = ROOT / cfg["feature_file"]
+    lockbox_dir = lockbox_execution_dir(cfg)
+    # Gate 2: the frozen run_lockbox must have finished both rounds; it writes
+    # lockbox_metrics.json for R6 only after R5 and R6 were selected and refit.
     missing = [str(lockbox_dir / f"round_{r}" / name) for r in LOCKBOX_ROUNDS for name in LOCKBOX_EXECUTION_FILES
                if not (lockbox_dir / f"round_{r}" / name).is_file()]
     if missing:
         raise RuntimeError("Lockbox evaluation requires a completed US-04 lockbox execution; missing: "
                            + ", ".join(missing))
     _ensure_new_output(output_dir)
-    feature_path = ROOT / cfg["feature_file"]
+    # Gate 3: both rounds' records and models verify before either test file is read.
+    verified = [_verify_lockbox_round(r, lockbox_dir / f"round_{r}", cfg, config_path, feature_path)
+                for r in LOCKBOX_ROUNDS]
     inputs: dict[str, Path] = {}
     results = []
-    for round_number in LOCKBOX_ROUNDS:
-        round_dir = lockbox_dir / f"round_{round_number}"
-        selection = _read_json(round_dir / "selection_and_refit.json")
-        recorded = _read_json(round_dir / "lockbox_metrics.json")
-        iterations = _positive_int(selection.get("selected_iteration_count"), f"R{round_number} selected iteration count")
-        if recorded.get("selected_iteration_count") != iterations:
-            raise RuntimeError(f"R{round_number} lockbox metrics and selection record disagree on the iteration count.")
+    for round_info in verified:
+        round_number, round_dir, recorded = round_info.round_number, round_info.round_dir, round_info.recorded
         test_path = split_dir / f"round_{round_number}" / "test.csv"
         # Post-lockbox reporting stage. The token is the guarded loader's only entry
         # point; the loader re-validates the approved freeze before reading.
@@ -211,12 +278,13 @@ def evaluate_lockbox(manifest_path: Path, approved_freeze_decision_sha256: str,
             test_path, feature_path, cfg, config_path=config_path, manifest_path=manifest_path,
             approved_freeze_decision_sha256=approved_freeze_decision_sha256,
             _lockbox_access_token=train_ranker._LOCKBOX_TEST_ACCESS_TOKEN)
-        booster = _load_booster(round_dir / "refit_model.txt", iterations, len(data.features))
-        predictions = booster.predict(data.X, num_iteration=iterations)
+        if len(data.y) != recorded["test_observations"] or len(data.groups) != recorded["test_groups"]:
+            raise RuntimeError(f"R{round_number} test data size differs from the completed lockbox execution.")
+        predictions = round_info.booster.predict(data.X, num_iteration=round_info.iterations)
         _check_saved_predictions(round_dir / "test_predictions.csv", data, predictions)
         result = _evaluate("lockbox", round_number, data, predictions)
         _check_recorded_ndcg(result.summary, recorded, "test_ndcg_at_{k}", round_dir / "lockbox_metrics.json")
-        result.summary["model_iterations"] = iterations
+        result.summary["model_iterations"] = round_info.iterations
         results.append(result)
         for name in LOCKBOX_EXECUTION_FILES:
             inputs[f"R{round_number}/{name}"] = round_dir / name
@@ -240,7 +308,7 @@ def _json_safe(value: Any) -> Any:
 
 
 def _dump_json(path: Path, value: Any) -> None:
-    path.write_text(json.dumps(_json_safe(value), indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(_json_safe(value), indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
 
 
 def _write_csv(frame: pd.DataFrame, path: Path) -> None:
@@ -285,6 +353,21 @@ def _markdown_report(stage: str, summary: pd.DataFrame) -> str:
             f"{_fmt(row['spread_target_positive_share'], 2)} |")
     lines += [
         "",
+        "## Tied scores",
+        "",
+        "| Round | Fewest distinct scores on a date | Dates tied across the top-3 boundary | "
+        "Dates tied across the bottom-3 boundary | Tie-aware spread (risk-adj.) | Tie-aware spread (return) |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for row in summary.to_dict("records"):
+        per_round = row["round"] != "mean_R1_R4"
+        label = f"R{row['round']}" if per_round else "Mean R1-R4"
+        counts = ([str(int(row[key])) for key in ("min_distinct_scores", "top3_boundary_tie_dates",
+                                                   "bottom3_boundary_tie_dates")] if per_round else ["", "", ""])
+        lines.append(f"| {label} | {' | '.join(counts)} | {_fmt(row['spread_target_tie_aware_mean'])} | "
+                     f"{_fmt(row['spread_return_tie_aware_mean'])} |")
+    lines += [
+        "",
         "## Definitions",
         "- Each trade date is one ranking group of 15 companies. Rank 1 has the highest predicted score; ties go to instrument ascending.",
         "- NDCG@k: mean daily NDCG with gain `2^grade - 1` on the US-01 relevance grade (0-4). NDCG@3 is the primary metric.",
@@ -293,6 +376,9 @@ def _markdown_report(stage: str, summary: pd.DataFrame) -> str:
         "- RankIC IR: mean daily RankIC divided by its standard deviation.",
         "- Spread: mean daily actual outcome of the top-3 ranked companies minus the bottom-3. "
         "\"risk-adj.\" uses `risk_adjusted_return`; \"return\" uses `forward_return_5d`. \"Spread > 0\" is the share of dates with a positive risk-adjusted spread.",
+        "- Tie-aware spread: when tied scores straddle the top-3 or bottom-3 boundary, the tied companies share the "
+        "remaining slots equally (the expected spread if ties were ordered at random). It equals the spread when no tie "
+        "crosses a boundary. A large gap between the two means the instrument tie-break is driving the spread.",
         "",
         "## Caveats",
         "- Six-session forward targets overlap across consecutive dates, so daily values are autocorrelated and t-statistics are only indicative.",
@@ -377,7 +463,6 @@ def main() -> None:
     lock = sub.add_parser("lockbox", help="R5-R6 test ranked lists and report (approved, completed lockbox only)")
     lock.add_argument("--manifest", type=Path, required=True, help="Approved nested freeze manifest")
     lock.add_argument("--approved-freeze-decision-sha256", required=True, help="Reviewer-supplied trusted approval hash")
-    lock.add_argument("--lockbox-dir", type=Path, default=LOCKBOX_DIR)
     lock.add_argument("--split-dir", type=Path, default=train_ranker.SPLIT_DIR)
     lock.add_argument("--output-dir", type=Path, default=OUTPUT_ROOT / "lockbox")
     lock.add_argument("--config", type=Path, default=train_ranker.CONFIG_PATH)
@@ -385,7 +470,7 @@ def main() -> None:
     if args.stage == "development":
         result = evaluate_development(args.nested_dir, args.split_dir, args.output_dir, args.config)
     else:
-        result = evaluate_lockbox(args.manifest, args.approved_freeze_decision_sha256, args.lockbox_dir,
+        result = evaluate_lockbox(args.manifest, args.approved_freeze_decision_sha256,
                                   args.split_dir, args.output_dir, args.config)
     print(json.dumps(result, indent=2, allow_nan=False))
 

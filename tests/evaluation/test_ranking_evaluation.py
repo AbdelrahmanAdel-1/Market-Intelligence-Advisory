@@ -108,6 +108,36 @@ def test_constant_scores_give_counted_undefined_ic():
     assert summary["ic_undefined_dates"] == 1
     assert summary["ic_defined_dates"] == 1
     assert summary["ic_mean"] == pytest.approx(daily.loc[1, "ic"])
+    # All 15 tied: the ordinary spread only reflects ticker order; the tie-aware spread is zero.
+    assert daily.loc[0, "n_distinct_scores"] == 1
+    assert daily.loc[0, "top3_boundary_tie"] and daily.loc[0, "bottom3_boundary_tie"]
+    assert daily.loc[0, "spread_target_tie_aware"] == pytest.approx(0.0, abs=1e-12)
+    assert summary["top3_boundary_tie_dates"] == 1 and summary["min_distinct_scores"] == 1
+
+
+def test_tie_aware_spread_equals_spread_without_boundary_ties():
+    rng = np.random.default_rng(7)
+    frame = _frame({day: rng.normal(size=15).tolist() for day in ["2022-01-03", "2022-01-04"]})
+    ranked, daily, summary = rev.evaluate_round(frame)
+    assert (ranked["score_tie_size"] == 1).all()
+    assert daily["spread_target_tie_aware"].tolist() == pytest.approx(daily["spread_target"].tolist(), abs=1e-12)
+    assert daily["spread_return_tie_aware"].tolist() == pytest.approx(daily["spread_return"].tolist(), abs=1e-12)
+    assert not daily["top3_boundary_tie"].any() and not daily["bottom3_boundary_tie"].any()
+    assert summary["top3_boundary_tie_dates"] == 0 and summary["min_distinct_scores"] == 15
+
+
+def test_tie_across_top3_boundary_shares_the_last_slot():
+    scores = [10.0, 9.0, 8.0, 8.0] + [float(s) for s in range(7, -4, -1)]
+    frame = _frame({"2022-01-03": scores})
+    ranked, daily, _ = rev.evaluate_round(frame)
+    target = frame.set_index("instrument")["risk_adjusted_return"]
+    top = (target["T00"] + target["T01"] + 0.5 * target["T02"] + 0.5 * target["T03"]) / 3
+    bottom = target[["T12", "T13", "T14"]].mean()
+    assert daily.loc[0, "spread_target_tie_aware"] == pytest.approx(top - bottom, abs=1e-12)
+    assert daily.loc[0, "spread_target"] == pytest.approx(target[["T00", "T01", "T02"]].mean() - bottom, abs=1e-12)
+    assert daily.loc[0, "top3_boundary_tie"] and not daily.loc[0, "bottom3_boundary_tie"]
+    assert daily.loc[0, "n_distinct_scores"] == 14
+    assert ranked.set_index("instrument").loc[["T02", "T03"], "score_tie_size"].tolist() == [2, 2]
 
 
 def test_missing_actual_outcomes_are_rejected():
