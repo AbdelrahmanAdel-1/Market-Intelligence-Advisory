@@ -48,9 +48,23 @@ class ArticleRecord:
 
 
 @dataclass
+class SnapshotRecord:
+    member: str
+    snapshot_sha256: str
+    position: int
+    raw_record: Any
+    article_url: str | None = None
+    errors: list[str] = field(default_factory=list)
+
+
+@dataclass
 class ImportReport:
     snapshots_found: int = 0
     records_read: int = 0
+    snapshot_errors: list[dict[str, str]] = field(default_factory=list)
+    snapshot_counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    inserted_provenance: int = 0
+    existing_provenance: int = 0
     valid_records: int = 0
     unique_articles: int = 0
     duplicate_urls: int = 0
@@ -260,30 +274,41 @@ def extract_associations(
     return list(associations.values())
 
 
-def read_snapshots(archive_path: Path, report: ImportReport) -> list[tuple[str, list[Any]]]:
+def read_snapshots(
+    archive_path: Path, report: ImportReport,
+    provenance: dict[str, list[SnapshotRecord]] | None = None,
+) -> list[tuple[str, list[Any]]]:
     if not archive_path.is_file():
         raise FileNotFoundError(f"Archive not found: {archive_path}")
     snapshots = []
     with zipfile.ZipFile(archive_path) as archive:
         json_files = [
-            name for name in archive.namelist()
-            if name.lower().endswith(".json") and not name.endswith("/")
+            entry for entry in archive.infolist()
+            if entry.filename.lower().endswith(".json") and not entry.is_dir()
         ]
         report.snapshots_found = len(json_files)
         if not json_files:
             raise ValueError("No JSON snapshots found.")
-        for filename in sorted(json_files):
+        if len({entry.filename for entry in json_files}) != len(json_files):
+            raise ValueError("Archive contains duplicate snapshot paths.")
+        for entry in sorted(json_files, key=lambda item: item.filename):
+            filename = entry.filename
             try:
-                data = json.loads(archive.read(filename).decode("utf-8-sig"))
+                payload = archive.read(entry)
+                data = json.loads(payload.decode("utf-8-sig"))
                 if isinstance(data, list):
                     records = data
+                    originals = data
                 elif isinstance(data, dict) and isinstance(data.get("companies"), list):
                     records = []
+                    originals = []
                     for company in data["companies"]:
                         if not isinstance(company, dict):
                             continue
                         for article in company.get("articles", []) if isinstance(company.get("articles", []), list) else []:
+                            originals.append(article)
                             if not isinstance(article, dict):
+                                records.append(article)
                                 continue
                             normalized = article.copy()
                             normalized["_snapshot_period_start"] = data.get("window_start")
@@ -306,23 +331,35 @@ def read_snapshots(archive_path: Path, report: ImportReport) -> list[tuple[str, 
                 else:
                     raise ValueError("Unsupported JSON structure.")
                 snapshots.append((filename, records))
-            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-                report.invalid_articles.append({"snapshot": filename, "reason": str(exc)})
-    if report.invalid_articles:
-        raise ValueError("One or more snapshot files could not be parsed; see report.")
+                if provenance is not None:
+                    digest = hashlib.sha256(payload).hexdigest()
+                    provenance[filename] = [
+                        SnapshotRecord(filename, digest, index, raw)
+                        for index, raw in enumerate(originals)
+                    ]
+            except (UnicodeDecodeError, ValueError, zipfile.BadZipFile) as exc:
+                report.snapshot_errors.append({"snapshot": filename, "reason": str(exc)})
     return snapshots
 
 
-def process_snapshots(archive_path: Path) -> tuple[ImportReport, dict[str, ArticleRecord]]:
+def process_snapshots(
+    archive_path: Path, provenance: dict[str, list[SnapshotRecord]] | None = None,
+) -> tuple[ImportReport, dict[str, ArticleRecord]]:
     report = ImportReport()
-    snapshots = read_snapshots(archive_path, report)
+    snapshots = read_snapshots(archive_path, report, provenance)
     articles: dict[str, ArticleRecord] = {}
     source_counts = Counter()
 
     for snapshot_name, records in snapshots:
+        counts = {"read": len(records), "valid": 0, "rejected": 0}
+        report.snapshot_counts[snapshot_name] = counts
         for index, raw in enumerate(records):
+            original = provenance[snapshot_name][index] if provenance is not None else None
             report.records_read += 1
             if not isinstance(raw, dict):
+                counts["rejected"] += 1
+                if original is not None:
+                    original.errors = ["not_a_json_object"]
                 report.invalid_articles.append({
                     "snapshot": snapshot_name, "record": index, "reason": "not a JSON object"
                 })
@@ -339,6 +376,9 @@ def process_snapshots(archive_path: Path) -> tuple[ImportReport, dict[str, Artic
             if published_at is None:
                 errors.append("missing_or_invalid_timestamp")
             if errors:
+                counts["rejected"] += 1
+                if original is not None:
+                    original.errors = errors
                 report.invalid_articles.append({
                     "snapshot": snapshot_name, "record": index, "reason": errors
                 })
@@ -348,6 +388,9 @@ def process_snapshots(archive_path: Path) -> tuple[ImportReport, dict[str, Artic
             if body is not None and not isinstance(body, str):
                 body = str(body)
             clean_url = url.strip()
+            counts["valid"] += 1
+            if original is not None:
+                original.article_url = clean_url
             associations = extract_associations(raw, report, clean_url, published_at)
             article = ArticleRecord(
                 source_name=source,
@@ -414,7 +457,10 @@ def validate_company_ids(articles: dict[str, ArticleRecord], report: ImportRepor
     return existing
 
 
-def insert_articles(articles: dict[str, ArticleRecord], report: ImportReport) -> None:
+def insert_articles(
+    articles: dict[str, ArticleRecord], report: ImportReport,
+    provenance: dict[str, list[SnapshotRecord]] | None = None,
+) -> None:
     with connect() as conn:
         with conn.cursor() as cursor:
             supplied = sorted({
@@ -494,6 +540,76 @@ def insert_articles(articles: dict[str, ArticleRecord], report: ImportReport) ->
                     else:
                         report.existing_associations += 1
 
+            if provenance is not None:
+                write_provenance(cursor, provenance, report)
+
+
+def write_provenance(cursor, provenance: dict[str, list[SnapshotRecord]], report: ImportReport) -> None:
+    from psycopg.types.json import Json
+
+    expected = sum(len(records) for records in provenance.values())
+    if not expected:
+        return
+
+    cursor.execute("""
+        CREATE TEMP TABLE staged_news_provenance (
+            snapshot_path TEXT, snapshot_sha256 TEXT, record_position INT,
+            article_url TEXT, archive_record_id JSON, original_article_id JSON,
+            raw_record JSON, rejection_reasons TEXT[]
+        ) ON COMMIT DROP
+    """)
+    LOGGER.info("Copying %d snapshot records to PostgreSQL", expected)
+    copied = 0
+    with cursor.copy("""
+        COPY staged_news_provenance (
+            snapshot_path, snapshot_sha256, record_position, article_url,
+            archive_record_id, original_article_id, raw_record, rejection_reasons
+        ) FROM STDIN
+    """) as copy:
+        for records in provenance.values():
+            for record in records:
+                raw = record.raw_record
+                fields = raw if isinstance(raw, dict) else {}
+                archive_id = fields.get("id")
+                original_id = fields.get("original_id")
+                copy.write_row((
+                    record.member, record.snapshot_sha256, record.position, record.article_url,
+                    Json(archive_id) if archive_id is not None else None,
+                    Json(original_id) if original_id is not None else None,
+                    Json(raw), record.errors,
+                ))
+                copied += 1
+                if copied % 5000 == 0 or copied == expected:
+                    LOGGER.info("Sent %d/%d snapshot records", copied, expected)
+
+    cursor.execute("""
+        SELECT s.snapshot_path, s.record_position
+        FROM staged_news_provenance s
+        WHERE s.article_url IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM public.news_articles a WHERE a.url = s.article_url
+          )
+        LIMIT 1
+    """)
+    missing = cursor.fetchone()
+    if missing is not None:
+        raise ValueError(f"No existing article for snapshot {missing[0]} record {missing[1]}. Run the full import first.")
+
+    LOGGER.info("Linking snapshot records to existing articles")
+    cursor.execute("""
+        INSERT INTO public.news_article_provenance (
+            snapshot_path, snapshot_sha256, record_position, article_id,
+            archive_record_id, original_article_id, raw_record, rejection_reasons
+        )
+        SELECT s.snapshot_path, s.snapshot_sha256, s.record_position, a.article_id,
+               s.archive_record_id, s.original_article_id, s.raw_record, s.rejection_reasons
+        FROM staged_news_provenance s
+        LEFT JOIN public.news_articles a ON a.url = s.article_url
+        ON CONFLICT (snapshot_path, snapshot_sha256, record_position) DO NOTHING
+    """)
+    report.inserted_provenance = cursor.rowcount
+    report.existing_provenance = expected - cursor.rowcount
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Import historical EGX financial news.")
@@ -501,13 +617,23 @@ def main() -> None:
                         help="Path to the historical news ZIP archive.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Validate and profile without writing to PostgreSQL.")
+    parser.add_argument("--provenance-only", action="store_true",
+                        help="Backfill provenance without inserting articles or company links.")
     args = parser.parse_args()
+    if args.dry_run and args.provenance_only:
+        parser.error("--dry-run and --provenance-only cannot be combined.")
 
-    report, articles = process_snapshots(args.archive)
+    provenance: dict[str, list[SnapshotRecord]] = {}
+    report, articles = process_snapshots(args.archive, provenance)
     if args.dry_run:
         validate_company_ids(articles, report)
+    elif args.provenance_only:
+        LOGGER.info("Parsed %d records from %d snapshots", report.records_read, report.snapshots_found)
+        with connect() as conn, conn.cursor() as cursor:
+            write_provenance(cursor, provenance, report)
+        LOGGER.info("Committed %d new provenance rows", report.inserted_provenance)
     else:
-        insert_articles(articles, report)
+        insert_articles(articles, report, provenance)
 
     output_dir = ROOT / "data" / "manifests"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -521,6 +647,8 @@ def main() -> None:
     print(json.dumps(asdict(report), ensure_ascii=False, indent=2, default=str))
     if args.dry_run:
         print("\nDRY RUN: No database writes were performed.")
+    if report.snapshot_errors:
+        raise SystemExit(1)
     print(f"\nReport saved to: {report_path}")
 
 
