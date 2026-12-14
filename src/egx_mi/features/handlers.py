@@ -23,7 +23,18 @@ class Alpha158EGX(Alpha158):
             "price": {"windows": [0], "feature": ["OPEN", "HIGH", "LOW"]},
             "rolling": {"windows": ROLLING_WINDOWS},   # explicit, not Qlib's default
         }
-        return Alpha158DL.get_feature_config(conf)
+        fields, names = Alpha158DL.get_feature_config(conf)
+        # VMA/VSTD are normalized by current-session volume. At zero current
+        # volume those ratios are undefined; return NaN rather than the large
+        # finite value produced by the inherited epsilon-only denominator.
+        # Qlib's If operator preserves the original expression for nonzero
+        # volume. The NaN branch uses 0/0 only when current volume is zero.
+        for index, name in enumerate(names):
+            if name.startswith(("VMA", "VSTD")):
+                fields[index] = (
+                    f"If($volume==0, $volume/$volume, {fields[index]})"
+                )
+        return fields, names
 
 
 class Alpha158Sentiment(Alpha158EGX):

@@ -54,4 +54,12 @@ def test_same_expressions_as_original_alpha158_minus_vwap0(config):
     fields, names = Alpha158DL.get_feature_config(
         {"kbar": {}, "price": {"windows": [0], "feature": ["OPEN", "HIGH", "LOW", "VWAP"]}, "rolling": {}})
     original = [(f, n) for f, n in zip(fields, names) if n != "VWAP0"]
-    assert list(zip(*config)) == original
+    fields, names = config
+    normalized = []
+    for field, name in zip(fields, names):
+        if name.startswith(("VMA", "VSTD")):
+            match = re.fullmatch(r"If\(\$volume==0, \$volume/\$volume, (.*)\)", field)
+            assert match is not None
+            field = match.group(1)
+        normalized.append((field, name))
+    assert normalized == original

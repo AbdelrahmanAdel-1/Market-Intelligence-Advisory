@@ -126,16 +126,16 @@ SUMD10,rolling (past d days),SUMD,10,"(Sum(Greater($close-Ref($close, 1), 0), 10
 SUMD20,rolling (past d days),SUMD,20,"(Sum(Greater($close-Ref($close, 1), 0), 20)-Sum(Greater(Ref($close, 1)-$close, 0), 20))/(Sum(Abs($close-Ref($close, 1)), 20)+1e-12)",SUMP - SUMN
 SUMD30,rolling (past d days),SUMD,30,"(Sum(Greater($close-Ref($close, 1), 0), 30)-Sum(Greater(Ref($close, 1)-$close, 0), 30))/(Sum(Abs($close-Ref($close, 1)), 30)+1e-12)",SUMP - SUMN
 SUMD60,rolling (past d days),SUMD,60,"(Sum(Greater($close-Ref($close, 1), 0), 60)-Sum(Greater(Ref($close, 1)-$close, 0), 60))/(Sum(Abs($close-Ref($close, 1)), 60)+1e-12)",SUMP - SUMN
-VMA5,rolling (past d days),VMA,5,"Mean($volume, 5)/($volume+1e-12)",moving average of volume over d days / today's volume
-VMA10,rolling (past d days),VMA,10,"Mean($volume, 10)/($volume+1e-12)",moving average of volume over d days / today's volume
-VMA20,rolling (past d days),VMA,20,"Mean($volume, 20)/($volume+1e-12)",moving average of volume over d days / today's volume
-VMA30,rolling (past d days),VMA,30,"Mean($volume, 30)/($volume+1e-12)",moving average of volume over d days / today's volume
-VMA60,rolling (past d days),VMA,60,"Mean($volume, 60)/($volume+1e-12)",moving average of volume over d days / today's volume
-VSTD5,rolling (past d days),VSTD,5,"Std($volume, 5)/($volume+1e-12)",standard deviation of volume over d days / today's volume
-VSTD10,rolling (past d days),VSTD,10,"Std($volume, 10)/($volume+1e-12)",standard deviation of volume over d days / today's volume
-VSTD20,rolling (past d days),VSTD,20,"Std($volume, 20)/($volume+1e-12)",standard deviation of volume over d days / today's volume
-VSTD30,rolling (past d days),VSTD,30,"Std($volume, 30)/($volume+1e-12)",standard deviation of volume over d days / today's volume
-VSTD60,rolling (past d days),VSTD,60,"Std($volume, 60)/($volume+1e-12)",standard deviation of volume over d days / today's volume
+VMA5,rolling (past d days),VMA,5,"If($volume==0, $volume/$volume, Mean($volume, 5)/($volume+1e-12))",moving average of volume over d days / today's volume; NaN when today's volume is zero
+VMA10,rolling (past d days),VMA,10,"If($volume==0, $volume/$volume, Mean($volume, 10)/($volume+1e-12))",moving average of volume over d days / today's volume; NaN when today's volume is zero
+VMA20,rolling (past d days),VMA,20,"If($volume==0, $volume/$volume, Mean($volume, 20)/($volume+1e-12))",moving average of volume over d days / today's volume; NaN when today's volume is zero
+VMA30,rolling (past d days),VMA,30,"If($volume==0, $volume/$volume, Mean($volume, 30)/($volume+1e-12))",moving average of volume over d days / today's volume; NaN when today's volume is zero
+VMA60,rolling (past d days),VMA,60,"If($volume==0, $volume/$volume, Mean($volume, 60)/($volume+1e-12))",moving average of volume over d days / today's volume; NaN when today's volume is zero
+VSTD5,rolling (past d days),VSTD,5,"If($volume==0, $volume/$volume, Std($volume, 5)/($volume+1e-12))",standard deviation of volume over d days / today's volume; NaN when today's volume is zero
+VSTD10,rolling (past d days),VSTD,10,"If($volume==0, $volume/$volume, Std($volume, 10)/($volume+1e-12))",standard deviation of volume over d days / today's volume; NaN when today's volume is zero
+VSTD20,rolling (past d days),VSTD,20,"If($volume==0, $volume/$volume, Std($volume, 20)/($volume+1e-12))",standard deviation of volume over d days / today's volume; NaN when today's volume is zero
+VSTD30,rolling (past d days),VSTD,30,"If($volume==0, $volume/$volume, Std($volume, 30)/($volume+1e-12))",standard deviation of volume over d days / today's volume; NaN when today's volume is zero
+VSTD60,rolling (past d days),VSTD,60,"If($volume==0, $volume/$volume, Std($volume, 60)/($volume+1e-12))",standard deviation of volume over d days / today's volume; NaN when today's volume is zero
 WVMA5,rolling (past d days),WVMA,5,"Std(Abs($close/Ref($close, 1)-1)*$volume, 5)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 5)+1e-12)",volume-weighted volatility of price changes over d days
 WVMA10,rolling (past d days),WVMA,10,"Std(Abs($close/Ref($close, 1)-1)*$volume, 10)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 10)+1e-12)",volume-weighted volatility of price changes over d days
 WVMA20,rolling (past d days),WVMA,20,"Std(Abs($close/Ref($close, 1)-1)*$volume, 20)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 20)+1e-12)",volume-weighted volatility of price changes over d days
