@@ -47,7 +47,7 @@ Older branches (`NLP-flow`, `feature/*`, `db/*`) predate this rule; don't rename
 Format: `<type>(<scope>): <summary>`, at most 72 characters.
 - `type` is one of the branch types above.
 - `scope` is the story ID (`us04`) or the area (`nlp`, `news`, `db`, `ranking`, `dashboard`, `ci`, `contributing`).
-- `summary` is imperative and lowercase, with no trailing period: "add", not "added" or "adds".
+- `summary` is imperative, starts with a lowercase word, and has no trailing period: "add", not "added" or "adds". Names and acronyms keep their usual case (LambdaMART, POC, EGX30).
 
 Examples: `feat(us04): add LambdaMART quant training pipeline`, `fix(db): correct POC opening prices for Feb-Jul 2022`, `docs(contributing): add branch and PR naming conventions`.
 
@@ -56,7 +56,11 @@ Fill in every section of the template (`.github/pull_request_template.md`); writ
 - **Summary**: what changes and why, in two or three sentences.
 - **User story / acceptance criteria**: the story, plus one checkbox per acceptance criterion it meets.
 - **Changes**: the main files or modules, grouped by purpose.
-- **How to test**: exact commands a reviewer can copy.
+- **How to test**: exact commands a reviewer can copy, for each environment the change touches. There are two:
+  - **core**: Python 3.10 with `requirements.txt`; run `python -m pytest -q --ignore=tests/models`.
+  - **quant**: Python 3.13 with `requirements-quant-training.txt`, for anything under `src/egx_mi/models/` or `src/egx_mi/evaluation/`; run `python -m pytest -q tests/models tests/evaluation`.
+
+  CI runs both. A bare `pytest` fails in the core environment because `tests/models` needs LightGBM and Optuna.
 - **Results / evidence**: aggregated metrics or test output only. Never include raw data, predictions, or lockbox results without the owner's disclosure approval.
 - **Checklist and limitations**: tick only what is true; state known limitations honestly.
 
@@ -64,7 +68,7 @@ Fill in every section of the template (`.github/pull_request_template.md`); writ
 Use the same `<type>(<scope>): <summary>` format as PR titles, for example `feat(news): add Al Mal listing-page parser` or `fix(db): remove ASPI placeholder rows in corrections.sql`. Add a body when the reason is not obvious.
 
 ## Rules that protect the results
-- Never commit `.env` or anything in `data/`.
+- Never commit `.env` or anything in `data/`. The only exceptions are the files already tracked there: `data/README.md` and the owner-approved feature whitelist `data/processed/ranking/ranking_features.txt`. Never edit the whitelist; its hash is bound into the US-04 freeze.
 - Never edit raw data or prices by hand; use flags, `corporate_actions` or `corrections.sql`.
 - Any change to a sentiment model, prompt or threshold = new version in `nlp_models`.
 - No look-ahead: nothing after the prediction date may reach a model.
