@@ -522,3 +522,133 @@ export const DataQualityReport = z.object({
   generatedAtUtc: IsoDateTime,
 });
 export type DataQualityReport = z.infer<typeof DataQualityReport>;
+
+// ── walk-forward ranking results (REAL — only from the results API / PostgreSQL) ──
+// Mirrors src/egx_mi/api/schemas.py. Model A (LambdaMART, price features only) ranking the
+// 15 PoC companies on each evaluation date. Never generated: there is no mock for these.
+export const RankingStage = z.enum(["development", "lockbox"]);
+export type RankingStage = z.infer<typeof RankingStage>;
+
+const MaybeNumber = z.number().nullable();
+const MaybeCount = z.number().int().nullable();
+
+/** Daily values of one metric summarized over a round; undefined days are counted, never dropped. */
+export const MetricStats = z.object({
+  mean: MaybeNumber,
+  std: MaybeNumber,
+  tStat: MaybeNumber,
+  positiveShare: MaybeNumber,
+  definedDates: MaybeCount,
+  undefinedDates: MaybeCount,
+});
+export type MetricStats = z.infer<typeof MetricStats>;
+
+export const CorrelationStats = MetricStats.extend({ ir: MaybeNumber });
+export type CorrelationStats = z.infer<typeof CorrelationStats>;
+
+/** One walk-forward round, or the stage mean row (isMean; counts, t-stats and standard deviations are null there). */
+export const RankingRoundSummary = z.object({
+  round: z.number().int().nullable(),
+  label: z.string(),
+  isMean: z.boolean(),
+  runId: MaybeCount,
+  firstDate: IsoDate.nullable(),
+  lastDate: IsoDate.nullable(),
+  nDates: MaybeCount,
+  nObservations: MaybeCount,
+  modelIterations: MaybeCount,
+  ndcgAt3: MaybeNumber,
+  ndcgAt5: MaybeNumber,
+  ndcgAt10: MaybeNumber,
+  ic: CorrelationStats,
+  rankIc: CorrelationStats,
+  icReturn: CorrelationStats,
+  rankIcReturn: CorrelationStats,
+  spreadTarget: MetricStats,
+  spreadReturn: MetricStats,
+  spreadTargetTieAware: MetricStats,
+  spreadReturnTieAware: MetricStats,
+  top3MeanTarget: MaybeNumber,
+  bottom3MeanTarget: MaybeNumber,
+  top3MeanReturn: MaybeNumber,
+  bottom3MeanReturn: MaybeNumber,
+  minDistinctScores: MaybeCount,
+  top3BoundaryTieDates: MaybeCount,
+  bottom3BoundaryTieDates: MaybeCount,
+});
+export type RankingRoundSummary = z.infer<typeof RankingRoundSummary>;
+
+export const RankingStageResults = z.object({
+  stage: RankingStage,
+  label: z.string(),
+  note: z.string(),
+  reportVersion: z.string(),
+  loadedAt: IsoDateTime,
+  rounds: z.array(RankingRoundSummary),
+  mean: RankingRoundSummary.nullable(),
+});
+export type RankingStageResults = z.infer<typeof RankingStageResults>;
+
+export const RankingResults = z.object({ stages: z.array(RankingStageResults) });
+export type RankingResults = z.infer<typeof RankingResults>;
+
+export const RankingDailyMetric = z.object({
+  date: IsoDate,
+  ndcgAt3: z.number(),
+  ndcgAt5: z.number(),
+  ndcgAt10: z.number(),
+  /** null = undefined (e.g. every score equal), never 0. */
+  ic: MaybeNumber,
+  rankIc: MaybeNumber,
+  icReturn: MaybeNumber,
+  rankIcReturn: MaybeNumber,
+  nDistinctScores: z.number().int(),
+  top3BoundaryTie: z.boolean(),
+  bottom3BoundaryTie: z.boolean(),
+  top3MeanTarget: z.number(),
+  bottom3MeanTarget: z.number(),
+  spreadTarget: z.number(),
+  spreadTargetTieAware: z.number(),
+  top3MeanReturn: z.number(),
+  bottom3MeanReturn: z.number(),
+  spreadReturn: z.number(),
+  spreadReturnTieAware: z.number(),
+});
+export type RankingDailyMetric = z.infer<typeof RankingDailyMetric>;
+
+export const RankingRoundDetail = z.object({
+  stage: RankingStage,
+  round: z.number().int(),
+  summary: RankingRoundSummary,
+  daily: z.array(RankingDailyMetric),
+  dates: z.array(IsoDate),
+});
+export type RankingRoundDetail = z.infer<typeof RankingRoundDetail>;
+
+export const RankedListRow = z.object({
+  rank: z.number().int(),
+  instrument: z.string(),
+  /** Canonical company id (EGXCO_<ISIN>): the join key (data rule 5). */
+  companyId: z.string(),
+  nameEn: z.string().nullable(),
+  nameAr: z.string().nullable(),
+  score: z.number(),
+  relevanceGrade: z.number().int().min(0).max(4),
+  /** Realized outcomes: known only after the target exit, never available on the ranking date. */
+  riskAdjustedReturn: z.number(),
+  forwardReturn5d: z.number(),
+  targetEntryDate: IsoDate.nullable(),
+  targetExitDate: IsoDate.nullable(),
+  isTop3: z.boolean(),
+  isBottom3: z.boolean(),
+  scoreTieSize: z.number().int().min(1),
+});
+export type RankedListRow = z.infer<typeof RankedListRow>;
+
+export const RankedList = z.object({
+  stage: RankingStage,
+  round: z.number().int(),
+  date: IsoDate,
+  rows: z.array(RankedListRow),
+});
+export type RankedList = z.infer<typeof RankedList>;

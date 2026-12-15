@@ -41,6 +41,8 @@ The data layer is built, but the NLP models and the backtest have not been run y
 | Index-review snapshot tags from Al Mal | Sectors and most of the EGX100/EGX30 membership |
 | The preprocessing report (duplicates, flags, rules) | |
 
+**One exception is real:** the **Ranking results** page (`/ranking-results`) shows the actual walk-forward evaluation of Model A (quant only, 15 PoC companies), loaded into PostgreSQL and served by the results API. It never uses the generator; if the API isn't running, the page says so. See [§7](#7-connecting-the-real-backend-fastapi).
+
 **What this means in the meeting:** the numbers on Model comparison (for example "+8.5 pp, 95% CI −5.4 to +18.3") **are not research results**. They show how the real results will be presented once the backtest runs. Each such panel carries the tag *Illustrative — pending backtest*.
 
 Three other rules hold everywhere:
@@ -186,6 +188,13 @@ CIs come from a paired block bootstrap over rebalances. All values are illustrat
   - portfolio membership
 - Search (English, Arabic, sector), a column picker, a rebalance picker, and **Export CSV** with a provenance header row. The header and first columns stay fixed while you scroll.
 
+### Ranking results (`/ranking-results`): real data
+*How well Model A ranked the 15 PoC companies on each walk-forward evaluation date.*
+- **Results by round:** NDCG@3 (primary), NDCG@5, NDCG@10, IC, RankIC and its IR, the top-3 minus bottom-3 spread (risk-adjusted and plain return) and the share of days it was positive. The development table ends with the mean row exactly as the report wrote it.
+- **By day:** NDCG@3 and the spread for the chosen round. Click a day, or use the table view, to open its ranked list.
+- **Ranked list:** all 15 companies in score order with the actual grade and realized returns. Those columns are known only after the exit date. Tied scores are marked (tied ×N); a tie that crosses the top/bottom-3 line is noted in the spread chart's tooltip and footnote.
+- The final lockbox (R5–R6) appears as its own tab only when the API is started with `EGX_API_INCLUDE_LOCKBOX=1`, which needs the project owner's approval. It is never averaged with development.
+
 ### Companies (`/companies`) and company detail (`/companies/COMI`)
 **List:**
 - All 104 companies the news covers, sorted by coverage.
@@ -318,6 +327,25 @@ GET /v1/data-quality
 ```
 
 When an endpoint returns real results, it should send `provenance.kind: "real"`. The *Illustrative* tags then disappear on their own. If the API is down, pages show a "This view couldn't load its data" panel with **Try again**, and the rest of the app keeps working.
+
+### Ranking results: already served
+
+The results API in this repository (`src/egx_mi/api/`) already serves the walk-forward ranking results, and `/ranking-results` always reads them from it, even with `DATA_SOURCE=mock`. From the repository root:
+
+```bash
+python -m egx_mi.models.ranking_report development        # writes data/processed/ranking/ranking_evaluation/development
+python -m egx_mi.evaluation.load_ranking_results data/processed/ranking/ranking_evaluation/development
+pip install -e ".[api]"
+uvicorn --factory egx_mi.api.main:create_app --port 8000
+```
+
+```
+GET /v1/ranking-results                                         stages, rounds, the stored mean row
+GET /v1/ranking-results/{stage}/rounds/{round}                  round summary, daily metrics, dates
+GET /v1/ranking-results/{stage}/rounds/{round}/ranked-lists/{date}   the 15 ranked companies
+```
+
+Check a running API against the dashboard's schemas with `API_BASE_URL=http://localhost:8000 npm run smoke:results`. The lockbox stage stays hidden unless it was loaded with `--allow-lockbox` **and** the API runs with `EGX_API_INCLUDE_LOCKBOX=1`; both need the project owner's approval.
 
 ---
 

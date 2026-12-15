@@ -5,13 +5,14 @@
  * both adapters implement DataSource and return schema-valid envelopes.
  *
  * Every function is a cached server function (`"use cache"`); arguments are part of the
- * cache key, so read searchParams in the page and pass plain values in.
+ * cache key, so read searchParams in the page and pass plain values in. The walk-forward
+ * ranking results at the end are the exception (see there).
  */
 import "server-only";
 import { cacheLife } from "next/cache";
-import { httpSource } from "./adapters/http";
+import { httpResults, httpSource } from "./adapters/http";
 import { mockSource } from "./adapters/mock";
-import type { ArticleQuery, ModelId, PeriodId } from "./schemas";
+import type { ArticleQuery, ModelId, PeriodId, RankingStage } from "./schemas";
 import type { DataSource } from "./source";
 
 const source: DataSource = process.env.DATA_SOURCE === "http" ? httpSource : mockSource;
@@ -118,5 +119,25 @@ export async function getDataQuality() {
   return source.getDataQuality();
 }
 
+// ── walk-forward ranking results (REAL) ─────────────────────────────────────
+// Always from the results API (PostgreSQL), whatever DATA_SOURCE says; there is no mock.
+// Deliberately NOT "use cache": an error thrown inside a cached function crosses a Flight
+// boundary and production builds replace its message, so the page could no longer tell
+// "API not running" from "contract mismatch". They're called after the page reads the
+// request, so a build never bakes in an API state; three small local calls per request.
+
+export async function getRankingResults() {
+  return httpResults.getRankingResults();
+}
+
+export async function getRankingRound(stage: RankingStage, round: number) {
+  return httpResults.getRankingRound(stage, round);
+}
+
+export async function getRankedList(stage: RankingStage, round: number, date: string) {
+  return httpResults.getRankedList(stage, round, date);
+}
+
+export { resultsErrorKind } from "./adapters/http";
 export type * from "./schemas";
 export type { Envelope } from "./source";
