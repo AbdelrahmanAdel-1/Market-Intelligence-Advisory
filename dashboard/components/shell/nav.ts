@@ -12,6 +12,7 @@ import {
   Settings,
   ShieldCheck,
   Star,
+  Trophy,
 } from "lucide-react";
 
 export interface NavItem {
@@ -30,6 +31,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { href: "/model-comparison", label: "Model comparison", icon: GitCompare, core: true },
       { href: "/explainability", label: "Explainability", icon: Microscope, core: true },
       { href: "/rankings", label: "Rankings", icon: ListOrdered },
+      { href: "/ranking-results", label: "Ranking results", icon: Trophy },
     ],
   },
   {

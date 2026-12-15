@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import Link from "next/link";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
 import { ILLUSTRATIVE } from "@/components/data/provenance";
@@ -19,7 +20,16 @@ export default function RankingsPage({ searchParams }: { searchParams: Promise<S
     <>
       <PageHeader
         title="Rankings"
-        description="The full point-in-time universe at a rebalance, ranked with and without news. See who moved and who made the portfolio."
+        description={
+          <>
+            The full point-in-time universe at a rebalance, ranked with and without news. See who moved and who made the portfolio. Real walk-forward
+            results for the 15 PoC companies are on{" "}
+            <Link href="/ranking-results" className="text-link underline underline-offset-2 hover:text-foreground">
+              Ranking results
+            </Link>
+            .
+          </>
+        }
         provenance={ILLUSTRATIVE}
       />
       <Suspense fallback={<PanelSkeleton height={520} />}>

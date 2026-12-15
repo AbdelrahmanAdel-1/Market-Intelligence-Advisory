@@ -1,0 +1,67 @@
+# Ranking-results loader + read-only API against a throwaway PostgreSQL.
+# The DB tests apply migrations V1, V5 and V24 into a temporary schema; the full Flyway chain
+# needs the real price data (V7+ assert row counts), so it is not run here.
+name: API
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: api (Python 3.10 + PostgreSQL 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: egx_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d egx_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      EGX_TEST_PG_DSN: postgresql://test:test@localhost:5432/egx_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: pip install -e ".[dev,api]"
+      - run: ruff check src tests --select E9,F63,F7,F82
+      # Fail if anything is skipped: a missing fastapi or database would otherwise pass silently.
+      - run: pytest -q -rs tests/api tests/evaluation/test_load_ranking_results.py | tee pytest.log
+        shell: bash -o pipefail {0}
+      - run: "! grep -E '[0-9]+ skipped' pytest.log"
+
+  loader-training-stack:
+    # The report is produced on the Python 3.13 training stack (pandas 3); load its real output there too.
+    name: loader (Python 3.13 training stack + PostgreSQL 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: egx_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d egx_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      EGX_TEST_PG_DSN: postgresql://test:test@localhost:5432/egx_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-quant-training.txt
+      - run: pytest -q -rs tests/evaluation/test_load_ranking_results.py tests/models/test_ranking_report.py | tee pytest.log
+        shell: bash -o pipefail {0}
+      - run: "! grep -E '[0-9]+ skipped' pytest.log"
