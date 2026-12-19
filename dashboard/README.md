@@ -86,6 +86,20 @@ For development, use `npm run dev` (port 3000).
 
 All of `data/processed/` is git-ignored. `articles-index.json` and the `articles/` shards contain article titles and excerpts, and the rest is derived from the same file. Regenerate it with `prepare-data`.
 
+### Risk ranking page (real results)
+
+`/risk-ranking` shows the daily risk ranking of the 15 POC companies. It always reads PostgreSQL through the risk API, whatever `DATA_SOURCE` is. From the project root, with the Python environment active:
+
+```bash
+docker compose up -d db
+python -m egx_mi.models.risk_daily        # builds the table and replaces this model's previous run
+uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000
+```
+
+`/explainability` uses the same API for its **Risk model (real)** view. The model is linear, so each company's pushes add up exactly to its score. The earlier illustrative charts are under **News comparison (sample)** (`?view=sample`).
+
+The API needs the `api` extra in `pyproject.toml`. If the API, database or data is missing, the page says what to start.
+
 **Sign-in** is a demo. Any email and password work, and pages don't require it, so you can open any link directly.
 
 ---
@@ -139,7 +153,11 @@ Two good live moments:
 ## 5. Page guide, section by section
 
 ### Overview (`/`)
-*The market pulse at the as-of date.*
+*Where the price risk is, what changed, and how far to trust the model.*
+
+**Risk model (real)** is the default tab. It reads the risk API and has its own date (`?date=`): the riskiest company, typical volatility, the High / Medium / Low groups with reasons, rank changes over 5 sessions, large falls by group on the unseen test, and the model's drivers.
+
+**News and portfolio (sample)** (`?view=sample`) holds the earlier panels, at the as-of date in the top bar:
 
 | Section | What it shows | How to read it | Data |
 |---|---|---|---|
