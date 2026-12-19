@@ -90,7 +90,7 @@ async function Company({ params, searchParams }: { params: Promise<{ ticker: str
   const row = ranking.rows.find((r) => r.ticker === ticker);
   const latestSent = sentiment.at(-1);
   const modelLabel = meta.models.find((m) => m.id === ctx.model)?.label ?? ctx.model;
-  const qs = (overrides: Record<string, string>) => hrefWith("/explainability", sp, overrides);
+  const qs = (overrides: Record<string, string>) => hrefWith("/explainability", sp, { view: "sample", ...overrides });
   // Point-in-time coverage facts: computed from articles up to as-of, not the all-time totals.
   const alias = articles.length ? articles.filter((a) => a.companies.find((x) => x.ticker === ticker)?.match === "alias").length / articles.length : 0;
   const snapshotsSoFar = c.indexSnapshots.filter((label) => snapshotStart(label) <= asOf);

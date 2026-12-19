@@ -128,7 +128,7 @@ const makeColumns = (asOf: string) =>
 function WhyLink({ ticker, asOf }: { ticker: string; asOf: string }) {
   return (
     <Link
-      href={`/explainability?ticker=${ticker}&asof=${asOf}`}
+      href={`/explainability?view=sample&ticker=${ticker}&asof=${asOf}`}
       className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-medium whitespace-nowrap text-link hover:bg-surface-2"
       aria-label={`Why did ${ticker} move? Open the explainability waterfall`}
     >

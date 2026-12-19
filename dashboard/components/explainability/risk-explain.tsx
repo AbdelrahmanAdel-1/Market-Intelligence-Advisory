@@ -1,0 +1,286 @@
+import Link from "next/link";
+import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
+import { Legend, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
+import { Panel } from "@/components/data/panel";
+import { DateControls, pickDate } from "@/components/risk-ranking/date-controls";
+import { RiskLightTag } from "@/components/risk-ranking/risk-light";
+import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { getRiskExplanation, getRiskSummary } from "@/lib/data";
+import type { RiskExplanation, RiskLight } from "@/lib/data";
+import { egp, num, pct, session } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+type Company = RiskExplanation["companies"][number];
+const RISKIER = "var(--div-neg)";
+const CALMER = "var(--div-pos)";
+/** Score units ×100, so a push reads as "+12.3 points". */
+const pts = (v: number) => num(v * 100, 1, true);
+
+const VERDICT: Record<RiskLight, string> = {
+  red: "High risk. Expect wider price swings than most peers over the next 20 sessions, in either direction.",
+  yellow: "Medium risk. Expect price swings close to the peer average over the next 20 sessions.",
+  green: "Low risk. Expect smaller price swings than most peers over the next 20 sessions. It can still fall.",
+};
+
+const value = (unit: "pct" | "egp", v: number) => (unit === "egp" ? (v >= 1e6 ? `${egp(v / 1e6, 1)}m` : `${egp(v / 1e3, 0)}k`) : pct(v));
+
+const groupPush = (c: Company, ex: RiskExplanation, group: string) => {
+  const ids = new Set(ex.features.filter((f) => f.group === group).map((f) => f.id));
+  return c.pushes.reduce((sum, p) => (ids.has(p.feature) ? sum + p.push : sum), 0);
+};
+
+const directionLegend = (
+  <Legend
+    items={[
+      { key: "up", label: "Raises the risk score", marker: <SwatchKey color={RISKIER} /> },
+      { key: "down", label: "Lowers the risk score", marker: <SwatchKey color={CALMER} /> },
+    ]}
+  />
+);
+
+/** Explains the real, price-only risk ranker. It is linear, so every push is exact, not estimated. */
+export async function RiskExplain({ date, ticker }: { date?: string; ticker?: string }) {
+  const summary = await getRiskSummary();
+  if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;
+  const { dates } = summary.data;
+  const { index, current } = pickDate(date, dates);
+  const result = await getRiskExplanation(current);
+  if (!result.ok) return <RiskUnavailable problem={result.problem} />;
+
+  const ex = result.data;
+  const wanted = ticker?.toUpperCase();
+  const company = ex.companies.find((c) => c.ticker === wanted) ?? ex.companies[0];
+  const groups = ex.groups.map((g) => ({ ...g, push: groupPush(company, ex, g.id) }));
+  const direction = Math.sign(company.fromAverage) || 1;
+  const main = groups.reduce((a, b) => (b.push * direction > a.push * direction ? b : a));
+  const top = ex.groups.reduce((a, b) => (b.share > a.share ? b : a));
+  const feature = new Map(ex.features.map((f) => [f.id, f]));
+
+  return (
+    <div className="grid grid-cols-12 gap-6">
+      <div className="col-span-12 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <p className="text-body text-text-2">
+          Explaining the ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
+          <Link href={`/risk-ranking?date=${current}`} className="font-medium text-link hover:underline">See the full ranking</Link>
+        </p>
+        <DateControls path="/explainability" dates={dates} index={index} keep={{ ticker: company.ticker }} />
+      </div>
+
+      <Panel
+        id="why"
+        className="col-span-12 scroll-mt-20"
+        title={`${company.ticker} in financial terms: ranked ${company.rank} of ${ex.companies.length} for volatility risk`}
+        description="What the model saw on this day, compared with the other companies, and how much each factor moved the risk score."
+        provenance={result.provenance}
+        footnote="Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale. This is not investment advice."
+      >
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <RiskLightTag light={company.light} />
+          <p className="text-body font-medium text-foreground">{VERDICT[company.light]}</p>
+        </div>
+        <ul className="grid gap-3 md:grid-cols-2">
+          {company.notes
+            .map((n) => ({ ...n, push: groupPush(company, ex, n.group) }))
+            .sort((a, b) => Math.abs(b.push) - Math.abs(a.push))
+            .map(({ push, ...n }) => (
+              <li key={n.group} className="rounded-md border border-border p-4">
+                <h3 className="text-body font-semibold text-foreground">{n.headline}</h3>
+                <p className="mt-1 text-dense text-text-2">{n.evidence}</p>
+                <p className="mt-2 text-dense text-muted-foreground">
+                  {Math.abs(push) < 0.0005 ? (
+                    "No effect on the risk score"
+                  ) : (
+                    <>
+                      {push > 0 ? "Raises" : "Lowers"} the risk score by <span className="num font-semibold text-foreground">{num(Math.abs(push) * 100, 1)} points</span>
+                    </>
+                  )}
+                </p>
+              </li>
+            ))}
+        </ul>
+      </Panel>
+
+      <ChartPanel
+        id="breakdown"
+        className="col-span-12 lg:col-span-7"
+        title={`How the risk score of ${company.ticker} adds up`}
+        description={`${company.ticker} scores ${num(Math.abs(company.fromAverage) * 100, 1)} points ${company.fromAverage >= 0 ? "above" : "below"} that day's average company. The biggest part comes from "${main.label}" (${pts(main.push)}).`}
+        provenance={result.provenance}
+        legend={directionLegend}
+        table={
+          <DataTable
+            caption={`What pushed the score of ${company.ticker}`}
+            head={["Measure", company.ticker, "Peer median", "Standing", "Effect (points)"]}
+            rows={company.pushes.map((p) => [feature.get(p.feature)?.label ?? p.feature, value(feature.get(p.feature)?.unit ?? "pct", p.value), value(feature.get(p.feature)?.unit ?? "pct", p.median), `${p.place} of ${ex.companies.length}`, pts(p.push)])}
+          />
+        }
+        footnote="Read the factor totals in bold first. Several measures capture nearly the same thing, so a single one can point the other way to balance its neighbours."
+      >
+        <PushBars company={company} ex={ex} groups={groups} />
+      </ChartPanel>
+
+      <ChartPanel
+        id="drivers"
+        className="col-span-12 lg:col-span-5"
+        title="What drives the model overall"
+        description={`${top.label} carries ${pct(top.share, 0)} of the model: companies that have been volatile for months are expected to stay volatile.`}
+        provenance={result.provenance}
+        table={
+          <DataTable
+            caption="Average push of each feature over all days and companies"
+            head={["Measure", "Factor", "Average effect (points)"]}
+            rows={[...ex.features].sort((a, b) => b.size - a.size).map((f) => [f.label, ex.groups.find((g) => g.id === f.group)?.label ?? f.group, num(f.size * 100, 1)])}
+          />
+        }
+        footnote={`Share of the total effect per factor, averaged over all ${dates.length} days. The model uses prices and trading only, no news.`}
+      >
+        <ul className="flex flex-col gap-4">
+          {ex.groups.map((g) => (
+            <li key={g.id}>
+              <div className="mb-1.5 flex items-baseline justify-between gap-3 text-body">
+                <span className="font-medium text-foreground">{g.label}</span>
+                <span className="num font-semibold text-foreground">{pct(g.share, 0)}</span>
+              </div>
+              <div className="h-3">
+                <div className="h-full rounded-r-[4px]" style={{ width: `${(g.share / top.share) * 100}%`, background: "var(--series-price)" }} />
+              </div>
+              <p className="mt-1 text-caption text-muted-foreground">{MEANING[g.id]}</p>
+            </li>
+          ))}
+        </ul>
+      </ChartPanel>
+
+      <Panel
+        id="all-companies"
+        className="col-span-12"
+        title="All companies on this day"
+        description="How many points each factor added to or took off the risk score, compared with the average company. Choose a company to see its detail above."
+        provenance={result.provenance}
+      >
+        <AllCompanies ex={ex} selected={company.ticker} />
+      </Panel>
+    </div>
+  );
+}
+
+const MEANING: Record<string, string> = {
+  usual: "Daily price changes and high-low ranges over 60 sessions and the full history",
+  recent: "Daily price changes and high-low ranges over the last 5 sessions",
+  month: "Daily volatility, downside volatility and the largest one-day move over 10 to 20 sessions",
+  trading: "Average daily trading value (EGP) over 20 sessions",
+};
+
+/** Bar from a centre line: right = riskier, left = calmer. */
+function DivergingBar({ value, max, className }: { value: number; max: number; className?: string }) {
+  const width = `${(Math.abs(value) / max) * 50}%`;
+  return (
+    <span className={cn("relative block", className)}>
+      <span aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-border-strong" />
+      <span
+        aria-hidden
+        className={cn("absolute inset-y-[3px]", value >= 0 ? "left-1/2 rounded-r-[4px]" : "right-1/2 rounded-l-[4px]")}
+        style={{ width, background: value >= 0 ? RISKIER : CALMER }}
+      />
+    </span>
+  );
+}
+
+function PushBars({ company, ex, groups }: { company: Company; ex: RiskExplanation; groups: { id: string; label: string; push: number }[] }) {
+  const push = new Map(company.pushes.map((p) => [p.feature, p]));
+  const max = Math.max(...groups.map((g) => Math.abs(g.push)), ...company.pushes.map((p) => Math.abs(p.push))) || 1;
+  const row = "grid grid-cols-[minmax(0,15rem)_minmax(80px,1fr)_52px] items-center gap-3";
+  return (
+    <div className="flex flex-col gap-4">
+      {groups.map((g) => (
+        <div key={g.id}>
+          <div className={row}>
+            <span className="text-body font-semibold text-foreground">{g.label}</span>
+            <DivergingBar value={g.push} max={max} className="h-6" />
+            <span className="num text-right text-body font-semibold text-foreground">{pts(g.push)}</span>
+          </div>
+          <ul>
+            {ex.features.filter((f) => f.group === g.id).map((f) => {
+              const p = push.get(f.id);
+              if (!p) return null;
+              return (
+                <li key={f.id}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <div tabIndex={0} className={cn(row, "cursor-default rounded-sm hover:bg-surface-2")}>
+                        <span className="pl-3 text-caption text-muted-foreground">{f.label}</span>
+                        <DivergingBar value={p.push} max={max} className="h-4 opacity-60" />
+                        <span className="num text-right text-caption text-muted-foreground">{pts(p.push)}</span>
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent className="border-0 bg-transparent p-0 shadow-none" side="top">
+                      <TooltipCard title={f.label}>
+                        <TooltipRow label={company.ticker} value={value(f.unit, p.value)} />
+                        <TooltipRow label="Peer median" value={value(f.unit, p.median)} />
+                        <TooltipRow label="Standing (1 = highest)" value={`${p.place} of ${ex.companies.length}`} />
+                        <TooltipRow label="Effect on the score" value={`${pts(p.push)} points`} />
+                      </TooltipCard>
+                    </TooltipContent>
+                  </Tooltip>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      <div className={cn(row, "border-t border-border pt-3")}>
+        <span className="text-body font-semibold text-foreground">Total, compared with average</span>
+        <span />
+        <span className="num text-right text-body font-semibold text-foreground">{pts(company.fromAverage)}</span>
+      </div>
+    </div>
+  );
+}
+
+function AllCompanies({ ex, selected }: { ex: RiskExplanation; selected: string }) {
+  const rows = ex.companies.map((c) => ({ c, cells: ex.groups.map((g) => groupPush(c, ex, g.id)) }));
+  const max = Math.max(...rows.flatMap((r) => r.cells.map(Math.abs))) || 1;
+  const th = "px-3 py-2 text-caption font-medium whitespace-nowrap text-muted-foreground";
+  return (
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Pushes for all companies">
+      <table className="w-full min-w-[860px] border-collapse text-body">
+        <caption className="sr-only">Points added by each feature group for every company</caption>
+        <thead className="border-b border-border text-left">
+          <tr>
+            <th scope="col" className={th}>Rank</th>
+            <th scope="col" className={th}>Company</th>
+            <th scope="col" className={th}>Risk</th>
+            {ex.groups.map((g) => <th key={g.id} scope="col" className="px-3 py-2 align-bottom text-caption font-medium text-muted-foreground">{g.label}</th>)}
+            <th scope="col" className={`${th} text-right`}>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ c, cells }) => (
+            <tr key={c.ticker} className={cn("border-b border-border last:border-0", c.ticker === selected ? "bg-surface-3" : "hover:bg-surface-2")}>
+              <td className="num px-3 py-2 font-semibold text-foreground">{c.rank}</td>
+              <th scope="row" className="px-3 py-2 text-left">
+                <Link
+                  href={`/explainability?date=${ex.date}&ticker=${c.ticker}#why`}
+                  aria-current={c.ticker === selected ? "true" : undefined}
+                  className="font-semibold text-link hover:underline"
+                >
+                  {c.ticker}
+                </Link>
+              </th>
+              <td className="px-3 py-2"><RiskLightTag light={c.light} /></td>
+              {cells.map((v, i) => (
+                <td key={ex.groups[i].id} className="px-3 py-2">
+                  <span className="grid grid-cols-[1fr_44px] items-center gap-2">
+                    <DivergingBar value={v} max={max} className="h-5 min-w-[70px]" />
+                    <span className="num text-right text-caption text-text-2">{pts(v)}</span>
+                  </span>
+                </td>
+              ))}
+              <td className="num px-3 py-2 text-right font-semibold text-foreground">{pts(c.fromAverage)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

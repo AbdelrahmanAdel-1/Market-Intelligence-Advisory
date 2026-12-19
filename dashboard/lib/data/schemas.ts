@@ -522,3 +522,66 @@ export const DataQualityReport = z.object({
   generatedAtUtc: IsoDateTime,
 });
 export type DataQualityReport = z.infer<typeof DataQualityReport>;
+
+// ── daily risk ranking (REAL, from the risk API) ─────────────────────────────
+export const RiskLight = z.enum(["red", "yellow", "green"]);
+export type RiskLight = z.infer<typeof RiskLight>;
+
+const RiskPeriod = z.object({
+  first: IsoDate,
+  last: IsoDate,
+  dates: z.number().int(),
+  ndcgAt3: z.number(),
+  randomNdcgAt3: z.number(),
+  /** Share of companies that fell more than `largeFall` from a peak within the horizon, by light. */
+  largeFallRate: z.record(RiskLight, z.number()),
+});
+
+export const RiskSummary = z.object({
+  dates: z.array(IsoDate).min(1),
+  horizonSessions: z.number().int(),
+  largeFall: z.number(),
+  development: RiskPeriod,
+  finalTest: RiskPeriod,
+});
+export type RiskSummary = z.infer<typeof RiskSummary>;
+
+export const RiskRow = z.object({
+  rank: z.number().int(),
+  light: RiskLight,
+  ticker: Ticker,
+  nameEn: z.string().nullable(),
+  nameAr: z.string().nullable(),
+  /** Financial-English headline, and the figures behind it. */
+  reason: z.string(),
+  evidence: z.string(),
+  /** Standard deviation of daily returns over the last 20 sessions. */
+  dailyMove20: z.number().nullable(),
+  /** Known only once the horizon has passed; null before that. */
+  actualRank: z.number().int().nullable(),
+  largestFall: z.number().nullable(),
+});
+export type RiskRow = z.infer<typeof RiskRow>;
+
+export const RiskDay = z.object({ date: IsoDate, rows: z.array(RiskRow) });
+export type RiskDay = z.infer<typeof RiskDay>;
+
+/** Why each company has its risk rank on one day. Pushes add up exactly to `fromAverage`. */
+export const RiskExplanation = z.object({
+  date: IsoDate,
+  groups: z.array(z.object({ id: z.string(), label: z.string(), share: z.number() })),
+  features: z.array(z.object({ id: z.string(), label: z.string(), unit: z.enum(["pct", "egp"]), group: z.string(), size: z.number() })),
+  companies: z.array(
+    z.object({
+      rank: z.number().int(),
+      light: RiskLight,
+      ticker: Ticker,
+      reason: z.string(),
+      evidence: z.string(),
+      fromAverage: z.number(),
+      pushes: z.array(z.object({ feature: z.string(), push: z.number(), place: z.number().int(), value: z.number(), median: z.number() })),
+      notes: z.array(z.object({ group: z.string(), headline: z.string(), evidence: z.string() })),
+    }),
+  ),
+});
+export type RiskExplanation = z.infer<typeof RiskExplanation>;

@@ -14,6 +14,7 @@ const ROUTES = arg("routes", [
   "/model-comparison",
   "/explainability",
   "/rankings",
+  "/risk-ranking",
   "/companies",
   "/companies/COMI",
   "/news",

@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { Hourglass } from "lucide-react";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
-import { ILLUSTRATIVE } from "@/components/data/provenance";
+import { ILLUSTRATIVE, ProvenanceTag } from "@/components/data/provenance";
+import { SegmentedLinks } from "@/components/data/segmented-links";
 import { Delta } from "@/components/data/delta";
 import { EmptyState, PanelSkeleton, SkeletonBlock } from "@/components/data/states";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
@@ -14,6 +15,7 @@ import { bandsOf } from "@/components/charts/bands";
 import { CumulativeChart } from "@/components/model-comparison/performance-charts";
 import { HeatLegend, HeatStrip } from "@/components/overview/heat-strip";
 import { KpiTile, Meter, MiniCI, SparkColumns, Sparkline } from "@/components/overview/kpi";
+import { RiskOverview } from "@/components/overview/risk-overview";
 import { SignalList } from "@/components/overview/signals";
 import { resolveContext, withContext } from "@/lib/context";
 import { getBacktest, getMeta, getOverview } from "@/lib/data";
@@ -23,6 +25,7 @@ import { DASH, ciRange, date, int, month, num, pct, pp } from "@/lib/format";
 export const metadata: Metadata = { title: "Overview" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 const MIXED: Provenance = {
   kind: "mixed",
@@ -38,11 +41,30 @@ const REAL_COUNTS: Provenance = {
 export default function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Overview" description="Market pulse at the as-of date: the portfolio against the EGX30, what news has added so far, and the latest signals." provenance={MIXED} />
+      <PageHeader title="Overview" description="Which of the 15 POC companies carry the most price risk now, what changed, and how far the model can be trusted." />
       <Suspense fallback={<OverviewSkeleton />}>
-        <Overview searchParams={searchParams} />
+        <View searchParams={searchParams} />
       </Suspense>
     </>
+  );
+}
+
+const VIEWS = [
+  { id: "risk", label: "Risk model (real)" },
+  { id: "sample", label: "News and portfolio (sample)" },
+];
+
+async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
+  const view = one(params.view) === "sample" ? "sample" : "risk";
+  return (
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedLinks label="Overview of" hideLabel options={VIEWS} current={view} href={(id) => `/?view=${id}`} />
+        {view === "sample" && <ProvenanceTag provenance={MIXED} />}
+      </div>
+      {view === "sample" ? <Overview searchParams={searchParams} /> : <RiskOverview date={one(params.date)} />}
+    </div>
   );
 }
 

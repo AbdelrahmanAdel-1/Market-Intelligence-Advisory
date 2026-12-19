@@ -4,13 +4,14 @@ import { Suspense } from "react";
 import { SearchX } from "lucide-react";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
-import { ILLUSTRATIVE } from "@/components/data/provenance";
+import { ILLUSTRATIVE, ProvenanceTag } from "@/components/data/provenance";
 import { EmptyState, PanelSkeleton } from "@/components/data/states";
 import { SegmentedLinks } from "@/components/data/segmented-links";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { Legend, SwatchKey } from "@/components/charts/chart-parts";
 import { ImportanceMultiples } from "@/components/explainability/importance-multiples";
 import { AblationChart, GROUP_COLOR, ImportanceBars, ShareBars, fmtImportance } from "@/components/explainability/static-charts";
+import { RiskExplain } from "@/components/explainability/risk-explain";
 import { TickerPicker } from "@/components/explainability/ticker-picker";
 import { Waterfall, WaterfallArticles } from "@/components/explainability/waterfall";
 import { hrefWith, resolveContext } from "@/lib/context";
@@ -27,13 +28,31 @@ export default function ExplainabilityPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Explainability"
-        description="Which features drive the ranking, how much of it is news, and why a given stock ranks where it does."
-        provenance={ILLUSTRATIVE}
+        description="What drives the model, and why a given company ranks where it does."
       />
       <Suspense fallback={<ExplainSkeleton />}>
-        <Explain searchParams={searchParams} />
+        <View searchParams={searchParams} />
       </Suspense>
     </>
+  );
+}
+
+const VIEWS = [
+  { id: "risk", label: "Risk model (real)" },
+  { id: "sample", label: "News comparison (sample)" },
+];
+
+async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
+  const view = one(params.view) === "sample" ? "sample" : "risk";
+  return (
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedLinks label="Model to explain" hideLabel options={VIEWS} current={view} href={(id) => `/explainability?view=${id}`} />
+        {view === "sample" && <ProvenanceTag provenance={ILLUSTRATIVE} />}
+      </div>
+      {view === "sample" ? <Explain searchParams={searchParams} /> : <RiskExplain date={one(params.date)} ticker={one(params.ticker)} />}
+    </div>
   );
 }
 
