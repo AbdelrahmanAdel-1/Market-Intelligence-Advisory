@@ -33,51 +33,190 @@ def _status(rep: GuardrailEvaluationReport, g: str) -> Optional[str]:
     return None
 
 
+PARSE_CODES = ("invalid_model_json", "model_output_not_object", "missing_events", "events_not_list")
+INTEGRATION_CODES = ("missing_news_origin", "invalid_news_origin", "missing_upstream_classification",
+                     "unexpected_upstream_classification", "article_id_mismatch", "missing_article_id",
+                     "invalid_input_json", "invalid_upstream_record")
+TEMPORAL_CODES = ("invalid_published_at", "published_in_future", "after_decision_cutoff", "effective_date_lookahead",
+                  "date_only_same_day_lookahead", "effective_date_not_a_session", "missing_effective_trade_date",
+                  "invalid_effective_trade_date")
+DUPLICATE_SIGNALS = ("duplicate_packet", "duplicate_event", "same_story_other_article", "processed_in_both_origins")
+STATUSES = ("pass", "flag", "fail", "not_evaluated", "not_applicable", "disabled", "logged")
+
+
+def _summary(xs):
+    xs = [x for x in xs if isinstance(x, (int, float)) and math.isfinite(x)]
+    if not xs:
+        return None
+    return {"n": len(xs), "mean": statistics.fmean(xs), "median": statistics.median(xs), "min": min(xs), "max": max(xs)}
+
+
+def _guardrail_counts(reports, g):
+    c = Counter(_status(r, g) for r in reports)
+    evaluated = c["pass"] + c["fail"] + c["flag"] + c["logged"]       # G8 "logged" = executed
+    return {"counts": {k: c.get(k, 0) for k in STATUSES if c.get(k)},
+            "eligible": len(reports) - c["not_applicable"] - c["disabled"],
+            "evaluated": evaluated, "passed": c["pass"] + c["flag"] + c["logged"], "failed": c["fail"],
+            "not_applicable": c["not_applicable"], "not_evaluated": c["not_evaluated"], "disabled": c["disabled"],
+            "failure_rate": ratio(c["fail"], evaluated), "flag_rate": ratio(c["flag"], evaluated)}
+
+
+def _subcheck(reports, name):
+    """Counts of one G2 sub-check (details.checks[name]); the overall G2 status mixes several checks."""
+    c = Counter()
+    for r in reports:
+        v = str((_details(r, "G2").get("checks") or {}).get(name, "absent"))
+        c["pass" if v.startswith("pass") else "fail" if v == "fail" else
+          "not_applicable" if v == "not_applicable" else "absent" if v == "absent" else "not_evaluated"] += 1
+    ev = c["pass"] + c["fail"]
+    return {"eligible": len(reports) - c["not_applicable"] - c["absent"], "evaluated": ev, "passed": c["pass"],
+            "failed": c["fail"], "not_evaluated": c["not_evaluated"], "rate": ratio(c["pass"], ev)}
+
+
+def _details(rep, g):
+    for r in rep.results:
+        if r.guardrail == g:
+            return r.details or {}
+    return {}
+
+
+def _by(reports, key):
+    out = defaultdict(Counter)
+    for r in reports:
+        out[str(key(r))][r.decision.value] += 1
+    return {k: dict(v) for k, v in sorted(out.items())}
+
+
 def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_articles: Optional[int] = None,
                        latencies_s: Optional[Iterable[float]] = None) -> dict:
+    """Label-free diagnostics with explicit denominators. Not-applicable, not-evaluated and disabled checks
+    are reported separately and never counted as passed. Nothing here is accuracy."""
     n = len(reports)
     dec = Counter(r.decision.value for r in reports)
-    evaluated_statuses = ("pass", "fail", "flag")
-    per_g = {}
-    for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"):
-        c = Counter(_status(r, g) for r in reports)
-        ev = sum(c[s] for s in evaluated_statuses)
-        per_g[g] = {"counts": dict(c), "evaluated": ev, "failure_rate": ratio(c["fail"], ev),
-                    "flag_rate": ratio(c["flag"], ev)}
+    per_g = {g: _guardrail_counts(reports, g) for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")}
     errs = Counter(e.code for r in reports for e in r.errors)
     classes = Counter(e.error_class for r in reports for e in r.errors)
     flags = Counter(f for r in reports for f in r.conflict_flags)
-    articles = {str(r.article_id) for r in reports}
-    articles_pass = {str(r.article_id) for r in reports if r.decision.value == "PASS"}
-    g1 = per_g["G1"]
-    g3c, g4c = per_g["G3"]["counts"], per_g["G4"]["counts"]
-    fin_viol = sum(1 for r in reports for e in r.errors if e.code == "financial_direction_contradiction")
-    opposite = sum(1 for r in reports if "laya_qwen_opposite_direction" in r.conflict_flags)
+    by_article = defaultdict(list)
+    for r in reports:
+        by_article[str(r.article_id)].append(r)
+    den_articles = n_input_articles if n_input_articles is not None else len(by_article)
+    codes_of = {a: {e.code for r in rs for e in r.errors} for a, rs in by_article.items()}
+    llm_articles = [a for a, rs in by_article.items() if any(r.record_kind != "article_sentiment" for r in rs)
+                    or any(c in PARSE_CODES + ("model_output_truncated", "missing_model_output") for c in codes_of[a])]
+    events = defaultdict(list)
+    for r in reports:
+        if r.event_index is not None:
+            events[(str(r.article_id), r.news_origin, r.event_index)].append(r)
+    company = [r for r in reports if r.record_kind == "event_company"]
+    scope = [r for r in reports if r.record_kind == "event_scope"]
+    direct_company = [r for r in company if r.news_origin == "direct"]
+    res_attempts = [r for r in company if _details(r, "G2").get("company_resolution")]
+    resolved = [r for r in res_attempts if _details(r, "G2")["company_resolution"].get("status") == "resolved"]
+    g2_direct = _guardrail_counts(direct_company, "G2")
+    g2_scope = _guardrail_counts(scope, "G2")
+    levels = Counter(_details(r, "G3").get("match_level") for r in reports if _status(r, "G3") in
+                     ("pass", "flag", "fail"))
+    g3 = per_g["G3"]
+    comparisons = Counter((_details(r, "G4").get("llm_laya_comparison") or "n/a").split(":")[0] for r in company)
+    comparable = comparisons["agree"] + comparisons["opposite"] + comparisons["neutral_vs_directional"]
+    laya_by_article = {}
+    for a, rs in by_article.items():
+        d = next((_details(r, "G4").get("laya") for r in rs if _details(r, "G4").get("laya")), None)
+        if d and d.get("available"):
+            laya_by_article[a] = d
+    agree = [d["methods_agree_recomputed"] for d in laya_by_article.values() if d.get("methods_agree_recomputed")
+             is not None]
+    temporal = sum(1 for r in reports for e in r.errors if e.code in TEMPORAL_CODES)
+    dup = Counter(c for r in reports for c in [e.code for e in r.errors] + r.conflict_flags if c in DUPLICATE_SIGNALS)
     confs = [r.raw_confidence for r in reports if r.raw_confidence is not None]
     lat = [x for x in (latencies_s or []) if isinstance(x, (int, float)) and math.isfinite(x)]
-    den_articles = n_input_articles if n_input_articles is not None else len(articles)
+    passed = lambda rs: [r for r in rs if r.decision.value == "PASS"]  # noqa: E731
     return {
         "n_packets": n,
-        "n_articles_with_packets": len(articles),
         "n_input_articles": n_input_articles,
+        "n_articles_with_packets": len(by_article),
+        "n_events": len(events),
+        "packets_by_kind": dict(Counter(r.record_kind for r in reports)),
+        "packets_by_origin": dict(Counter(str(r.news_origin) for r in reports)),
         "decisions": {k: dec.get(k, 0) for k in ("PASS", "REVIEW", "REJECT")},
-        "pass_rate": ratio(dec["PASS"], n),
-        "review_rate": ratio(dec["REVIEW"], n),
+        "pass_rate": ratio(dec["PASS"], n), "review_rate": ratio(dec["REVIEW"], n),
         "reject_rate": ratio(dec["REJECT"], n),
         "reject_reason_types": dict(Counter(r.reason_type for r in reports if r.decision.value == "REJECT")),
-        "output_validity_rate": ratio(g1["counts"].get("pass", 0) + g1["counts"].get("flag", 0), g1["evaluated"]),
-        "article_coverage": ratio(len(articles_pass), den_articles),
-        "evidence_grounding_rate": ratio(g3c.get("pass", 0) + g3c.get("flag", 0), per_g["G3"]["evaluated"]),
-        "financial_logic_violation_rate": ratio(fin_viol, per_g["G5"]["evaluated"]),
-        "laya_qwen_direction_agreement_rate": ratio(g4c.get("pass", 0), per_g["G4"]["evaluated"]),
-        "laya_qwen_opposite_direction_rate": ratio(opposite, per_g["G4"]["evaluated"]),
+        "review_reason_types": dict(Counter(r.reason_type for r in reports if r.decision.value == "REVIEW")),
+        "llm_outputs": {
+            "articles_with_llm_output": len(llm_articles),
+            "json_parse_success_rate": ratio(sum(1 for a in llm_articles if not codes_of[a] & set(PARSE_CODES)),
+                                             len(llm_articles)),
+            "truncation_rate": ratio(sum(1 for a in llm_articles if "model_output_truncated" in codes_of[a]),
+                                     len(llm_articles)),
+        },
+        "schema_validity_rate": ratio(per_g["G1"]["passed"], per_g["G1"]["evaluated"]),
+        "record_integration_success_rate": ratio(sum(1 for a in by_article if not codes_of[a] & set(INTEGRATION_CODES)),
+                                                 len(by_article)),
+        "direct_company_id_resolution": {"attempted": len(res_attempts), "resolved": len(resolved),
+                                         "rate": ratio(len(resolved), len(res_attempts))},
+        "direct_target_validation": {**{k: g2_direct[k] for k in ("eligible", "evaluated", "passed", "failed",
+                                                                  "not_evaluated")},
+                                     "rate": ratio(g2_direct["passed"], g2_direct["evaluated"]),
+                                     "note": "overall G2 company path: ID format + resolution + candidates + master + "
+                                             "entity mention"},
+        "direct_entity_grounding": {"entity_mention": _subcheck(direct_company, "entity_mention"),
+                                    "entity_layer_candidates": _subcheck(direct_company, "entity_layer_candidates"),
+                                    "company_id_format": _subcheck(direct_company, "company_id_format")},
+        "indirect_scope_grounding": {**{k: g2_scope[k] for k in ("eligible", "evaluated", "passed", "failed",
+                                                                "not_evaluated")},
+                                     "rate_over_evaluated": ratio(g2_scope["passed"], g2_scope["evaluated"]),
+                                     "rate_over_eligible": ratio(g2_scope["passed"], g2_scope["eligible"])},
+        "evidence_grounding": {"evaluated": g3["evaluated"], "not_evaluated": g3["not_evaluated"],
+                               "levels": dict(levels), "grounding_rate": ratio(g3["passed"], g3["evaluated"]),
+                               "exact_match_rate": ratio(levels.get("exact", 0), g3["evaluated"]),
+                               "normalized_match_rate": ratio(levels.get("normalized", 0), g3["evaluated"])},
+        "llm_laya_agreement": {"comparable": comparable, "agree": comparisons["agree"],
+                               "opposite": comparisons["opposite"],
+                               "neutral_vs_directional": comparisons["neutral_vs_directional"],
+                               "agreement_rate": ratio(comparisons["agree"], comparable),
+                               "not_comparable_or_not_evaluated": sum(v for k, v in comparisons.items()
+                                                                      if k not in ("agree", "opposite",
+                                                                                   "neutral_vs_directional")),
+                               "note": "model agreement, not accuracy"},
+        "laya_diagnostics": {"articles": len(laya_by_article),
+                             "aggregation_agreement_rate": ratio(sum(agree), len(agree)),
+                             "max_probability": _summary(d.get("max_probability") for d in laya_by_article.values()),
+                             "top2_margin": _summary(d.get("top2_margin") for d in laya_by_article.values()),
+                             "normalized_entropy": _summary(d.get("normalized_entropy")
+                                                            for d in laya_by_article.values()),
+                             "jensen_shannon_max": _summary(d.get("jensen_shannon_max")
+                                                            for d in laya_by_article.values()),
+                             "note": "stability of three aggregations of one model; not independent evidence"},
+        "temporal_violation_rate": ratio(temporal, per_g["G7"]["evaluated"]),
+        "duplicate_signals": dict(dup),
+        "coverage": {
+            "article_coverage": ratio(len({str(r.article_id) for r in passed(reports)}), den_articles),
+            "event_coverage": ratio(sum(1 for rs in events.values() if passed(rs)), len(events)),
+            "company_event_coverage": ratio(len(passed(company)), len(company)),
+            "scope_event_coverage": ratio(len(passed(scope)), len(scope)),
+        },
         "level2_records": sum(r.enters_level2 for r in reports),
         "per_guardrail": per_g,
+        "g5_financial_logic": {"status": "disabled (deferred)", "executed": 0,
+                               "note": "financial semantic correctness is not verified; no contradiction or "
+                                       "ambiguity rates are computed"},
+        "g6_calibration": "deferred (P08): raw, uncalibrated confidence; provisional threshold",
+        "breakdowns": {
+            "by_origin": _by(reports, lambda r: r.news_origin),
+            "by_record_kind": _by(reports, lambda r: r.record_kind),
+            "by_event_type": _by([r for r in reports if r.event], lambda r: r.event.get("event_type")),
+            "by_event_status": _by([r for r in reports if r.event], lambda r: r.event.get("event_status")),
+            "by_financial_scope": _by(reports, lambda r: r.financial_scope),
+            "by_model_version": _by(reports, lambda r: "|".join(str(r.versions.get(k)) for k in
+                                                                ("model_name", "model_version", "prompt_version"))),
+            "by_error_class": dict(sorted(classes.items())),
+        },
         "error_codes": dict(errs.most_common()),
         "error_classes": dict(sorted(classes.items())),
         "flags": dict(flags.most_common()),
-        "confidence": ({"n": len(confs), "mean": statistics.fmean(confs), "median": statistics.median(confs),
-                        "min": min(confs), "max": max(confs)} if confs else None),
+        "confidence": _summary(confs),
         "latency_seconds": ({"n": len(lat), "mean": statistics.fmean(lat), "median": statistics.median(lat),
                              "max": max(lat)} if lat else None),
         "correction_success_rate": None,
@@ -139,7 +278,8 @@ def label_based_metrics(reports: list[GuardrailEvaluationReport], labels: Option
         out[scope] = {
             "n_matched_packets": len(matched),
             "company_identification_precision": ratio(sum(rel), len(rel)),
-            "sentiment": classification_report([t for t, _ in pol_pairs], [p for _, p in pol_pairs]) if pol_pairs else None,
+            "sentiment": (classification_report([t for t, _ in pol_pairs], [p for _, p in pol_pairs])
+                          if pol_pairs else None),
             "event_type_accuracy": ratio(sum(t == p for t, p in ev_pairs), len(ev_pairs)),
             "confidence_ece": expected_calibration_error([c for c, _ in confs], [ok for _, ok in confs]),
         }

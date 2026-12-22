@@ -17,7 +17,7 @@ GUARDRAIL_KEYS = (
 )
 NEVER_MANDATORY = ("G4_independent_signals", "G8_monitoring")
 GUARDRAIL_NAMES = tuple(k.split("_")[0] for k in GUARDRAIL_KEYS)
-RECORD_KINDS = ("event_company", "article_sentiment", "indirect_relevance")
+RECORD_KINDS = ("event_company", "event_scope", "article_sentiment")
 
 
 class ConfigError(ValueError):
@@ -65,8 +65,24 @@ def validate_config(cfg: Any) -> dict:
     _require(_is_number(tol) and 0 <= tol < 1, "G1 probability_sum_tolerance must be in [0, 1)")
     mc = g["G6_confidence"].get("min_confidence")
     _require(_is_number(mc) and 0 <= mc <= 1, "G6 min_confidence must be in [0, 1]")
-    _require(g["G3_evidence_grounding"].get("match_mode") in ("exact", "whitespace_normalized"),
-             "G3 match_mode must be exact or whitespace_normalized")
+    pl = g["G3_evidence_grounding"].get("pass_levels")
+    _require(isinstance(pl, list) and pl and set(pl) <= {"exact", "normalized", "loose", "segmented"},
+             "G3 pass_levels must be a non-empty subset of exact, normalized, loose, segmented "
+             "(approximate never certifies a quotation)")
+    g5 = g["G5_financial_logic"]
+    if g5.get("status") == "deferred":
+        _require(not g5["enabled"] and not g5["mandatory"] and not g5.get("affects_decision", False),
+                 "G5 is deferred: enabled, mandatory and affects_decision must all be false")
+    origins = cfg.get("news_origins")
+    _require(isinstance(origins, dict) and origins, "news_origins must be a non-empty mapping")
+    for o, rules in origins.items():
+        _require(isinstance(rules, dict), f"news_origins.{o} must be a mapping")
+    if any((r or {}).get("requires_upstream") for r in origins.values()):
+        up = cfg.get("indirect_upstream") or {}
+        _require(isinstance(up.get("scopes"), list) and up["scopes"], "indirect_upstream.scopes is required")
+    sg = g["G2_target_grounding"].get("scope_grounding") or {}
+    _require(sg.get("unverified_policy", "review") in ("review", "flag"),
+             "G2 scope_grounding.unverified_policy must be review or flag")
     mec = g["G3_evidence_grounding"].get("min_evidence_chars")
     _require(isinstance(mec, int) and not isinstance(mec, bool) and mec >= 0,
              "G3 min_evidence_chars must be a non-negative integer")

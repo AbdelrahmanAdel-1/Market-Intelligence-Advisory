@@ -165,14 +165,37 @@ def test_mr_negation_and_modality_never_create_a_hard_contradiction(text, pol):
     assert fl("في حال " + text, pol).outcome in (AMBIGUOUS, NOT_APPLICABLE)
 
 
-# --------------------------------------------------------------------------- integration with the decision
+# --------------------------------------------------------------------------- integration (research mode only)
+# G5 is DEFERRED in the production config: the engine is not executed and cannot affect decisions (tested in
+# test_guardrails_and_decisions.py). The preserved v0.2 integration is exercised here only with an explicit
+# research override, so the code stays tested for the future financial-reasoning phase.
+RESEARCH_G5 = {"enabled": True, "mandatory": True, "status": "research", "affects_decision": True}
+
+
 def _run(cfg, ctx, text, pol, relation="direct"):
+    cfg["active_schema_profile"] = "qwen35_9b_pilot"          # the v0.2 engine tests used the pilot schema
+    cfg["guardrails"]["G5_financial_logic"].update(RESEARCH_G5)
     art = make_article(article_text="خبر\n" + text)
     comp = {"company_id": "EGXCO_EGS38191C010", "relation": relation, "sentiment_polarity": pol,
             "sentiment_intensity": "not_applicable" if pol == "neutral" else "moderate"}
     ev = make_event(event_type="financial_results", evidence_text=text, event_description="results",
-                    affected_companies=[comp])
+                    impact_subject=[], event_status=None, affected_companies=[comp])
     return evaluate_packets(packets_for(ev, article=art), cfg, ctx)[0]
+
+
+def test_production_config_never_executes_the_engine(cfg, ctx):
+    rep = evaluate_packets(packets_for(make_event(evidence_text=PROFIT_UP),
+                                       article=make_article(article_text="خبر\n" + PROFIT_UP),
+                                       company={"company_id": "EGXCO_EGS38191C010", "sentiment_polarity": "negative",
+                                                "sentiment_intensity": 0.5}), cfg, ctx)[0]
+    g5 = next(r for r in rep.results if r.guardrail == "G5")
+    assert g5.status.value == "disabled" and "logic_outcome" not in g5.details and rep.decision == Decision.PASS
+
+
+def test_config_refuses_enabling_g5_while_deferred():
+    from egx_mi.nlp.evaluation_layer.config import ConfigError, load_config
+    with pytest.raises(ConfigError):
+        load_config(overrides={"guardrails": {"G5_financial_logic": {"enabled": True}}})
 
 
 def test_hard_contradiction_goes_to_review_and_prediction_is_unchanged(cfg, ctx):

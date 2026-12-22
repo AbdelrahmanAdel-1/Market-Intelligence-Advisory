@@ -73,9 +73,12 @@ def _rep(cfg, ctx, resolver, company_id, candidates):
 def test_g2_compares_canonical_ids(cfg, ctx, resolver):
     rep = _rep(cfg, ctx, resolver, "ABUK", [CID])                 # ticker from the model, ID from Entity Layer
     g2 = next(r for r in rep.results if r.guardrail == "G2")
-    assert g2.status.value == "flag" and "company_id_not_canonical" in g2.flags
+    # v0.3: the official contract requires the canonical company_id chosen from the supplied company_ids, so a
+    # ticker substituted for the ID is a recoverable G2 error (was a flag in v0.2). It is resolved, never rewritten.
+    assert g2.status.value == "fail" and "company_id_not_canonical" in {e.code for e in rep.errors}
     assert rep.canonical_company_id == CID and rep.company_id == "ABUK"   # original kept
-    assert rep.decision == Decision.PASS
+    assert g2.details["checks"]["entity_layer_candidates"] == "pass"
+    assert rep.decision == Decision.REVIEW
 
 
 def test_g2_candidates_given_as_tickers(cfg, ctx, resolver):

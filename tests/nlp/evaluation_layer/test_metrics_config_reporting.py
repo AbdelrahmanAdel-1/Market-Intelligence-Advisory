@@ -45,14 +45,20 @@ def test_label_free_metrics_by_hand(cfg):
     m = label_free_metrics(reps, n_input_articles=2, latencies_s=[1.0, 3.0])
     assert m["decisions"] == {"PASS": 1, "REVIEW": 0, "REJECT": 2}
     assert m["pass_rate"] == pytest.approx(1 / 3) and m["reject_rate"] == pytest.approx(2 / 3)
-    assert m["article_coverage"] == 0.5              # 1 article with a PASS / 2 input articles
+    assert m["coverage"]["article_coverage"] == 0.5  # 1 article with a PASS / 2 input articles
     assert m["latency_seconds"]["mean"] == 2.0
     assert m["correction_success_rate"] is None
+    g5 = m["per_guardrail"]["G5"]
+    assert g5["disabled"] == 3 and g5["evaluated"] == 0 and g5["eligible"] == 0 and g5["passed"] == 0
+    assert "financial_logic_violation_rate" not in m       # no active G5 rates
+    assert m["duplicate_signals"]["duplicate_packet"] == 2
+    assert m["coverage"]["event_coverage"] == 1.0           # one event (same key), it has a PASS packet
 
 
 def test_label_free_metrics_empty():
     m = label_free_metrics([], n_input_articles=0)
-    assert m["pass_rate"] is None and m["output_validity_rate"] is None and m["confidence"] is None
+    assert m["pass_rate"] is None and m["schema_validity_rate"] is None and m["confidence"] is None
+    assert m["llm_laya_agreement"]["agreement_rate"] is None and m["coverage"]["event_coverage"] is None
 
 
 def test_label_based_metrics(cfg):
@@ -60,7 +66,7 @@ def test_label_based_metrics(cfg):
     reps = evaluate_packets(packets_for(), cfg, ctx)
     assert label_based_metrics(reps, None)["available"] is False
     lb = label_based_metrics(reps, [{"article_id": "17407", "company_id": "EGXCO_EGS38191C010",
-                                     "is_relevant": True, "label": "negative", "event_type": "dividend"}])
+                                     "is_relevant": True, "label": "negative", "event_type": "dividends"}])
     s = lb["all_packets"]
     assert s["company_identification_precision"] == 1.0
     assert s["sentiment"]["accuracy"] == 0.0 and s["event_type_accuracy"] == 1.0

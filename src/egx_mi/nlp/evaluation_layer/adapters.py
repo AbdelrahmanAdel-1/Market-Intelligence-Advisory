@@ -1,18 +1,22 @@
 """
-Build Prediction Packets from the upstream NLP Level 1 outputs.
+Record Integration: build Prediction Packets (the evaluation units) from NLP Level 1 outputs.
 
-Upstream contracts (see docs/nlp/evaluation_layer/README.md and schemas/):
+Upstream contracts (docs/nlp/evaluation_layer/README.md and schemas/):
 - Article record (preprocessing / Entity Layer): article_id, article_text (or title + body),
   published_at, effective_trade_date, collected_at, source, url, candidate company_ids.
-- Qwen/LLM event extraction (Loop "Expected Qwen Output"): {"events": [...]} or the normalized
-  {"article_id", "news_type", "events": [...]}; each event has affected_companies.
-- Laya (branch feat/laya-sentiment-pipeline, docs/nlp/laya/output_schema.md): one record per
-  article with sentiment_{positive,negative,neutral}_probability, predicted_sentiment,
-  model_id, model_version, prompt_version, processing_status.
+- Raw LLM output (Loop "Expected Output from the LLM" 2.1): {"events": [...]} - events is the SOLE
+  top-level field. Each event: event_type, event_status, evidence_text, time_horizon, confidence,
+  affected_companies[{company_id, sentiment_polarity, sentiment_intensity}].
+- Normalized output (2.2): Python adds article_id (string), news_type and, for Direct news,
+  impact_scope = firm_level on every event. An empty events array stays in the record.
+- Laya (branch feat/laya-sentiment-pipeline, docs/nlp/laya/output_schema.md): one record per article.
+- Indirect upstream (Qwen classification): article_id, relevance_score (0-5), scope, provenance.
 
-One packet per (article, event, affected company). An article whose extraction has no
-event but has a Laya record becomes one "article_sentiment" packet. Nothing is corrected
-or merged across models here: Laya and Qwen values are carried side by side.
+news_origin is assigned HERE, deterministically, from the pipeline that produced the record. Values a
+model writes into its output (article_id, news_type, news_origin) are ignored and flagged; they never
+overwrite the metadata. Packets: one per (event, affected company); for Indirect news an event without
+companies becomes one scope-level packet; an article without events but with Laya becomes one
+article_sentiment packet. Nothing is corrected or merged across models.
 """
 from __future__ import annotations
 
@@ -21,6 +25,12 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, PredictionPacket
+from egx_mi.nlp.evaluation_layer.evidence import normalize_orthographic
+
+NEWS_ORIGINS = ("direct", "indirect")
+UPSTREAM_KEYS = ("relevance_score", "scope", "raw_scope", "architecture_id", "p7_applied", "review_triggered",
+                 "model_name", "model_version", "prompt_version", "classifier_version", "review_model_name",
+                 "review_prompt_version", "source")
 
 
 def article_text(article: dict) -> str:
@@ -31,45 +41,62 @@ def article_text(article: dict) -> str:
     return f"{title}\n\n{body}".strip()
 
 
+def _g1(code, field, msg, severity="critical", correctable=True, cls="E1") -> ErrorItem:
+    return ErrorItem(code, cls, field, msg, severity, correctable, guardrail="G1")
+
+
 def parse_llm_output(raw: Any) -> tuple[Optional[dict], list[ErrorItem]]:
     """Accept a JSON string or an already-parsed dict. Never raises on bad model output."""
     if raw is None:
-        return None, [ErrorItem("missing_model_output", "E1", "events", "no extraction output for this article",
-                                "critical", True, guardrail="G1")]
+        return None, [_g1("missing_model_output", "events", "no extraction output for this article")]
     if isinstance(raw, (bytes, bytearray)):
         raw = raw.decode("utf-8", errors="replace")
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
         except (json.JSONDecodeError, ValueError) as exc:
-            return None, [ErrorItem("invalid_model_json", "E1", None, f"model output is not valid JSON: {exc}",
-                                    "critical", True, guardrail="G1")]
+            return None, [_g1("invalid_model_json", None, f"model output is not valid JSON: {exc}")]
     if not isinstance(raw, dict):
-        return None, [ErrorItem("model_output_not_object", "E1", None, "model output must be a JSON object",
-                                "critical", True, guardrail="G1")]
+        return None, [_g1("model_output_not_object", None, "model output must be a JSON object")]
     if "events" not in raw:
-        return raw, [ErrorItem("missing_events", "E1", "events", "model output has no 'events' field",
-                               "critical", True, guardrail="G1")]
+        return raw, [_g1("missing_events", "events", "model output has no 'events' field")]
     if not isinstance(raw["events"], list):
-        return raw, [ErrorItem("events_not_list", "E1", "events", "'events' must be an array",
-                               "critical", True, guardrail="G1")]
+        return raw, [_g1("events_not_list", "events", "'events' must be an array")]
     return raw, []
 
 
-def _pid(article_id: Any, event_index: Optional[int], company_id: Any, attempt: int) -> str:
+def _pid(article_id: Any, origin: Any, event_index: Optional[int], target: Any, attempt: int) -> str:
     e = "-" if event_index is None else f"e{event_index}"
-    c = "-" if company_id in (None, "") else str(company_id)
-    return f"{article_id}|{e}|{c}|a{attempt}"
+    t = "-" if target in (None, "") else str(target)
+    return f"{article_id}|{origin or 'unknown'}|{e}|{t}|a{attempt}"
+
+
+def _event_key(ev: dict) -> tuple:
+    evid = ev.get("evidence_text")
+    return (ev.get("event_type"), ev.get("event_status"),
+            normalize_orthographic(evid) if isinstance(evid, str) else None)
+
+
+def normalize_event(ev: dict, origin: Optional[str]) -> dict:
+    """Python normalization (Loop 2.2): copy the LLM fields unchanged and add impact_scope for Direct news.
+    The official contract defines impact_scope only as firm_level for Direct news; Indirect events keep
+    the upstream scope in the record envelope instead (no invented impact_scope value)."""
+    out = {k: v for k, v in ev.items()}
+    if origin == "direct":
+        out["impact_scope"] = "firm_level"
+    return out
 
 
 def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[dict] = None,
                   versions: Optional[dict] = None, attempt_count: int = 0,
-                  has_llm_output: bool = True, generation: Optional[dict] = None) -> list[PredictionPacket]:
-    """Turn one article's upstream outputs into Prediction Packets.
+                  has_llm_output: bool = True, generation: Optional[dict] = None,
+                  news_origin: Optional[str] = "direct", upstream: Optional[dict] = None) -> list[PredictionPacket]:
+    """Record Integration for one article.
 
-    `generation` (optional) carries the extractor's run metadata, e.g. Ollama's done_reason,
-    eval_count and the num_predict used. done_reason == "length" means the output hit the token
-    budget: the packet gets a model_output_truncated error (G1) whether or not the JSON parses.
+    news_origin: "direct" | "indirect", assigned by the calling pipeline (None = unknown -> G1 error).
+    upstream: Indirect-news classification record (relevance_score, scope, provenance), kept unchanged.
+    generation: extractor run metadata, e.g. Ollama done_reason / eval_count / num_predict.
+    done_reason == "length" means the output hit the token budget: model_output_truncated (G1).
     """
     versions = dict(versions or {})
     if laya_record:
@@ -77,18 +104,34 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
                              ("prompt_version", "laya_prompt_version")):
             if laya_record.get(k_src) is not None:
                 versions.setdefault(k_dst, laya_record.get(k_src))
+    up = None
+    if upstream is not None:
+        up = {k: upstream.get(k) for k in UPSTREAM_KEYS if isinstance(upstream, dict) and k in upstream}
+        for k in ("model_name", "model_version", "prompt_version", "classifier_version", "architecture_id"):
+            if up.get(k) is not None:
+                versions.setdefault(f"upstream_{k}", up[k])
     art_errors: list[ErrorItem] = []
     if not isinstance(article, dict):
         article = {}
-        art_errors.append(ErrorItem("invalid_input_json", "E5", None, "article record is not an object",
-                                    "critical", False, guardrail="G1"))
+        art_errors.append(_g1("invalid_input_json", None, "article record is not an object", correctable=False,
+                              cls="E5"))
     article_id = article.get("article_id")
     if article_id in (None, ""):
-        art_errors.append(ErrorItem("missing_article_id", "E5", "article_id", "article_id is missing",
-                                    "critical", False, guardrail="G1"))
+        art_errors.append(_g1("missing_article_id", "article_id", "article_id is missing", correctable=False,
+                              cls="E5"))
         article_id = "<missing>"
+    origin = news_origin
+    if upstream is not None and not isinstance(upstream, dict):
+        art_errors.append(_g1("invalid_upstream_record", "upstream", "Indirect classification record is not an object",
+                              correctable=False, cls="E5"))
+    if isinstance(upstream, dict) and upstream.get("article_id") not in (None, "") and article_id != "<missing>" \
+            and str(upstream["article_id"]) != str(article_id):
+        art_errors.append(_g1("article_id_mismatch", "article_id",
+                              f"upstream article_id {upstream['article_id']!r} != {article_id!r}", correctable=False,
+                              cls="E5"))
     art = {
         "article_text": article_text(article),
+        "title": article.get("title") or article.get("clean_title") or article.get("headline"),
         "published_at": article.get("published_at"),
         "available_at": article.get("collected_at") or article.get("scraped_at"),
         "effective_trade_date": article.get("effective_trade_date"),
@@ -98,103 +141,87 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         "candidate_company_ids": list(article.get("company_ids") or article.get("candidate_company_ids") or []),
     }
 
+    def pk(kind, event_index=None, target=None, ev=None, comp=None, errors=None, cid=None, norm=None):
+        return PredictionPacket(_pid(article_id, origin, event_index, target, attempt_count), kind, article_id,
+                                company_id=cid, event_index=event_index, article=art,
+                                news_type=origin, event=ev, company=comp, laya=laya_record, versions=versions,
+                                attempt_count=attempt_count, input_errors=list(errors or []),
+                                news_origin=origin, upstream=up, normalized_event=norm)
+
     if not has_llm_output:
         if laya_record is None:
             return []
-        return [PredictionPacket(_pid(article_id, None, None, attempt_count), "article_sentiment", article_id,
-                                 article=art, laya=laya_record, versions=versions,
-                                 attempt_count=attempt_count, input_errors=art_errors)]
+        return [pk("article_sentiment", errors=art_errors)]
 
     parsed, out_errors = parse_llm_output(llm_output)
     gen = generation or {}
     if gen.get("done_reason") == "length":
-        out_errors = out_errors + [ErrorItem(
-            "model_output_truncated", "E1", None,
+        out_errors = out_errors + [_g1(
+            "model_output_truncated", None,
             f"generation stopped at the token budget (eval_count={gen.get('eval_count')}, "
-            f"num_predict={gen.get('num_predict')})", "critical", True, guardrail="G1")]
+            f"num_predict={gen.get('num_predict')})")]
         if parsed is not None and not any(e.code == "invalid_model_json" for e in out_errors):
             parsed = None      # a truncated object may parse but be incomplete: never evaluate it as complete
-    news_type = parsed.get("news_type") if isinstance(parsed, dict) else None
-    if isinstance(parsed, dict) and parsed.get("article_id") not in (None, "") and article_id != "<missing>" \
-            and str(parsed.get("article_id")) != str(article_id):
-        art_errors.append(ErrorItem("article_id_mismatch", "E5", "article_id",
-                                    f"extraction article_id {parsed.get('article_id')!r} != {article_id!r}",
-                                    "critical", False, guardrail="G1"))
+    flags_meta = []
+    if isinstance(parsed, dict):
+        extra = sorted(k for k in parsed if k != "events")
+        if extra:
+            flags_meta.append(f"raw_output_extra_top_level_fields:{','.join(extra)}")
+        for k in ("news_type", "news_origin"):
+            if parsed.get(k) not in (None, "") and origin is not None and parsed.get(k) != origin:
+                flags_meta.append(f"model_supplied_{k}_ignored")
+        if parsed.get("article_id") not in (None, "") and article_id != "<missing>" \
+                and str(parsed.get("article_id")) != str(article_id):
+            art_errors.append(_g1("article_id_mismatch", "article_id",
+                                  f"extraction article_id {parsed.get('article_id')!r} != {article_id!r}",
+                                  correctable=False, cls="E5"))
+    art["integration_flags"] = flags_meta
     if out_errors:
-        return [PredictionPacket(_pid(article_id, None, None, attempt_count), "event_company", article_id,
-                                 article=art, news_type=news_type, laya=laya_record, versions=versions,
-                                 attempt_count=attempt_count, input_errors=art_errors + out_errors)]
+        return [pk("event_scope" if origin == "indirect" else "event_company", errors=art_errors + out_errors)]
 
     events = parsed["events"]
     packets: list[PredictionPacket] = []
     if not events:
         if laya_record is not None or art_errors:
-            packets.append(PredictionPacket(_pid(article_id, None, None, attempt_count), "article_sentiment",
-                                            article_id, article=art, news_type=news_type, laya=laya_record,
-                                            versions=versions, attempt_count=attempt_count,
-                                            input_errors=list(art_errors)))
+            packets.append(pk("article_sentiment", errors=art_errors))
         return packets
+    seen_events: dict[tuple, int] = {}
     for i, ev in enumerate(events):
         if not isinstance(ev, dict):
-            packets.append(PredictionPacket(
-                _pid(article_id, i, None, attempt_count), "event_company", article_id, None, i, art, news_type,
-                None, None, laya_record, versions, attempt_count,
-                art_errors + [ErrorItem("event_not_object", "E1", f"events[{i}]", "event must be an object",
-                                        "critical", True, guardrail="G1")]))
+            packets.append(pk("event_company", i, errors=art_errors + [
+                _g1("event_not_object", f"events[{i}]", "event must be an object")]))
             continue
+        errs = list(art_errors)
+        key = _event_key(ev)
+        if key in seen_events:
+            errs.append(_g1("duplicate_event", f"events[{i}]",
+                            f"event {i} repeats event {seen_events[key]} (same type, status and evidence)",
+                            severity="minor"))
+        else:
+            seen_events[key] = i
+        norm = normalize_event(ev, origin)
         companies = ev.get("affected_companies")
         if not isinstance(companies, list) or not companies:
-            packets.append(PredictionPacket(_pid(article_id, i, None, attempt_count), "event_company", article_id,
-                                            None, i, art, news_type, ev, None, laya_record, versions,
-                                            attempt_count, list(art_errors)))
+            if origin == "indirect":
+                scope = (up or {}).get("scope")
+                packets.append(pk("event_scope", i, f"scope:{scope}", ev, None, errs, norm=norm))
+            else:
+                packets.append(pk("event_company", i, None, ev, None, errs, norm=norm))
             continue
         for comp in companies:
             cid = comp.get("company_id") if isinstance(comp, dict) else None
-            packets.append(PredictionPacket(_pid(article_id, i, cid, attempt_count), "event_company", article_id,
-                                            cid, i, art, news_type, ev, comp if isinstance(comp, dict) else {"_raw": comp},
-                                            laya_record, versions, attempt_count, list(art_errors)))
+            packets.append(pk("event_company", i, cid, ev, comp if isinstance(comp, dict) else {"_raw": comp}, errs,
+                              cid=cid, norm=norm))
     return packets
 
 
-def build_indirect_packet(article: dict, indirect_record: dict, versions: Optional[dict] = None,
-                          attempt_count: int = 0) -> PredictionPacket:
-    """
-    One packet for the Indirect-news output of an article (frozen Phase-4 configuration:
-    qwen_independent_p7 or qwen_gemma_review_p7). Expected record fields: article_id,
-    relevance_score (0-5), scope (market|sector|exposure|company|none), architecture_id,
-    p7_applied, review_triggered, model/prompt versions. Values are carried unchanged.
-    ID: "<article_id>|indirect|a<attempt>" - never collides with Direct packets of the same article.
-    """
-    article = article if isinstance(article, dict) else {}
-    article_id = article.get("article_id")
-    errs: list[ErrorItem] = []
-    if article_id in (None, ""):
-        errs.append(ErrorItem("missing_article_id", "E5", "article_id", "article_id is missing",
-                              "critical", False, guardrail="G1"))
-        article_id = "<missing>"
-    rec = indirect_record if isinstance(indirect_record, dict) else {}
-    if not isinstance(indirect_record, dict):
-        errs.append(ErrorItem("invalid_input_json", "E5", None, "indirect record is not an object",
-                              "critical", False, guardrail="G1"))
-    if rec.get("article_id") not in (None, "") and article_id != "<missing>" and str(rec["article_id"]) != str(article_id):
-        errs.append(ErrorItem("article_id_mismatch", "E5", "article_id",
-                              f"indirect record article_id {rec['article_id']!r} != {article_id!r}",
-                              "critical", False, guardrail="G1"))
-    v = dict(versions or {})
-    for k in ("architecture_id", "model_name", "model_version", "prompt_version", "review_model_name",
-              "review_prompt_version"):
-        if rec.get(k) is not None:
-            v.setdefault(k, rec[k])
-    art = {
-        "article_text": article_text(article), "published_at": article.get("published_at"),
-        "available_at": article.get("collected_at") or article.get("scraped_at"),
-        "effective_trade_date": article.get("effective_trade_date"), "source": article.get("source"),
-        "url": article.get("url"), "content_hash": article.get("content_hash"),
-        "candidate_company_ids": list(article.get("company_ids") or article.get("candidate_company_ids") or []),
-    }
-    return PredictionPacket(f"{article_id}|indirect|a{attempt_count}", "indirect_relevance", article_id,
-                            article=art, news_type="indirect", versions=v, attempt_count=attempt_count,
-                            input_errors=errs, indirect=rec)
+def normalized_record(article_id: Any, news_origin: Optional[str], llm_output: Any) -> Optional[dict]:
+    """The Loop 2.2 normalized article record (for audit / Level 2); None when the output is unusable."""
+    parsed, errs = parse_llm_output(llm_output)
+    if errs or parsed is None:
+        return None
+    return {"article_id": str(article_id), "news_type": news_origin,
+            "events": [normalize_event(e, news_origin) if isinstance(e, dict) else e for e in parsed["events"]]}
 
 
 def read_json_records(path: str | Path) -> list[dict]:

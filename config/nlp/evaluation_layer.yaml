@@ -4,12 +4,12 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v0.2.0-provisional
+config_version: evaluation-layer-config-v0.3.0-provisional
 
-# Which upstream output schema the Qwen/LLM event records follow. Microsoft Loop holds
-# three different versions (see docs/nlp/evaluation_layer/README.md, "Key decisions").
-# The team has not yet said which one is final, so this is a choice, not a fact.
-active_schema_profile: qwen35_9b_pilot
+# Which LLM output schema the event records follow. The official contract is the Loop page
+# "Expected Output from the LLM" (read 2026-12-22) = profile llm_poc_numeric. qwen35_9b_pilot is the
+# older Qwen3.5-9B pilot schema used by the v0.1/v0.2 smoke harness; kept only for replaying those outputs.
+active_schema_profile: llm_poc_numeric
 
 schema_profiles:
   # Loop page "Expected Qwen Output" (Qwen3.5-9B pilot, v1_inferred_horizon / v4_effect_duration).
@@ -39,7 +39,8 @@ schema_profiles:
     # Ordinal encoding only, NOT a calibrated magnitude.
     intensity_numeric_map: {not_applicable: 0.0, weak: 0.33, moderate: 0.66, strong: 1.0}
 
-  # Loop page "Expected Output from the LLM" (POC schema with numeric intensity).
+  # OFFICIAL: Loop page "Expected Output from the LLM" (POC schema with numeric intensity).
+  # Raw output = {"events": [...]} only; Python adds article_id (string), news_type and impact_scope.
   llm_poc_numeric:
     event_types: [earnings, capital_increase, capital_decrease, dividends, acquisition,
                   sale_of_stake, financing, project, board_decision, regulatory_approval,
@@ -48,7 +49,7 @@ schema_profiles:
     time_horizons: [short, medium, long]
     impact_scopes: [firm_level]
     impact_subjects: null
-    news_types: [direct]
+    news_types: [direct]            # the official page defines only "direct" (Direct-news PoC)
     relations: null
     sentiment_polarities: [positive, negative, neutral]
     sentiment_intensity_kind: numeric
@@ -57,7 +58,7 @@ schema_profiles:
     required_event_fields: [event_type, event_status, evidence_text, time_horizon, confidence,
                             affected_companies]
     required_company_fields: [company_id, sentiment_polarity, sentiment_intensity]
-    empty_companies_allowed_for: []
+    empty_companies_allowed_for: []   # Direct: every event needs a company (see news_origins.indirect)
     intensity_numeric_map: null
 
 # ---------------------------------------------------------------------------
@@ -65,42 +66,84 @@ schema_profiles:
 # G4 and G8 are never mandatory: G4 only flags conflicts (no cross-model correction),
 # G8 is a logging mechanism, not a correctness test (architecture, Figure 3).
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# News origin, assigned deterministically by Record Integration (never by a model).
+#   requires_upstream          the record must carry the Qwen classification (relevance_score + scope)
+#   company_targets_optional   an event may have no affected company (scope-level target)
+# The official LLM page covers Direct news only. The Indirect rules below follow the clarified unified
+# architecture and are PROVISIONAL until the team extends the official contract (see README).
+# ---------------------------------------------------------------------------
+news_origins:
+  direct:   {requires_upstream: false, company_targets_optional: false}
+  indirect: {requires_upstream: true,  company_targets_optional: true}
+
+# Upstream Indirect classification (frozen Phase-4 Qwen relevance + scope). Not a final prediction:
+# it is carried unchanged into the integrated record and used by G2 scope grounding.
+indirect_upstream:
+  relevance_scores: [0, 1, 2, 3, 4, 5]
+  scopes: [market, sector, exposure, company, none]
+
 guardrails:
   G1_schema:
     enabled: true
     mandatory: true
-    probability_sum_tolerance: 0.02      # provisional
+    probability_sum_tolerance: 0.001     # same as Laya's own aggregation check (abs_tol 1e-3)
+    aggregation_match_tolerance: 0.000001  # top-level vs selected aggregation result
   G2_target_grounding:
     enabled: true
     mandatory: true
-    # Is the company name/ticker found in the article text (via the alias table)?
-    # Only checked when aliases are supplied. A miss is recoverable (REVIEW), not REJECT.
+    # Company path (Direct, or any supplied company): canonical EGXCO_<ISIN> format, Company Master /
+    # resolver, Entity Layer candidates, and the company name/ticker in the article (alias table).
     require_alias_in_text: true
+    # Scope path (Indirect event without a company): is the upstream scope supported by the text?
+    # Lexical cues only (label-free, provisional). A cue of the assigned scope in the evidence (or, if
+    # article_level_cues_count, anywhere in the article) supports it. No cue -> the scope is neither
+    # confirmed nor refuted: unverified_policy review -> G2 not_evaluated (mandatory -> REVIEW);
+    # flag -> G2 flag only. A word may be preceded by Arabic clitics (wa/bi/li/fa + al).
+    scope_grounding:
+      unverified_policy: review
+      article_level_cues_count: true
+      cues:
+        market: [البورصة, المؤشر الرئيسي, EGX30, البنك المركزي, سعر الفائدة, أسعار الفائدة, التضخم,
+                 الاقتصاد المصري, الاقتصاد, الناتج المحلي, الموازنة, صندوق النقد, الاحتياطي, السوق المصرية,
+                 الحكومة, لجنة السياسة النقدية]
+        sector: [قطاع, قطاعات, الشركات العاملة, صناعة, المصنعين, المنتجين, المطورين, شركات القطاع]
+        exposure: [الغاز, النفط, البترول, برنت, الدولار, اليورو, سعر الصرف, العملة الأجنبية, الخامات,
+                   المواد الخام, القمح, السكر, الذهب, الحديد, الصلب, الأسمدة, الكهرباء, أسعار الطاقة]
   G3_evidence_grounding:
     enabled: true
     mandatory: true
-    match_mode: whitespace_normalized    # exact | whitespace_normalized
+    # Match levels (evidence.py): exact, normalized (invisible/orthographic only: NFKC, diacritics, tatweel,
+    # bidi, digits, quotes, whitespace), loose (letter variants + punctuation), segmented ("..."-joined
+    # verbatim pieces), approximate (token alignment), not_found. The contract requires ONE verbatim
+    # passage, so only exact and normalized pass; the others are recoverable (REVIEW).
+    pass_levels: [exact, normalized]
+    approx_min_coverage: 0.8             # token share for "approximate" (reporting only, never a pass)
     min_evidence_chars: 15               # provisional
   G4_independent_signals:
     enabled: true
     mandatory: false
-    # A Laya-vs-Qwen opposite direction is recorded as a conflict flag only.
+    # Informational only: Laya aggregation stability + LLM-vs-Laya direction where comparable.
+    # Never blocks (no cross-model correction). A comparison is made only when the article's LLM company
+    # targets share one polarity (mixed news is not comparable with one article-level label).
     conflict_blocks_pass: false
+    compare_only_single_direction_articles: true
   G5_financial_logic:
-    enabled: true
-    mandatory: true
-    # Context-aware rule engine (financial_logic.py, rules FL-01..FL-16): financial variable +
-    # direction of change + negation / modality / condition / relation / exposure.
-    # Only a HARD-rule contradiction fails; soft contradictions and ambiguity are flags.
-    # `lexicon` overrides/extends the built-in Arabic lexicon (keys: variables, directions,
-    # variable_extra_directions, turnaround, negation, modality, conditional, window_tokens,
-    # negation_window_tokens). null = built-in lexicon (provisional, small).
+    # DEFERRED (2026-12-22): the context-aware rule engine (financial_logic.py, FL-01..FL-16) applied to only
+    # 23/112 records (20.5%) in the v0.2 test. It is kept for a separate research phase but NOT executed:
+    # status "disabled" in every report, never counted as a passed check, never affects PASS/REVIEW/REJECT.
+    enabled: false
+    mandatory: false
+    status: deferred
+    affects_decision: false
     lexicon: null
   G6_confidence:
     enabled: true
     mandatory: true
     min_confidence: 0.5                  # provisional: no experimentally validated threshold yet
-    calibration: none                    # none = raw model confidence; no calibrator is fitted yet
+    calibration: none                    # none = raw model confidence; calibration deferred (P08)
+    # Laya diagnostics (max probability, top-2 margin, entropy, aggregation agreement, Jensen-Shannon)
+    # are reported in details for monitoring only. No weights, no combined score, no threshold.
   G7_temporal_and_duplicates:
     enabled: true
     mandatory: true
@@ -131,28 +174,23 @@ upstream_generation:
     num_predict: 4096          # was 900 in the smoke harness
     num_ctx: 8192              # >= prompt tokens (~2k) + num_predict
     truncation_signal: done_reason == "length"   # passed to G1 as model_output_truncated
+  indirect_relevance_scope_classification:   # upstream Qwen classification (Phase 4); short constrained output
+    num_predict: 24            # unchanged: the P06 budget above applies to event extraction only
+    num_ctx: 4096
 
 # ---------------------------------------------------------------------------
-# Which guardrails apply to which record kind (P10). mandatory | optional | not_applicable.
-# Omitted = use guardrails.<G>.mandatory. not_applicable never blocks; a mandatory guardrail
-# that could not be evaluated never passes (decision engine rule 4).
-#   event_company       Direct news: one (article, event, company) 9D packet (Qwen + Laya)
-#   article_sentiment   Laya-only record (no event extracted)
-#   indirect_relevance  Indirect news: relevance_score 0-5 + scope (frozen Phase-4 architecture)
+# Which guardrails apply to which evaluation unit. mandatory | optional | not_applicable.
+# Omitted = use guardrails.<G>.mandatory. not_applicable never blocks; a mandatory guardrail that could
+# not be evaluated never passes. One applicability table for both origins: G2 chooses its path from
+# news_origin and the target (company or scope).
+#   event_company      one (article, event, company) target - Direct, or Indirect with a supplied company
+#   event_scope        one Indirect event without a company target (market / sector / exposure)
+#   article_sentiment  Laya-only record (the LLM found no event)
 # ---------------------------------------------------------------------------
 guardrail_applicability:
   event_company: {}
-  article_sentiment: {G2: not_applicable, G3: not_applicable, G5: not_applicable, G6: not_applicable}
-  indirect_relevance: {G1: mandatory, G2: not_applicable, G3: not_applicable, G4: not_applicable,
-                       G5: optional, G6: not_applicable, G7: mandatory, G8: optional}
-
-# Indirect-news contract (Phase-4 frozen configurations; no model selection here).
-indirect_profile:
-  relevance_scores: [0, 1, 2, 3, 4, 5]
-  scopes: [market, sector, exposure, company, none]
-  architectures: [qwen_independent_p7, qwen_gemma_review_p7]
-  # P7 post-processing, applied upstream: score <= 1 and scope in {market, sector, exposure} -> none.
-  p7: {max_score_for_none: 1, scopes_forced_to_none: [market, sector, exposure]}
+  event_scope: {}
+  article_sentiment: {G2: not_applicable, G3: not_applicable, G6: not_applicable}
 
 # Historical EGX trading calendar for G7 (trading_calendar.py). No library ships an EGX
 # calendar; sessions come from observed market data (PostgreSQL trading_calendar or a CSV
@@ -188,14 +226,14 @@ decision:
   allow_review_to_level2: false
 
 provisional_values:
-  - guardrails.G1_schema.probability_sum_tolerance
+  - guardrails.G2_target_grounding.scope_grounding
   - guardrails.G3_evidence_grounding.min_evidence_chars
-  - guardrails.G5_financial_logic.lexicon
+  - guardrails.G3_evidence_grounding.approx_min_coverage
+  - news_origins.indirect
   - guardrails.G7_temporal_and_duplicates.session_cutoff_local
   - trading_calendar.session_hours
   - guardrails.G6_confidence.min_confidence
   - schema_profiles.qwen35_9b_pilot.intensity_numeric_map
-  - active_schema_profile
 
 reporting:
   formats: [json, csv, xlsx, md]

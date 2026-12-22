@@ -4,26 +4,31 @@ Run the Evaluation & Guardrail Layer on files produced by NLP Level 1.
     python -m egx_mi.nlp.evaluation_layer.run \
         --articles articles.jsonl --extractions qwen_events.jsonl [--laya final_article_sentiment.jsonl] \
         [--labels human_labels.csv] [--company-master companies.csv] [--aliases aliases.csv] \
-        [--decision-cutoff 2026-12-01T14:30:00+02:00] [--indirect indirect.jsonl] \
+        [--decision-cutoff 2026-12-01T14:30:00+02:00] [--indirect-upstream qwen_relevance_scope.jsonl] \
         [--trading-calendar sessions.csv] [--resolver-aliases company_aliases.csv \
         [--resolver-companies companies.csv] | --resolver-from-settings] --out reports/run1
 
 Inputs (JSON array or JSON Lines):
   articles     article_id, article_text | title + body, published_at, effective_trade_date,
-               collected_at, source, url, content_hash, company_ids (Entity Layer candidates)
-  extractions  article_id, output (raw model string or object), model_name, model_version,
-               prompt_version, codebook_version, attempt_count, latency_s; optional done_reason,
-               eval_count, num_predict (truncation is detected from done_reason == "length")
+               collected_at, source, url, content_hash, company_ids (Entity Layer candidates),
+               optional news_origin (direct | indirect)
+  extractions  article_id, output (raw LLM string or object, {"events": [...]}), model_name,
+               model_version, prompt_version, attempt_count, latency_s, optional news_origin and
+               done_reason / eval_count / num_predict (done_reason == "length" -> truncated)
   laya         Laya final_article_sentiment.jsonl records (docs/nlp/laya/output_schema.md)
-  indirect     Indirect-news records: article_id, relevance_score, scope, architecture_id, p7_applied
+  indirect-upstream  Qwen Indirect classification: article_id, relevance_score, scope, provenance
+
+news_origin (Record Integration, deterministic): the article's own news_origin field; otherwise
+"indirect" when the article is in --indirect-upstream; otherwise --default-news-origin (default
+"direct": the --articles file is the Direct pipeline's dataset). Models never set it.
   trading-calendar  CSV of observed EGX sessions (trade_date or date column), e.g. an export of
                PostgreSQL trading_calendar; overrides config trading_calendar
   resolver-*   company master for canonical IDs (export of companies/company_aliases, or the
                15 PoC companies in config/settings.yaml)
 
 Outputs in --out: evaluation_reports.{json,csv,xlsx}, evaluation_metrics.json,
-evaluation_report.md, level2_input.jsonl (Direct records that may enter Level 2),
-level2_indirect_input.jsonl (Indirect records that may enter Level 2), audit_log.jsonl.
+evaluation_report.md, level2_input.jsonl (ONE unified file: Direct and Indirect records that may
+enter Level 2, each with news_origin and target), audit_log.jsonl.
 Reads files only: no database writes.
 """
 from __future__ import annotations
@@ -37,8 +42,7 @@ from pathlib import Path
 from typing import Optional
 
 from egx_mi.nlp.entity_linking import normalize as normalize_arabic
-from egx_mi.nlp.evaluation_layer.adapters import (build_indirect_packet, build_packets, index_by_article,
-                                                   read_json_records)
+from egx_mi.nlp.evaluation_layer.adapters import NEWS_ORIGINS, build_packets, index_by_article, read_json_records
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
 from egx_mi.nlp.evaluation_layer.company_identifiers import CompanyResolver
 from egx_mi.nlp.evaluation_layer.config import ConfigError, load_config
@@ -81,18 +85,21 @@ def load_labels(path: str | Path) -> list[dict]:
 
 def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, labels_path=None,
                    company_master_path=None, aliases_path=None, decision_cutoff: Optional[str] = None,
-                   config_path=None, overrides: Optional[dict] = None, indirect_path=None,
+                   config_path=None, overrides: Optional[dict] = None, indirect_upstream_path=None,
                    trading_calendar_path=None, resolver: Optional[CompanyResolver] = None,
                    trading_calendar: Optional[TradingCalendar] = None,
-                   company_exposures: Optional[dict] = None) -> dict:
+                   company_exposures: Optional[dict] = None, default_news_origin: Optional[str] = "direct") -> dict:
     cfg = load_config(config_path, overrides)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     audit = AuditLogger(out / "audit_log.jsonl", redact_keys=cfg.get("reporting", {}).get("redact_keys") or ())
     articles = read_json_records(articles_path)
-    extractions = index_by_article(read_json_records(extractions_path)) if extractions_path else {}
+    extractions: dict = {}
+    for r in (read_json_records(extractions_path) if extractions_path else []):
+        if isinstance(r, dict) and r.get("article_id") not in (None, ""):
+            extractions.setdefault((str(r["article_id"]), r.get("news_origin")), r)
     laya = index_by_article(read_json_records(laya_path)) if laya_path else {}
-    indirect = index_by_article(read_json_records(indirect_path)) if indirect_path else {}
+    upstream = index_by_article(read_json_records(indirect_upstream_path)) if indirect_upstream_path else {}
     ctx = {}
     cal_cfg = cfg.get("trading_calendar") or {}
     if trading_calendar is None and trading_calendar_path:
@@ -111,14 +118,17 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
     if aliases_path:
         ctx["company_aliases"] = load_aliases(aliases_path)
     if decision_cutoff:
-        cut = parse_timestamp(decision_cutoff, cfg["guardrails"]["G7_temporal_and_duplicates"]["assume_timezone_if_missing"])
+        tz = cfg["guardrails"]["G7_temporal_and_duplicates"]["assume_timezone_if_missing"]
+        cut = parse_timestamp(decision_cutoff, tz)
         if cut is None:
             raise ValueError(f"--decision-cutoff {decision_cutoff!r} is not ISO-8601")
         ctx["decision_cutoff"] = cut
     packets, latencies, no_event = [], [], 0
     for art in articles:
         aid = str(art.get("article_id")) if isinstance(art, dict) else None
-        ext = extractions.get(aid) if aid else None
+        origin = art.get("news_origin") if isinstance(art, dict) and art.get("news_origin") else (
+            "indirect" if aid in upstream else default_news_origin)
+        ext = (extractions.get((aid, origin)) or extractions.get((aid, None))) if aid else None
         versions = {k: ext.get(k) for k in VERSION_KEYS if ext and ext.get(k) is not None}
         if ext and isinstance(ext.get("latency_s"), (int, float)):
             latencies.append(float(ext["latency_s"]))
@@ -126,13 +136,9 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
         attempt = attempt if isinstance(attempt, int) and not isinstance(attempt, bool) and attempt >= 0 else 0
         gen = {k: ext.get(k) for k in ("done_reason", "eval_count", "num_predict") if ext and k in ext}
         ps = build_packets(art, ext.get("output") if ext else None, laya.get(aid) if aid else None, versions,
-                           attempt, has_llm_output=bool(extractions_path),
-                           generation=gen) if (extractions_path or laya_path) else []
-        if aid and aid in indirect:
-            ind = indirect[aid]
-            ia = ind.get("attempt_count", 0)
-            ia = ia if isinstance(ia, int) and not isinstance(ia, bool) and ia >= 0 else 0
-            ps.append(build_indirect_packet(art, ind, attempt_count=ia))
+                           attempt, has_llm_output=bool(extractions_path), generation=gen,
+                           news_origin=origin, upstream=upstream.get(aid) if origin == "indirect" else None
+                           ) if (extractions_path or laya_path) else []
         if not ps:
             no_event += 1
         packets.extend(ps)
@@ -144,23 +150,21 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
     run_meta = {"run_id": audit.run_id, "config_version": cfg["config_version"], "config_hash": cfg["_config_hash"],
                 "schema_profile": cfg["active_schema_profile"], "inputs": {
                     "articles": str(articles_path), "extractions": str(extractions_path), "laya": str(laya_path),
-                    "indirect": str(indirect_path), "labels": str(labels_path)},
+                    "indirect_upstream": str(indirect_upstream_path), "labels": str(labels_path)},
                 "trading_calendar": trading_calendar.source if trading_calendar else None,
                 "company_resolver": resolver.source if resolver else None}
-    # Direct and Indirect outputs go to separate Level-2 files: their values are not combinable.
+    # One unified Level-2 file. Direct and Indirect records keep news_origin and their target; the upstream
+    # relevance score is metadata, never sentiment intensity or confidence.
     with (out / "level2_input.jsonl").open("w", encoding="utf-8") as fh:
         for r in reports:
-            if r.enters_level2 and r.news_track != "indirect":
-                fh.write(json.dumps({"packet_id": r.packet_id, "article_id": r.article_id, "company_id": r.company_id,
-                                     "canonical_company_id": r.canonical_company_id,
-                                     "decision": r.decision.value, "vector_9d": r.vector_9d, "evidence": r.evidence,
-                                     "versions": r.versions}, ensure_ascii=False, default=str) + "\n")
-    with (out / "level2_indirect_input.jsonl").open("w", encoding="utf-8") as fh:
-        for r in reports:
-            if r.enters_level2 and r.news_track == "indirect":
-                fh.write(json.dumps({"packet_id": r.packet_id, "article_id": r.article_id,
-                                     "decision": r.decision.value, "indirect_output": r.indirect_output,
-                                     "versions": r.versions}, ensure_ascii=False, default=str) + "\n")
+            if r.enters_level2:
+                fh.write(json.dumps({"packet_id": r.packet_id, "article_id": r.article_id, "news_origin": r.news_origin,
+                                     "record_kind": r.record_kind, "target_type": r.target_type,
+                                     "company_id": r.company_id, "canonical_company_id": r.canonical_company_id,
+                                     "financial_scope": r.financial_scope, "event": r.event,
+                                     "upstream": r.upstream, "decision": r.decision.value, "vector_9d": r.vector_9d,
+                                     "evidence": r.evidence, "versions": r.versions},
+                                    ensure_ascii=False, default=str) + "\n")
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)
     audit.log("reports_written", **rep)
@@ -178,7 +182,8 @@ def main(argv=None) -> int:
     ap.add_argument("--decision-cutoff")
     ap.add_argument("--config")
     ap.add_argument("--profile", help="override active_schema_profile")
-    ap.add_argument("--indirect")
+    ap.add_argument("--indirect-upstream", help="Qwen Indirect classification (relevance_score, scope)")
+    ap.add_argument("--default-news-origin", default="direct", choices=NEWS_ORIGINS)
     ap.add_argument("--trading-calendar")
     ap.add_argument("--resolver-aliases")
     ap.add_argument("--resolver-companies")
@@ -196,7 +201,8 @@ def main(argv=None) -> int:
             resolver = CompanyResolver.from_settings(SETTINGS)
         res = evaluate_files(a.articles, a.extractions, a.out, a.laya, a.labels, a.company_master, a.aliases,
                              a.decision_cutoff, a.config, {"active_schema_profile": a.profile} if a.profile else None,
-                             a.indirect, a.trading_calendar, resolver)
+                             a.indirect_upstream, a.trading_calendar, resolver,
+                             default_news_origin=a.default_news_origin)
     except (ConfigError, ValueError, OSError) as exc:
         log.error("%s", exc)
         return 2

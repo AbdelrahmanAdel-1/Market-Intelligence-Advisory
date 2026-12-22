@@ -2,44 +2,155 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "egx_mi/nlp/evaluation_layer/prediction_packet.schema.json",
   "title": "Prediction Packet (input of the Evaluation & Guardrail Layer)",
-  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets. One packet per (article, event, affected company), one Laya-only article_sentiment packet, or one indirect_relevance packet (Indirect news). Values are carried as produced upstream; validity is judged by G1, not by this schema.",
+  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets (Record Integration). One packet per (article, news_origin, event, affected company) = event_company; per (article, news_origin, event) without companies in Indirect news = event_scope; or one Laya-only article_sentiment packet. news_origin is assigned deterministically upstream, never by the LLM. Values are carried as produced; validity is judged by G1, not by this schema.",
   "type": "object",
-  "required": ["packet_id", "record_kind", "article_id", "article", "versions", "attempt_count"],
+  "required": [
+    "packet_id",
+    "record_kind",
+    "article_id",
+    "news_origin",
+    "article",
+    "versions",
+    "attempt_count"
+  ],
   "properties": {
-    "packet_id": {"type": "string", "description": "<article_id>|e<event_index>|<company_id>|a<attempt>, or <article_id>|indirect|a<attempt>"},
-    "record_kind": {"enum": ["event_company", "article_sentiment", "indirect_relevance"]},
-    "article_id": {"type": ["string", "integer"]},
-    "company_id": {"type": ["string", "null"]},
-    "event_index": {"type": ["integer", "null"]},
-    "news_type": {"type": ["string", "null"]},
+    "packet_id": {
+      "type": "string",
+      "description": "<article_id>|<news_origin>|e<event_index>|<company_id or scope:<scope> or article>|a<attempt>"
+    },
+    "record_kind": {
+      "enum": [
+        "event_company",
+        "event_scope",
+        "article_sentiment"
+      ]
+    },
+    "article_id": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "company_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_index": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "article": {
       "type": "object",
       "properties": {
-        "article_text": {"type": "string"},
-        "published_at": {"type": ["string", "null"], "description": "ISO-8601; naive values are read as Africa/Cairo"},
-        "available_at": {"type": ["string", "null"], "description": "collected_at / scraped_at"},
-        "effective_trade_date": {"type": ["string", "null"], "format": "date"},
-        "source": {"type": ["string", "null"]},
-        "url": {"type": ["string", "null"]},
-        "content_hash": {"type": ["string", "null"]},
-        "candidate_company_ids": {"type": "array", "items": {"type": "string"}}
+        "article_text": {
+          "type": "string"
+        },
+        "published_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO-8601; naive values are read as Africa/Cairo"
+        },
+        "available_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "collected_at / scraped_at"
+        },
+        "effective_trade_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "candidate_company_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "event": {
-      "type": ["object", "null"],
-      "description": "Raw event from Qwen/LLM. Profile qwen35_9b_pilot: event_type, event_description, impact_subject[], impact_scope, time_horizon, confidence, evidence_text, affected_companies[]."
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Raw event from the LLM. Official profile llm_poc_numeric (Loop 'Expected Output from the LLM'): event_type, event_status, evidence_text, time_horizon, confidence, affected_companies[]. The raw output's sole top-level field is events."
     },
     "company": {
-      "type": ["object", "null"],
-      "description": "Raw affected company: company_id, relation, sentiment_polarity, sentiment_intensity."
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Raw affected company: company_id, sentiment_polarity, sentiment_intensity (numeric 0-1)."
     },
     "laya": {
-      "type": ["object", "null"],
-      "description": "Laya final_article_sentiment record: sentiment_positive_probability, sentiment_negative_probability, sentiment_neutral_probability, predicted_sentiment, model_id, model_version, prompt_version, processing_status."
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Laya final_article_sentiment record (docs/nlp/laya/output_schema.md), incl. aggregation_method, chunk_count, aggregation_results, methods_agree."
     },
-    "versions": {"type": "object", "description": "model_name, model_version, prompt_version, codebook_version, laya_model_id, laya_model_version, laya_prompt_version"},
-    "attempt_count": {"type": "integer", "minimum": 0},
-    "input_errors": {"type": "array", "items": {"$ref": "guardrail_evaluation_report.schema.json#/$defs/error"}},
-    "indirect": {"type": ["object", "null"], "description": "Indirect-news record: relevance_score (0-5), scope (market|sector|exposure|company|none), architecture_id, p7_applied, review_triggered, versions"}
+    "versions": {
+      "type": "object",
+      "description": "model_name, model_version, prompt_version, codebook_version, laya_model_id, laya_model_version, laya_prompt_version"
+    },
+    "attempt_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "input_errors": {
+      "type": "array",
+      "items": {
+        "$ref": "guardrail_evaluation_report.schema.json#/$defs/error"
+      }
+    },
+    "news_origin": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "direct | indirect (Record Integration). Missing/invalid -> G1 E1 error."
+    },
+    "upstream": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Indirect only: Qwen upstream classification relevance_score (0-5), scope (market|sector|exposure|company|none) and provenance (architecture_id, model_name, prompt_version, ...). Never sentiment intensity or confidence."
+    },
+    "normalized_event": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Event after Python normalization: article_id, news_type (= news_origin), impact_scope firm_level for Direct (official Loop contract)."
+    }
   }
 }

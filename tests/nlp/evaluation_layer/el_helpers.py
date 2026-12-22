@@ -31,17 +31,16 @@ def make_article(**kw):
 
 
 def make_event(**kw):
-    e = {"event_type": "dividend", "event_description": "Abu Qir proposed a EGP 1.5 billion cash dividend.",
-         "impact_subject": [], "impact_scope": "firm_level", "time_horizon": "short", "confidence": 0.9,
-         "evidence_text": EVIDENCE,
-         "affected_companies": [{"company_id": CID, "relation": "direct", "sentiment_polarity": "positive",
-                                 "sentiment_intensity": "moderate"}]}
+    """Official contract (Loop "Expected Output from the LLM"): raw event with numeric intensity."""
+    e = {"event_type": "dividends", "event_status": "proposed", "evidence_text": EVIDENCE, "time_horizon": "short",
+         "affected_companies": [{"company_id": CID, "sentiment_polarity": "positive", "sentiment_intensity": 0.6}],
+         "confidence": 0.9}
     e.update(kw)
     return e
 
 
 def make_company(**kw):
-    c = {"company_id": CID, "relation": "direct", "sentiment_polarity": "positive", "sentiment_intensity": "moderate"}
+    c = {"company_id": CID, "sentiment_polarity": "positive", "sentiment_intensity": 0.6}
     c.update(kw)
     return c
 
@@ -54,13 +53,15 @@ def make_laya(pos=0.7, neg=0.1, neu=0.2, **kw):
     return r
 
 
-def packets_for(event=None, company=None, article=None, laya="default", output=None, attempt=0):
+def packets_for(event=None, company=None, article=None, laya="default", output=None, attempt=0,
+                news_origin="direct", upstream=None):
     ev = event if event is not None else make_event()
     if company is not None:
         ev = dict(ev, affected_companies=[company])
-    out = output if output is not None else {"article_id": "17407", "news_type": "direct", "events": [ev]}
+    out = output if output is not None else {"events": [ev]}
     lay = make_laya() if laya == "default" else laya
-    return build_packets(article or make_article(), out, lay, {"model_name": "qwen3.5:9b"}, attempt)
+    return build_packets(article or make_article(), out, lay, {"model_name": "qwen3.5:9b"}, attempt,
+                         news_origin=news_origin, upstream=upstream)
 
 
 @pytest.fixture

@@ -3,81 +3,427 @@
   "$id": "egx_mi/nlp/evaluation_layer/guardrail_evaluation_report.schema.json",
   "title": "Guardrail Evaluation Report (output of the Evaluation & Guardrail Layer)",
   "type": "object",
-  "required": ["packet_id", "article_id", "record_kind", "results", "errors", "attempt_count",
-               "recommended_status", "decision", "decision_reason", "enters_level2", "vector_9d",
-               "versions", "config_version", "config_hash", "schema_version"],
+  "required": [
+    "packet_id",
+    "article_id",
+    "record_kind",
+    "results",
+    "errors",
+    "attempt_count",
+    "recommended_status",
+    "decision",
+    "decision_reason",
+    "enters_level2",
+    "vector_9d",
+    "versions",
+    "config_version",
+    "config_hash",
+    "schema_version",
+    "news_origin",
+    "guardrail_status",
+    "skipped_checks"
+  ],
   "$defs": {
     "error": {
       "type": "object",
-      "required": ["code", "error_class", "message", "severity", "correctable"],
+      "required": [
+        "code",
+        "error_class",
+        "message",
+        "severity",
+        "correctable"
+      ],
       "properties": {
-        "code": {"type": "string"},
-        "error_class": {"enum": ["E1", "E2", "E3", "E4", "E5", "E6"]},
-        "field": {"type": ["string", "null"]},
-        "message": {"type": "string"},
-        "severity": {"enum": ["minor", "major", "critical"]},
-        "correctable": {"type": "boolean"},
-        "evidence": {"type": ["string", "null"]},
-        "guardrail": {"type": ["string", "null"]}
+        "code": {
+          "type": "string"
+        },
+        "error_class": {
+          "enum": [
+            "E1",
+            "E2",
+            "E3",
+            "E4",
+            "E5",
+            "E6"
+          ]
+        },
+        "field": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "minor",
+            "major",
+            "critical"
+          ]
+        },
+        "correctable": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "guardrail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
     "result": {
       "type": "object",
-      "required": ["guardrail", "status", "mandatory", "errors", "flags", "details"],
+      "required": [
+        "guardrail",
+        "status",
+        "mandatory",
+        "errors",
+        "flags",
+        "details"
+      ],
       "properties": {
-        "guardrail": {"enum": ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"]},
-        "status": {"enum": ["pass", "fail", "flag", "not_applicable", "not_evaluated", "logged"]},
-        "mandatory": {"type": "boolean"},
-        "errors": {"type": "array", "items": {"$ref": "#/$defs/error"}},
-        "flags": {"type": "array", "items": {"type": "string"}},
-        "details": {"type": "object"}
+        "guardrail": {
+          "enum": [
+            "G1",
+            "G2",
+            "G3",
+            "G4",
+            "G5",
+            "G6",
+            "G7",
+            "G8"
+          ]
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "flag",
+            "not_applicable",
+            "not_evaluated",
+            "logged",
+            "disabled"
+          ]
+        },
+        "mandatory": {
+          "type": "boolean"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/error"
+          }
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "details": {
+          "type": "object"
+        }
       }
     }
   },
   "properties": {
-    "packet_id": {"type": "string"},
-    "article_id": {"type": ["string", "integer"]},
-    "company_id": {"type": ["string", "null"]},
-    "event_index": {"type": ["integer", "null"]},
-    "record_kind": {"enum": ["event_company", "article_sentiment", "indirect_relevance"]},
-    "results": {"type": "array", "items": {"$ref": "#/$defs/result"}, "minItems": 8, "maxItems": 8},
-    "errors": {"type": "array", "items": {"$ref": "#/$defs/error"}},
-    "severity": {"enum": ["minor", "major", "critical", null]},
-    "affected_fields": {"type": "array", "items": {"type": "string"}},
-    "evidence": {"type": "array", "items": {"type": "string"}},
-    "raw_confidence": {"type": ["number", "null"]},
-    "calibrated_confidence": {"type": ["number", "null"]},
-    "confidence_is_calibrated": {"type": "boolean"},
-    "correctable": {"type": ["boolean", "null"]},
-    "attempt_count": {"type": "integer", "minimum": 0},
-    "recommended_status": {"enum": ["PASS", "REVIEW", "REJECT"]},
-    "decision": {"enum": ["PASS", "REVIEW", "REJECT"]},
-    "decision_reason": {"type": "string"},
-    "reason_type": {"enum": ["invalid_data", "unresolved_prediction", "recoverable_error", "incomplete_evaluation", null]},
-    "enters_level2": {"type": "boolean"},
-    "conflict_flags": {"type": "array", "items": {"type": "string"}},
-    "vector_9d": {
-      "type": ["object", "null"],
-      "properties": {
-        "D1_sentiment_polarity": {"enum": ["positive", "negative", "neutral", null]},
-        "D2_sentiment_intensity": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-        "D2_sentiment_intensity_label": {"type": ["string", "null"]},
-        "D3_event_type": {"type": ["string", "null"]},
-        "D4_impact_subject": {"type": ["array", "null"], "items": {"type": "string"}},
-        "D5_time_horizon": {"type": ["string", "null"]},
-        "D6_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-        "D7_positive_probability": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-        "D8_negative_probability": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-        "D9_neutral_probability": {"type": ["number", "null"], "minimum": 0, "maximum": 1}
+    "packet_id": {
+      "type": "string"
+    },
+    "article_id": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "company_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_index": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "record_kind": {
+      "enum": [
+        "event_company",
+        "event_scope",
+        "article_sentiment"
+      ]
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/result"
+      },
+      "minItems": 8,
+      "maxItems": 8
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/error"
       }
     },
-    "versions": {"type": "object"},
-    "config_version": {"type": "string"},
-    "config_hash": {"type": "string"},
-    "schema_version": {"const": "evaluation-layer-contract-v0.2.0"},
-    "evaluated_at": {"type": ["string", "null"]},
-    "canonical_company_id": {"type": ["string", "null"], "description": "Company Master ID resolved by G2; null without a resolver or when unknown/ambiguous (never guessed)"},
-    "news_track": {"enum": ["direct", "indirect", "sentiment_only", null]},
-    "indirect_output": {"type": ["object", "null"], "description": "Indirect news only: relevance_score (0-5), scope, architecture_id, p7_applied, review_triggered, unchanged"}
+    "severity": {
+      "enum": [
+        "minor",
+        "major",
+        "critical",
+        null
+      ]
+    },
+    "affected_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "raw_confidence": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "calibrated_confidence": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "confidence_is_calibrated": {
+      "type": "boolean"
+    },
+    "correctable": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "attempt_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "recommended_status": {
+      "enum": [
+        "PASS",
+        "REVIEW",
+        "REJECT"
+      ]
+    },
+    "decision": {
+      "enum": [
+        "PASS",
+        "REVIEW",
+        "REJECT"
+      ]
+    },
+    "decision_reason": {
+      "type": "string"
+    },
+    "reason_type": {
+      "enum": [
+        "invalid_data",
+        "unresolved_prediction",
+        "recoverable_error",
+        "incomplete_evaluation",
+        null
+      ]
+    },
+    "enters_level2": {
+      "type": "boolean"
+    },
+    "conflict_flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "vector_9d": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "D1_sentiment_polarity": {
+          "enum": [
+            "positive",
+            "negative",
+            "neutral",
+            null
+          ]
+        },
+        "D2_sentiment_intensity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "D2_sentiment_intensity_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "D3_event_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "D4_impact_subject": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "D5_time_horizon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "D6_confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "D7_positive_probability": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "D8_negative_probability": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "D9_neutral_probability": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "versions": {
+      "type": "object"
+    },
+    "config_version": {
+      "type": "string"
+    },
+    "config_hash": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "evaluation-layer-contract-v0.3.0"
+    },
+    "evaluated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "canonical_company_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Company Master ID resolved by G2; null without a resolver or when unknown/ambiguous (never guessed)"
+    },
+    "news_origin": {
+      "enum": [
+        "direct",
+        "indirect",
+        null
+      ]
+    },
+    "target_type": {
+      "enum": [
+        "company",
+        "scope",
+        "article",
+        null
+      ]
+    },
+    "financial_scope": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "firm_level for Direct company targets; the upstream scope for Indirect records"
+    },
+    "upstream": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Indirect upstream classification, unchanged"
+    },
+    "event": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "event_type, event_status, time_horizon, evidence_match_level"
+    },
+    "diagnostics": {
+      "type": "object",
+      "description": "Informational: Laya diagnostics, LLM-Laya comparison. Never a decision input by itself."
+    },
+    "guardrail_status": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "skipped_checks": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Guardrails or sub-checks not executed (disabled, not applicable, not evaluated) with reasons"
+    },
+    "processing_ms": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
   }
 }
