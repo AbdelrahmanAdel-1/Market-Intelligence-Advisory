@@ -1,8 +1,9 @@
 """
 Data contracts of the Evaluation & Guardrail Layer.
 
-Input  : PredictionPacket  - one per (article, event, affected company), or one Laya-only
-                             article record. Built by adapters.py from the upstream outputs.
+Input  : PredictionPacket  - one per (article, event, affected company) for Direct news, one
+                             Laya-only article record, or one Indirect-news record (relevance
+                             score + scope). Built by adapters.py from the upstream outputs.
 Output : GuardrailEvaluationReport - per packet: guardrail results, errors, severity,
                              affected fields, evidence, confidence, correctable flag, attempt
                              count, recommended status and the final decision.
@@ -15,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-SCHEMA_VERSION = "evaluation-layer-contract-v0.1.0"
+SCHEMA_VERSION = "evaluation-layer-contract-v0.2.0"
 
 # Error taxonomy from the architecture (Figure 3).
 ERROR_CLASSES = {
@@ -79,7 +80,7 @@ class GuardrailResult:
 @dataclass
 class PredictionPacket:
     packet_id: str
-    record_kind: str                         # "event_company" | "article_sentiment"
+    record_kind: str                         # "event_company" | "article_sentiment" | "indirect_relevance"
     article_id: Any
     company_id: Any = None
     event_index: Optional[int] = None
@@ -91,6 +92,7 @@ class PredictionPacket:
     versions: dict[str, Any] = field(default_factory=dict)
     attempt_count: int = 0
     input_errors: list[ErrorItem] = field(default_factory=list)
+    indirect: Optional[dict[str, Any]] = None                # Indirect-news record (relevance_score, scope, ...)
 
 
 @dataclass
@@ -122,6 +124,9 @@ class GuardrailEvaluationReport:
     config_hash: str
     schema_version: str = SCHEMA_VERSION
     evaluated_at: Optional[str] = None
+    canonical_company_id: Optional[str] = None   # from G2 when a resolver is supplied; never guessed
+    news_track: Optional[str] = None             # direct | indirect | sentiment_only
+    indirect_output: Optional[dict[str, Any]] = None  # relevance_score + scope, unchanged
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

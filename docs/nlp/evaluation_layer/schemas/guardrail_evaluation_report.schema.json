@@ -39,7 +39,7 @@
     "article_id": {"type": ["string", "integer"]},
     "company_id": {"type": ["string", "null"]},
     "event_index": {"type": ["integer", "null"]},
-    "record_kind": {"enum": ["event_company", "article_sentiment"]},
+    "record_kind": {"enum": ["event_company", "article_sentiment", "indirect_relevance"]},
     "results": {"type": "array", "items": {"$ref": "#/$defs/result"}, "minItems": 8, "maxItems": 8},
     "errors": {"type": "array", "items": {"$ref": "#/$defs/error"}},
     "severity": {"enum": ["minor", "major", "critical", null]},
@@ -74,7 +74,10 @@
     "versions": {"type": "object"},
     "config_version": {"type": "string"},
     "config_hash": {"type": "string"},
-    "schema_version": {"const": "evaluation-layer-contract-v0.1.0"},
-    "evaluated_at": {"type": ["string", "null"]}
+    "schema_version": {"const": "evaluation-layer-contract-v0.2.0"},
+    "evaluated_at": {"type": ["string", "null"]},
+    "canonical_company_id": {"type": ["string", "null"], "description": "Company Master ID resolved by G2; null without a resolver or when unknown/ambiguous (never guessed)"},
+    "news_track": {"enum": ["direct", "indirect", "sentiment_only", null]},
+    "indirect_output": {"type": ["object", "null"], "description": "Indirect news only: relevance_score (0-5), scope, architecture_id, p7_applied, review_triggered, unchanged"}
   }
 }

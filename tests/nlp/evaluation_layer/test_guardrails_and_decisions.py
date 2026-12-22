@@ -23,7 +23,10 @@ def test_valid_packet_passes_with_9d_vector(cfg, ctx):
     [rep] = run(cfg, ctx, packets_for())
     assert rep.decision == Decision.PASS and rep.enters_level2
     assert [status(rep, g) for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")] == \
-        ["pass", "pass", "pass", "pass", "pass", "pass", "pass", "logged"]
+        ["pass", "pass", "pass", "pass", "not_applicable", "pass", "flag", "logged"]
+    # G5: dividend proposal without a direction of change -> no financial rule applies.
+    # G7: no trading calendar supplied -> calendar-free lower bound, flagged.
+    assert "no_trading_calendar" in rep.conflict_flags
     v = rep.vector_9d
     assert v["D1_sentiment_polarity"] == "positive" and v["D2_sentiment_intensity"] == 0.66
     assert v["D3_event_type"] == "dividend" and v["D5_time_horizon"] == "short" and v["D6_confidence"] == 0.9
@@ -125,10 +128,11 @@ def test_financial_direction_contradiction(cfg, ctx):
 
 
 def test_negated_cue_is_only_flagged(cfg, ctx):
-    ev_text = "لم تحقق الشركة خسائر خلال الربع الأول من العام"
+    # FL-11: "losses did not rise" is not "losses fell" -> ambiguous flag, never a contradiction
+    ev_text = "لم ترتفع خسائر الشركة خلال الربع الأول من العام"
     art = make_article(article_text="خبر\n" + ev_text)
     [rep] = run(cfg, ctx, packets_for(make_event(evidence_text=ev_text), article=art))
-    assert "negation_present" in rep.conflict_flags and rep.decision == Decision.PASS
+    assert "financial_logic_ambiguous" in rep.conflict_flags and rep.decision == Decision.PASS
 
 
 def test_company_not_in_candidates_is_recoverable(cfg, ctx):
@@ -206,3 +210,16 @@ def test_empty_input(cfg, ctx):
 def test_nan_is_not_finite():
     from egx_mi.nlp.evaluation_layer.guardrails import in_unit_interval, is_finite_number
     assert not is_finite_number(math.nan) and not is_finite_number(True) and in_unit_interval(0) and in_unit_interval(1.0)
+
+
+def test_truncated_generation_is_a_g1_error_even_if_json_parses(cfg, ctx):
+    from egx_mi.nlp.evaluation_layer.adapters import build_packets
+    out = {"article_id": "17407", "news_type": "direct", "events": [make_event()]}
+    [p] = build_packets(make_article(), out, make_laya(), generation={"done_reason": "length", "eval_count": 900,
+                                                                       "num_predict": 900})
+    [rep] = run(cfg, ctx, [p])
+    assert "model_output_truncated" in codes(rep) and rep.decision == Decision.REVIEW
+    [p] = build_packets(make_article(), '{"events": [', make_laya(), generation={"done_reason": "length"})
+    assert {"model_output_truncated", "invalid_model_json"} <= {e.code for e in p.input_errors}
+    ps = build_packets(make_article(), out, make_laya(), generation={"done_reason": "stop"})
+    assert all(not p.input_errors for p in ps)

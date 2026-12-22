@@ -4,17 +4,26 @@ Run the Evaluation & Guardrail Layer on files produced by NLP Level 1.
     python -m egx_mi.nlp.evaluation_layer.run \
         --articles articles.jsonl --extractions qwen_events.jsonl [--laya final_article_sentiment.jsonl] \
         [--labels human_labels.csv] [--company-master companies.csv] [--aliases aliases.csv] \
-        [--decision-cutoff 2026-12-01T14:30:00+02:00] --out reports/run1
+        [--decision-cutoff 2026-12-01T14:30:00+02:00] [--indirect indirect.jsonl] \
+        [--trading-calendar sessions.csv] [--resolver-aliases company_aliases.csv \
+        [--resolver-companies companies.csv] | --resolver-from-settings] --out reports/run1
 
 Inputs (JSON array or JSON Lines):
   articles     article_id, article_text | title + body, published_at, effective_trade_date,
                collected_at, source, url, content_hash, company_ids (Entity Layer candidates)
   extractions  article_id, output (raw model string or object), model_name, model_version,
-               prompt_version, codebook_version, attempt_count, latency_s
+               prompt_version, codebook_version, attempt_count, latency_s; optional done_reason,
+               eval_count, num_predict (truncation is detected from done_reason == "length")
   laya         Laya final_article_sentiment.jsonl records (docs/nlp/laya/output_schema.md)
+  indirect     Indirect-news records: article_id, relevance_score, scope, architecture_id, p7_applied
+  trading-calendar  CSV of observed EGX sessions (trade_date or date column), e.g. an export of
+               PostgreSQL trading_calendar; overrides config trading_calendar
+  resolver-*   company master for canonical IDs (export of companies/company_aliases, or the
+               15 PoC companies in config/settings.yaml)
 
 Outputs in --out: evaluation_reports.{json,csv,xlsx}, evaluation_metrics.json,
-evaluation_report.md, level2_input.jsonl (decisions that may enter Level 2), audit_log.jsonl.
+evaluation_report.md, level2_input.jsonl (Direct records that may enter Level 2),
+level2_indirect_input.jsonl (Indirect records that may enter Level 2), audit_log.jsonl.
 Reads files only: no database writes.
 """
 from __future__ import annotations
@@ -28,13 +37,16 @@ from pathlib import Path
 from typing import Optional
 
 from egx_mi.nlp.entity_linking import normalize as normalize_arabic
-from egx_mi.nlp.evaluation_layer.adapters import build_packets, index_by_article, read_json_records
+from egx_mi.nlp.evaluation_layer.adapters import (build_indirect_packet, build_packets, index_by_article,
+                                                   read_json_records)
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
+from egx_mi.nlp.evaluation_layer.company_identifiers import CompanyResolver
 from egx_mi.nlp.evaluation_layer.config import ConfigError, load_config
 from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.metrics import label_based_metrics, label_free_metrics
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
 from egx_mi.nlp.evaluation_layer.reporting import write_reports
+from egx_mi.nlp.evaluation_layer.trading_calendar import TradingCalendar, _common_kwargs
 
 log = logging.getLogger("egx_mi.nlp.evaluation_layer")
 VERSION_KEYS = ("model_name", "model_version", "prompt_version", "codebook_version")
@@ -69,7 +81,10 @@ def load_labels(path: str | Path) -> list[dict]:
 
 def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, labels_path=None,
                    company_master_path=None, aliases_path=None, decision_cutoff: Optional[str] = None,
-                   config_path=None, overrides: Optional[dict] = None) -> dict:
+                   config_path=None, overrides: Optional[dict] = None, indirect_path=None,
+                   trading_calendar_path=None, resolver: Optional[CompanyResolver] = None,
+                   trading_calendar: Optional[TradingCalendar] = None,
+                   company_exposures: Optional[dict] = None) -> dict:
     cfg = load_config(config_path, overrides)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -77,7 +92,20 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
     articles = read_json_records(articles_path)
     extractions = index_by_article(read_json_records(extractions_path)) if extractions_path else {}
     laya = index_by_article(read_json_records(laya_path)) if laya_path else {}
+    indirect = index_by_article(read_json_records(indirect_path)) if indirect_path else {}
     ctx = {}
+    cal_cfg = cfg.get("trading_calendar") or {}
+    if trading_calendar is None and trading_calendar_path:
+        trading_calendar = TradingCalendar.from_csv(trading_calendar_path, cal_cfg.get("date_column"),
+                                                    **_common_kwargs(cal_cfg))
+    if trading_calendar is None:
+        trading_calendar = TradingCalendar.from_config(cal_cfg)
+    if trading_calendar is not None:
+        ctx["trading_calendar"] = trading_calendar
+    if resolver is not None:
+        ctx["company_resolver"] = resolver
+    if company_exposures:
+        ctx["company_exposures"] = company_exposures
     if company_master_path:
         ctx["company_master"] = {r.get("company_id", "").strip() for r in read_csv(company_master_path)} - {""}
     if aliases_path:
@@ -96,8 +124,15 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
             latencies.append(float(ext["latency_s"]))
         attempt = ext.get("attempt_count", 0) if ext else 0
         attempt = attempt if isinstance(attempt, int) and not isinstance(attempt, bool) and attempt >= 0 else 0
+        gen = {k: ext.get(k) for k in ("done_reason", "eval_count", "num_predict") if ext and k in ext}
         ps = build_packets(art, ext.get("output") if ext else None, laya.get(aid) if aid else None, versions,
-                           attempt, has_llm_output=bool(extractions_path))
+                           attempt, has_llm_output=bool(extractions_path),
+                           generation=gen) if (extractions_path or laya_path) else []
+        if aid and aid in indirect:
+            ind = indirect[aid]
+            ia = ind.get("attempt_count", 0)
+            ia = ia if isinstance(ia, int) and not isinstance(ia, bool) and ia >= 0 else 0
+            ps.append(build_indirect_packet(art, ind, attempt_count=ia))
         if not ps:
             no_event += 1
         packets.extend(ps)
@@ -109,12 +144,22 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
     run_meta = {"run_id": audit.run_id, "config_version": cfg["config_version"], "config_hash": cfg["_config_hash"],
                 "schema_profile": cfg["active_schema_profile"], "inputs": {
                     "articles": str(articles_path), "extractions": str(extractions_path), "laya": str(laya_path),
-                    "labels": str(labels_path)}}
+                    "indirect": str(indirect_path), "labels": str(labels_path)},
+                "trading_calendar": trading_calendar.source if trading_calendar else None,
+                "company_resolver": resolver.source if resolver else None}
+    # Direct and Indirect outputs go to separate Level-2 files: their values are not combinable.
     with (out / "level2_input.jsonl").open("w", encoding="utf-8") as fh:
         for r in reports:
-            if r.enters_level2:
+            if r.enters_level2 and r.news_track != "indirect":
                 fh.write(json.dumps({"packet_id": r.packet_id, "article_id": r.article_id, "company_id": r.company_id,
+                                     "canonical_company_id": r.canonical_company_id,
                                      "decision": r.decision.value, "vector_9d": r.vector_9d, "evidence": r.evidence,
+                                     "versions": r.versions}, ensure_ascii=False, default=str) + "\n")
+    with (out / "level2_indirect_input.jsonl").open("w", encoding="utf-8") as fh:
+        for r in reports:
+            if r.enters_level2 and r.news_track == "indirect":
+                fh.write(json.dumps({"packet_id": r.packet_id, "article_id": r.article_id,
+                                     "decision": r.decision.value, "indirect_output": r.indirect_output,
                                      "versions": r.versions}, ensure_ascii=False, default=str) + "\n")
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)
@@ -133,12 +178,25 @@ def main(argv=None) -> int:
     ap.add_argument("--decision-cutoff")
     ap.add_argument("--config")
     ap.add_argument("--profile", help="override active_schema_profile")
+    ap.add_argument("--indirect")
+    ap.add_argument("--trading-calendar")
+    ap.add_argument("--resolver-aliases")
+    ap.add_argument("--resolver-companies")
+    ap.add_argument("--resolver-from-settings", action="store_true",
+                    help="canonical IDs of the 15 PoC companies from config/settings.yaml")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
+        resolver = None
+        if a.resolver_aliases:
+            resolver = CompanyResolver.from_csv(a.resolver_aliases, a.resolver_companies)
+        elif a.resolver_from_settings:
+            from egx_mi.config import SETTINGS
+            resolver = CompanyResolver.from_settings(SETTINGS)
         res = evaluate_files(a.articles, a.extractions, a.out, a.laya, a.labels, a.company_master, a.aliases,
-                             a.decision_cutoff, a.config, {"active_schema_profile": a.profile} if a.profile else None)
+                             a.decision_cutoff, a.config, {"active_schema_profile": a.profile} if a.profile else None,
+                             a.indirect, a.trading_calendar, resolver)
     except (ConfigError, ValueError, OSError) as exc:
         log.error("%s", exc)
         return 2

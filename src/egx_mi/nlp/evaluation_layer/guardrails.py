@@ -10,6 +10,11 @@ D - Monitoring             G8 logging (not a correctness test)
 Each guardrail is a pure function (packet, cfg, ctx) -> GuardrailResult. None of them
 changes the prediction: there is no cross-model correction between Laya and Qwen.
 A check whose input is missing returns NOT_EVALUATED, never PASS.
+
+Record kinds: "event_company" (Direct news, 9D packet), "article_sentiment" (Laya only) and
+"indirect_relevance" (Indirect news: relevance_score 0-5 + scope from the frozen Phase-4
+architecture). Which guardrails apply, and whether they are mandatory, per record kind is set in
+config `guardrail_applicability`; "not_applicable" there is never evaluated and never blocks.
 """
 from __future__ import annotations
 
@@ -23,6 +28,8 @@ from zoneinfo import ZoneInfo
 from egx_mi.nlp.entity_linking import normalize as normalize_arabic
 from egx_mi.nlp.evaluation_layer.config import active_profile
 from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, GuardrailResult, GuardrailStatus as S
+from egx_mi.nlp.evaluation_layer.financial_logic import CONTRADICTION, HARD, NOT_APPLICABLE, \
+    evaluate_financial_logic
 
 LAYA_PROB_FIELDS = ("sentiment_positive_probability", "sentiment_negative_probability",
                     "sentiment_neutral_probability")
@@ -46,6 +53,9 @@ def collapse_ws(text: str) -> str:
 
 def _gcfg(cfg: dict, key: str) -> dict:
     return cfg["guardrails"][key]
+
+
+INDIRECT = "indirect_relevance"
 
 
 def _result(name: str, cfg_key: str, cfg: dict, errors: list[ErrorItem], flags: Optional[list[str]] = None,
@@ -96,8 +106,37 @@ def _check_laya(laya: dict, tol: float) -> list[ErrorItem]:
     return errs
 
 
-def build_vector_9d(packet, cfg: dict) -> dict:
+def _check_indirect(rec: dict, cfg: dict) -> list[ErrorItem]:
+    """Indirect-news record (Phase-4 frozen relevance + scope). Validates, never repairs."""
+    ip = cfg.get("indirect_profile") or {}
+    errs = []
+    score, scope = rec.get("relevance_score"), rec.get("scope")
+    if score is None:
+        errs.append(_err("missing_required_field", "E1", "relevance_score", "relevance_score is missing", "critical"))
+    elif not (isinstance(score, int) and not isinstance(score, bool)) or score not in (ip.get("relevance_scores") or range(6)):
+        errs.append(_err("invalid_range", "E1", "relevance_score",
+                         f"relevance_score={score!r} is not an integer in {ip.get('relevance_scores')}", "critical"))
+    if scope is None:
+        errs.append(_err("missing_required_field", "E1", "scope", "scope is missing", "critical"))
+    elif scope not in (ip.get("scopes") or []):
+        errs.append(_err("invalid_category", "E1", "scope", f"scope={scope!r}"))
+    arch = rec.get("architecture_id")
+    allowed = ip.get("architectures") or []
+    if arch is not None and allowed and arch not in allowed:
+        errs.append(_err("unknown_architecture", "E1", "architecture_id",
+                         f"architecture_id={arch!r} is not one of the frozen configurations {allowed}"))
+    p7 = ip.get("p7") or {}
+    if rec.get("p7_applied") and isinstance(score, int) and score <= p7.get("max_score_for_none", 1) \
+            and scope in (p7.get("scopes_forced_to_none") or []):
+        errs.append(_err("p7_postcondition_violated", "E1", "scope",
+                         f"record says P7 was applied but score {score} kept scope {scope}"))
+    return errs
+
+
+def build_vector_9d(packet, cfg: dict) -> Optional[dict]:
     """D1-D9 as carried by the packet. Invalid values are kept as None, never repaired."""
+    if packet.record_kind == INDIRECT:
+        return None
     prof = active_profile(cfg)
     ev, comp, laya = packet.event or {}, packet.company or {}, packet.laya or {}
     pol = comp.get("sentiment_polarity")
@@ -128,6 +167,8 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     errs = [e for e in packet.input_errors if e.guardrail in (None, "G1")]
     if packet.laya is not None:
         errs += _check_laya(packet.laya, tol)
+    if packet.record_kind == INDIRECT:
+        return _result("G1", "G1_schema", cfg, errs + _check_indirect(packet.indirect or {}, cfg))
     if packet.record_kind == "article_sentiment":
         if packet.laya is None and not errs:
             errs.append(_err("missing_laya_record", "E1", "laya", "sentiment packet has no Laya record", "critical"))
@@ -228,20 +269,45 @@ def g2_target_grounding(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     if not isinstance(cid, str) or not cid.strip():
         return _result("G2", "G2_target_grounding", cfg, [], status=S.NOT_EVALUATED,
                        details={"reason": "company_id invalid; reported by G1"})
-    errs, details = [], {}
+    errs, flags, details = [], [], {}
     cands = [str(c) for c in packet.article.get("candidate_company_ids") or []]
+    resolver = ctx.get("company_resolver")
+    canon = cid
+    if resolver is not None:
+        pub = parse_timestamp(packet.article.get("published_at"), "Africa/Cairo")
+        as_of = pub.date() if pub else parse_date(packet.article.get("published_at"))
+        res = resolver.resolve(cid, as_of)
+        details["company_resolution"] = res.to_dict()
+        if res.status == "resolved":
+            canon = res.canonical_id
+            if canon != cid:
+                flags.append("company_id_not_canonical")
+        else:
+            canon = None
+            errs.append(_err(f"company_id_{res.status}", "E2", "company_id",
+                             f"{cid} could not be resolved to one canonical company ({res.status}"
+                             + (f": {res.candidates}" if res.candidates else "") + ")"))
+        cand_canon = []
+        for c in cands:
+            r = resolver.resolve(c, as_of)
+            cand_canon.append(r.canonical_id if r.status == "resolved" else c)
+        details["canonical_candidates"] = cand_canon
+    else:
+        cand_canon = cands
+    # Reported only when a resolver established it; without one the raw ID is compared but not certified.
+    details["canonical_company_id"] = canon if resolver is not None else None
     if cands:
-        if cid not in cands:
+        if canon is not None and canon not in cand_canon:
             errs.append(_err("company_not_in_candidates", "E2", "company_id",
                              f"{cid} is not among the supplied company_ids {cands}"))
     else:
         details["candidates"] = "none supplied"
     master = ctx.get("company_master")
-    if master is not None and cid not in master:
+    if master is not None and canon is not None and canon not in master and cid not in master:
         errs.append(_err("unknown_company_id", "E2", "company_id", f"{cid} is not in the company master"))
     aliases = ctx.get("company_aliases")
     if aliases is not None and _gcfg(cfg, "G2_target_grounding").get("require_alias_in_text"):
-        names = aliases.get(cid)
+        names = aliases.get(cid) or (aliases.get(canon) if canon else None)
         if not names:
             details["alias_check"] = "no aliases known for this company"
         else:
@@ -249,10 +315,10 @@ def g2_target_grounding(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             if not any(n and n in text for n in names):
                 errs.append(_err("company_not_mentioned", "E2", "company_id",
                                  f"no known name or ticker of {cid} appears in the article"))
-    if not cands and master is None and aliases is None:
+    if not cands and master is None and aliases is None and resolver is None:
         return _result("G2", "G2_target_grounding", cfg, [], status=S.NOT_EVALUATED,
-                       details={"reason": "no candidates, company master or aliases supplied"})
-    return _result("G2", "G2_target_grounding", cfg, errs, details=details)
+                       details={"reason": "no candidates, company master, resolver or aliases supplied"})
+    return _result("G2", "G2_target_grounding", cfg, errs, flags, details)
 
 
 # ----------------------------------------------------------------------------- G3
@@ -314,7 +380,28 @@ def _numbers(text: str) -> set[str]:
     return {n.replace(",", "") for n in _NUM.findall(t)}
 
 
+def _g5_indirect(packet, cfg: dict) -> GuardrailResult:
+    """Relevance-scope consistency for Indirect news. Flags only: P7 stays upstream."""
+    rec = packet.indirect or {}
+    score, scope = rec.get("relevance_score"), rec.get("scope")
+    if not isinstance(score, int) or isinstance(score, bool) or not isinstance(scope, str):
+        return _result("G5", "G5_financial_logic", cfg, [], status=S.NOT_EVALUATED,
+                       details={"reason": "score or scope invalid; see G1"})
+    flags = []
+    if score >= 2 and scope == "none":
+        flags.append("relevant_without_scope")
+    if score == 0 and scope != "none":
+        flags.append("irrelevant_with_scope")
+    if scope == "company":
+        flags.append("company_scope_without_company_id")
+    return _result("G5", "G5_financial_logic", cfg, [], flags,
+                   {"check": "indirect relevance-scope consistency", "relevance_score": score, "scope": scope})
+
+
 def g5_financial_logic(packet, cfg: dict, ctx: dict) -> GuardrailResult:
+    """Context-aware financial logic (financial_logic.py). Validates; never rewrites the prediction."""
+    if packet.record_kind == INDIRECT:
+        return _g5_indirect(packet, cfg)
     if packet.record_kind != "event_company" or packet.event is None or packet.company is None:
         return _result("G5", "G5_financial_logic", cfg, [], status=S.NOT_APPLICABLE)
     gc = _gcfg(cfg, "G5_financial_logic")
@@ -323,30 +410,33 @@ def g5_financial_logic(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     if not isinstance(ev_text, str) or not ev_text.strip() or pol not in LAYA_LABELS:
         return _result("G5", "G5_financial_logic", cfg, [], status=S.NOT_EVALUATED,
                        details={"reason": "evidence or polarity invalid; see G1/G3"})
-    norm = normalize_arabic(ev_text)
-    pos = [c for c in gc["positive_cues"] if normalize_arabic(c) in norm]
-    neg = [c for c in gc["negative_cues"] if normalize_arabic(c) in norm]
-    tokens = set(re.findall(r"\w+", norm))
-    negated = any(normalize_arabic(c) in tokens for c in gc["negation_cues"])
-    flags, errs = [], []
-    if pos and neg:
-        flags.append("mixed_signals")
-    elif negated and (pos or neg):
-        flags.append("negation_present")
-    elif pos and pol == "negative":
-        errs.append(_err("financial_direction_contradiction", "E3", "sentiment_polarity",
-                         f"evidence reports a gain ({pos[0]}) but polarity is negative", evidence=ev_text[:300]))
-    elif neg and pol == "positive":
-        errs.append(_err("financial_direction_contradiction", "E3", "sentiment_polarity",
-                         f"evidence reports a loss/decline ({neg[0]}) but polarity is positive", evidence=ev_text[:300]))
+    cid = packet.company.get("company_id")
+    aliases = (ctx.get("company_aliases") or {}).get(cid)
+    exposures = (ctx.get("company_exposures") or {}).get(cid) or {}
+    res = evaluate_financial_logic(ev_text, pol, event_type=packet.event.get("event_type"),
+                                   relation=packet.company.get("relation"), target_aliases=aliases,
+                                   exposures=exposures, lexicon=gc.get("lexicon"))
+    flags, errs = list(res.flags), []
+    if res.outcome == CONTRADICTION and res.severity == HARD:
+        errs.append(_err("financial_direction_contradiction", "E3", "sentiment_polarity", res.explanation,
+                         evidence=ev_text[:300]))
+    elif res.outcome == CONTRADICTION:
+        flags.append("soft_financial_contradiction")
+    elif res.outcome == "AMBIGUOUS":
+        flags.append("financial_logic_ambiguous")
     desc = packet.event.get("event_description")
     art = packet.article.get("article_text") or ""
     if isinstance(desc, str) and art:
         missing = sorted(n for n in _numbers(desc) if len(n.replace(".", "")) >= 2 and n not in _numbers(art))
         if missing:
             flags.append("description_numbers_not_in_article")
-    return _result("G5", "G5_financial_logic", cfg, errs, flags,
-                   {"positive_cues": pos, "negative_cues": neg, "negation": negated})
+    details = {"logic_outcome": res.outcome, "contradiction_severity": res.severity,
+               "rules_fired": res.rules_fired, "explanation": res.explanation, "signals": res.signals,
+               "exposure_supplied": bool(exposures)}
+    status = None
+    if res.outcome == NOT_APPLICABLE and not flags:
+        status = S.NOT_APPLICABLE
+    return _result("G5", "G5_financial_logic", cfg, errs, sorted(set(flags)), details, status)
 
 
 # ----------------------------------------------------------------------------- G6
@@ -398,33 +488,67 @@ def parse_date(value: Any) -> Optional[date]:
     return None
 
 
+_DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
 def earliest_eligible_session(published: datetime, tz: str, cutoff: str) -> date:
-    """Lower bound only: the trading calendar (weekends, holidays) is not known here."""
+    """Lower bound without a trading calendar: at or after the cutoff -> next calendar day
+    (same rule as R__views.sql v_article_effective_date: same day only if time < cutoff)."""
     local = published.astimezone(ZoneInfo(tz))
     hh, mm = (int(x) for x in cutoff.split(":"))
-    return local.date() + timedelta(days=1) if local.time() > time(hh, mm) else local.date()
+    return local.date() + timedelta(days=1) if local.time() >= time(hh, mm) else local.date()
 
 
 def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     gc = _gcfg(cfg, "G7_temporal_and_duplicates")
     errs, flags, details = [], [], {}
-    pub = parse_timestamp(packet.article.get("published_at"), gc["assume_timezone_if_missing"])
-    if pub is None:
+    raw_pub = packet.article.get("published_at")
+    date_only = isinstance(raw_pub, str) and bool(_DATE_ONLY.match(raw_pub.strip()))
+    pub = None if date_only else parse_timestamp(raw_pub, gc["assume_timezone_if_missing"])
+    pub_date = parse_date(raw_pub) if date_only else None
+    if pub is None and pub_date is None:
         errs.append(_err("invalid_published_at", "E5", "published_at",
-                         f"published_at {packet.article.get('published_at')!r} is missing or not ISO-8601",
-                         "critical", False))
+                         f"published_at {raw_pub!r} is missing or not ISO-8601", "critical", False))
     else:
+        if date_only:
+            flags.append("date_only_publication")
         now = ctx.get("now") or datetime.now(ZoneInfo("UTC"))
-        if pub > now:
-            errs.append(_err("published_in_future", "E5", "published_at", f"published_at {pub.isoformat()} is in the future",
+        if (pub is not None and pub > now) or (pub_date is not None and pub_date > now.date()):
+            errs.append(_err("published_in_future", "E5", "published_at", f"published_at {raw_pub} is in the future",
                              "critical", False))
         cutoff = ctx.get("decision_cutoff")
-        if cutoff is not None and pub > cutoff:
-            errs.append(_err("after_decision_cutoff", "E5", "published_at",
-                             f"published after the decision cutoff {cutoff.isoformat()}", "critical", False))
+        if cutoff is not None:
+            local_cut = cutoff.astimezone(ZoneInfo(gc["market_timezone"])).date()
+            if pub is not None and pub > cutoff:
+                errs.append(_err("after_decision_cutoff", "E5", "published_at",
+                                 f"published after the decision cutoff {cutoff.isoformat()}", "critical", False))
+            elif pub_date is not None and pub_date >= local_cut:
+                errs.append(_err("after_decision_cutoff", "E5", "published_at",
+                                 f"date-only publication {pub_date} cannot be shown to precede the decision cutoff "
+                                 f"{cutoff.isoformat()}", "critical", False))
         avail = parse_timestamp(packet.article.get("available_at"), gc["assume_timezone_if_missing"])
-        if avail is not None and avail < pub:
+        if avail is not None and pub is not None and avail < pub:
             flags.append("available_before_published")
+        # expected effective session: trading calendar when supplied, else a calendar-free lower bound
+        expected, cal = None, ctx.get("trading_calendar")
+        if cal is not None:
+            eff = cal.get_effective_trade_date(pub, pub_date)
+            details["calendar"] = {"source": cal.source, "status": eff.status, "basis": eff.basis,
+                                   "effective_trade_date": eff.effective_trade_date.isoformat()
+                                   if eff.effective_trade_date else None,
+                                   "skipped_unverified_days": eff.skipped_unverified_days}
+            if eff.effective_trade_date is None:
+                flags.append("calendar_cannot_verify")
+            else:
+                expected = eff.effective_trade_date
+                if eff.uncertain:
+                    flags.append("calendar_uncertain")
+        else:
+            flags.append("no_trading_calendar")
+        lower = (earliest_eligible_session(pub, gc["market_timezone"], gc["session_cutoff_local"]) if pub
+                 else pub_date + timedelta(days=1))
+        details["earliest_eligible_session_lower_bound"] = lower.isoformat()
+        bound = expected or lower
         etd_raw = packet.article.get("effective_trade_date")
         etd = parse_date(etd_raw)
         if etd_raw in (None, ""):
@@ -435,12 +559,24 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             errs.append(_err("invalid_effective_trade_date", "E5", "effective_trade_date",
                              f"effective_trade_date {etd_raw!r} is not a date", "major", False))
         else:
-            earliest = earliest_eligible_session(pub, gc["market_timezone"], gc["session_cutoff_local"])
-            details["earliest_eligible_session"] = earliest.isoformat()
-            if etd < earliest:
-                errs.append(_err("effective_date_lookahead", "E5", "effective_trade_date",
-                                 f"effective_trade_date {etd} is before the earliest eligible session {earliest}",
-                                 "critical", False))
+            if etd < bound:
+                if date_only and gc.get("date_only_policy", "next_session") == "flag":
+                    flags.append("date_only_possible_lookahead")
+                else:
+                    code = "date_only_same_day_lookahead" if date_only else "effective_date_lookahead"
+                    errs.append(_err(code, "E5", "effective_trade_date",
+                                     f"effective_trade_date {etd} is before the earliest eligible session {bound}",
+                                     "critical", False))
+            elif expected is not None and etd > expected:
+                flags.append("effective_date_later_than_calendar")
+            if cal is not None:
+                st = cal.day_status(etd)
+                details["effective_trade_date_status"] = st.status
+                if st.status in ("weekend", "official_holiday"):
+                    errs.append(_err("effective_date_not_a_session", "E5", "effective_trade_date",
+                                     f"effective_trade_date {etd} is a {st.status}", "major", False))
+                elif st.status == "no_session_observed":
+                    flags.append("effective_date_session_unverified")
     dup_of = (ctx.get("duplicate_of") or {}).get(packet.packet_id)
     if dup_of:
         errs.append(_err("duplicate_packet", "E5", "packet_id", f"duplicate of {dup_of}", "critical", False))
@@ -468,11 +604,24 @@ GUARDRAILS: list[tuple[str, str, Callable]] = [
 ]
 
 
+def applicability(record_kind: str, guardrail: str, cfg: dict) -> Optional[str]:
+    """mandatory | optional | not_applicable from config, or None = use guardrails.<G>.mandatory."""
+    return ((cfg.get("guardrail_applicability") or {}).get(record_kind) or {}).get(guardrail)
+
+
 def run_guardrails(packet, cfg: dict, ctx: dict) -> list[GuardrailResult]:
     out = []
     for name, key, fn in GUARDRAILS:
+        rule = applicability(packet.record_kind, name, cfg)
+        if rule == "not_applicable":
+            out.append(GuardrailResult(name, S.NOT_APPLICABLE, False,
+                                       details={"reason": f"not applicable to {packet.record_kind}"}))
+            continue
         if not cfg["guardrails"][key]["enabled"]:
             out.append(GuardrailResult(name, S.NOT_EVALUATED, False, details={"reason": "disabled in config"}))
             continue
-        out.append(fn(packet, cfg, ctx))
+        res = fn(packet, cfg, ctx)
+        if rule in ("mandatory", "optional"):
+            res.mandatory = rule == "mandatory"
+        out.append(res)
     return out

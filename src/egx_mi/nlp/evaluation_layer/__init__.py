@@ -21,4 +21,4 @@ from egx_mi.nlp.evaluation_layer.contracts import (  # noqa: F401
 from egx_mi.nlp.evaluation_layer.config import load_config  # noqa: F401
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets  # noqa: F401
 
-LAYER_VERSION = "0.1.0"
+LAYER_VERSION = "0.2.0"

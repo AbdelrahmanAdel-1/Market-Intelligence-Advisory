@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "egx_mi/nlp/evaluation_layer/prediction_packet.schema.json",
   "title": "Prediction Packet (input of the Evaluation & Guardrail Layer)",
-  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets. One packet per (article, event, affected company), or one Laya-only article_sentiment packet. Values are carried as produced upstream; validity is judged by G1, not by this schema.",
+  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets. One packet per (article, event, affected company), one Laya-only article_sentiment packet, or one indirect_relevance packet (Indirect news). Values are carried as produced upstream; validity is judged by G1, not by this schema.",
   "type": "object",
   "required": ["packet_id", "record_kind", "article_id", "article", "versions", "attempt_count"],
   "properties": {
-    "packet_id": {"type": "string", "description": "<article_id>|e<event_index>|<company_id>|a<attempt>"},
-    "record_kind": {"enum": ["event_company", "article_sentiment"]},
+    "packet_id": {"type": "string", "description": "<article_id>|e<event_index>|<company_id>|a<attempt>, or <article_id>|indirect|a<attempt>"},
+    "record_kind": {"enum": ["event_company", "article_sentiment", "indirect_relevance"]},
     "article_id": {"type": ["string", "integer"]},
     "company_id": {"type": ["string", "null"]},
     "event_index": {"type": ["integer", "null"]},
@@ -39,6 +39,7 @@
     },
     "versions": {"type": "object", "description": "model_name, model_version, prompt_version, codebook_version, laya_model_id, laya_model_version, laya_prompt_version"},
     "attempt_count": {"type": "integer", "minimum": 0},
-    "input_errors": {"type": "array", "items": {"$ref": "guardrail_evaluation_report.schema.json#/$defs/error"}}
+    "input_errors": {"type": "array", "items": {"$ref": "guardrail_evaluation_report.schema.json#/$defs/error"}},
+    "indirect": {"type": ["object", "null"], "description": "Indirect-news record: relevance_score (0-5), scope (market|sector|exposure|company|none), architecture_id, p7_applied, review_triggered, versions"}
   }
 }

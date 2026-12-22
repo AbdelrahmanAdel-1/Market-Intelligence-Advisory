@@ -62,6 +62,12 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
         evidence = []
         if p.event and isinstance(p.event.get("evidence_text"), str):
             evidence.append(p.event["evidence_text"])
+        g2 = next((r for r in results if r.guardrail == "G2"), None)
+        track = {"event_company": "direct", "indirect_relevance": "indirect"}.get(p.record_kind, "sentiment_only")
+        ind = None
+        if p.indirect is not None:
+            ind = {k: p.indirect.get(k) for k in ("relevance_score", "scope", "architecture_id", "p7_applied",
+                                                   "review_triggered") if k in p.indirect}
         rep = GuardrailEvaluationReport(
             packet_id=p.packet_id, article_id=p.article_id, company_id=p.company_id, event_index=p.event_index,
             record_kind=p.record_kind, results=results, errors=all_errors,
@@ -77,6 +83,8 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
             vector_9d=build_vector_9d(p, cfg), versions={**p.versions, "schema_profile": cfg["active_schema_profile"]},
             config_version=cfg["config_version"], config_hash=cfg.get("_config_hash", ""),
             evaluated_at=datetime.now(timezone.utc).isoformat(),
+            canonical_company_id=(g2.details.get("canonical_company_id") if g2 else None),
+            news_track=track, indirect_output=ind,
         )
         reports.append(rep)
         audit.log("packet_evaluated", packet_id=p.packet_id, article_id=p.article_id, company_id=p.company_id,

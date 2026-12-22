@@ -1,5 +1,5 @@
 """
-Evaluation metrics. Formulas: docs/nlp/evaluation_layer/EVALUATION_METRICS_REFERENCE.md.
+Evaluation metrics. Formulas: docs/nlp/evaluation_layer/README.md ("Metrics") and the docstrings below.
 
 Label-free metrics describe what the guardrails saw. They are NOT accuracy: a PASS means the
 prediction met every mandatory check, not that it is right. Label-based metrics need human

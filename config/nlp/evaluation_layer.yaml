@@ -4,10 +4,10 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v0.1.0-provisional
+config_version: evaluation-layer-config-v0.2.0-provisional
 
 # Which upstream output schema the Qwen/LLM event records follow. Microsoft Loop holds
-# three different versions (see docs/nlp/evaluation_layer/EVALUATION_LAYER_ARCHITECTURE_MAPPING.md).
+# three different versions (see docs/nlp/evaluation_layer/README.md, "Key decisions").
 # The team has not yet said which one is final, so this is a choice, not a fact.
 active_schema_profile: qwen35_9b_pilot
 
@@ -89,17 +89,13 @@ guardrails:
   G5_financial_logic:
     enabled: true
     mandatory: true
-    # Arabic cue lists are a small, provisional lexicon. Expand with labelled data.
-    positive_cues: ["ارتفاع صافي", "ارتفاع أرباح", "ارتفاع ارباح", "نمو أرباح", "نمو ارباح",
-                    "زيادة صافي الربح", "زيادة الأرباح", "زيادة الارباح", "قفزة في أرباح",
-                    "تحقيق أرباح", "تحقيق ارباح", "تحول إلى الربحية", "تحول الى الربحية"]
-    negative_cues: ["خسائر", "خسارة", "تراجع صافي", "تراجع أرباح", "تراجع ارباح",
-                    "انخفاض صافي", "انخفاض أرباح", "انخفاض ارباح", "هبوط أرباح", "هبوط ارباح",
-                    "تقلص أرباح", "تقلص ارباح"]
-    # Whole words only (matched against word tokens, so "لا" does not hit "خلال").
-    negation_cues: ["لم", "لن", "لا", "ليس", "ليست", "غير", "دون", "عدم"]
-    # Event types whose direction cannot be read from profit/loss wording.
-    financial_event_types: [financial_results, earnings, financial_guidance]
+    # Context-aware rule engine (financial_logic.py, rules FL-01..FL-16): financial variable +
+    # direction of change + negation / modality / condition / relation / exposure.
+    # Only a HARD-rule contradiction fails; soft contradictions and ambiguity are flags.
+    # `lexicon` overrides/extends the built-in Arabic lexicon (keys: variables, directions,
+    # variable_extra_directions, turnaround, negation, modality, conditional, window_tokens,
+    # negation_window_tokens). null = built-in lexicon (provisional, small).
+    lexicon: null
   G6_confidence:
     enabled: true
     mandatory: true
@@ -109,7 +105,12 @@ guardrails:
     enabled: true
     mandatory: true
     market_timezone: Africa/Cairo
-    session_cutoff_local: "14:30"        # repo rule: news after 14:30 Cairo counts for next session
+    # Ranking cutoff (repo rule, config/settings.yaml market.session_close and R__views.sql):
+    # published before 14:30 Cairo on a trading day -> that session; at/after -> next session.
+    session_cutoff_local: "14:30"        # provisional: the actual EGX close differs by period/Ramadan
+    # Publication with a date but no time cannot be placed before the cutoff:
+    # next_session = conservative (same-day effective date is a look-ahead error); flag = record only.
+    date_only_policy: next_session
     assume_timezone_if_missing: Africa/Cairo
     require_effective_trade_date: true
     # Same story at a different article_id (same evidence + company + event type) -> flag only.
@@ -117,6 +118,59 @@ guardrails:
   G8_monitoring:
     enabled: true
     mandatory: false
+
+# ---------------------------------------------------------------------------
+# Generation budget for the UPSTREAM Direct-news Qwen event extraction (NLP Level 1). Recorded here
+# so the extractor and the Evaluation Layer share one versioned value; the extractor itself lives
+# in the team notebook. Short tasks (Indirect relevance / scope) keep their frozen Phase-4 budgets.
+# Evidence (P06): at num_predict 900, 14/15 previously failed articles stopped with
+# done_reason=length; prompts used 1.2k-2.0k tokens, so num_ctx must hold prompt + output.
+# ---------------------------------------------------------------------------
+upstream_generation:
+  direct_event_extraction:
+    num_predict: 4096          # was 900 in the smoke harness
+    num_ctx: 8192              # >= prompt tokens (~2k) + num_predict
+    truncation_signal: done_reason == "length"   # passed to G1 as model_output_truncated
+
+# ---------------------------------------------------------------------------
+# Which guardrails apply to which record kind (P10). mandatory | optional | not_applicable.
+# Omitted = use guardrails.<G>.mandatory. not_applicable never blocks; a mandatory guardrail
+# that could not be evaluated never passes (decision engine rule 4).
+#   event_company       Direct news: one (article, event, company) 9D packet (Qwen + Laya)
+#   article_sentiment   Laya-only record (no event extracted)
+#   indirect_relevance  Indirect news: relevance_score 0-5 + scope (frozen Phase-4 architecture)
+# ---------------------------------------------------------------------------
+guardrail_applicability:
+  event_company: {}
+  article_sentiment: {G2: not_applicable, G3: not_applicable, G5: not_applicable, G6: not_applicable}
+  indirect_relevance: {G1: mandatory, G2: not_applicable, G3: not_applicable, G4: not_applicable,
+                       G5: optional, G6: not_applicable, G7: mandatory, G8: optional}
+
+# Indirect-news contract (Phase-4 frozen configurations; no model selection here).
+indirect_profile:
+  relevance_scores: [0, 1, 2, 3, 4, 5]
+  scopes: [market, sector, exposure, company, none]
+  architectures: [qwen_independent_p7, qwen_gemma_review_p7]
+  # P7 post-processing, applied upstream: score <= 1 and scope in {market, sector, exposure} -> none.
+  p7: {max_score_for_none: 1, scopes_forced_to_none: [market, sector, exposure]}
+
+# Historical EGX trading calendar for G7 (trading_calendar.py). No library ships an EGX
+# calendar; sessions come from observed market data (PostgreSQL trading_calendar or a CSV
+# export of it). source: none -> G7 uses a calendar-free lower bound and flags no_trading_calendar.
+trading_calendar:
+  source: none                  # none | csv
+  csv_path: null                # relative to the working directory, e.g. data/processed/trading_calendar.csv
+  date_column: null             # default: trade_date, else date
+  official_holidays_csv: null   # optional list of verified holidays (one date per row)
+  timezone: Africa/Cairo        # IANA history via zoneinfo (no retroactive DST)
+  weekend_days: [4, 5]          # Python weekday numbers: Friday, Saturday
+  ranking_cutoff: "14:30"       # keep equal to G7 session_cutoff_local
+  coverage_start: null          # default: first observed session
+  coverage_end: null            # default: last observed session
+  # Session hours are informative only (not used for eligibility). Provisional: EGX hours
+  # changed over time and are shorter in Ramadan; no verified historical schedule is loaded.
+  session_hours:
+    - {from: null, to: null, open: "10:00", close: "14:30", provisional: true}
 
 # ---------------------------------------------------------------------------
 # Decision engine (deterministic). Order: REJECT rules, then REVIEW, then PASS.
@@ -136,8 +190,9 @@ decision:
 provisional_values:
   - guardrails.G1_schema.probability_sum_tolerance
   - guardrails.G3_evidence_grounding.min_evidence_chars
-  - guardrails.G5_financial_logic.positive_cues
-  - guardrails.G5_financial_logic.negative_cues
+  - guardrails.G5_financial_logic.lexicon
+  - guardrails.G7_temporal_and_duplicates.session_cutoff_local
+  - trading_calendar.session_hours
   - guardrails.G6_confidence.min_confidence
   - schema_profiles.qwen35_9b_pilot.intensity_numeric_map
   - active_schema_profile

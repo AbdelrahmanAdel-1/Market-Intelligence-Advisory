@@ -16,6 +16,8 @@ GUARDRAIL_KEYS = (
     "G5_financial_logic", "G6_confidence", "G7_temporal_and_duplicates", "G8_monitoring",
 )
 NEVER_MANDATORY = ("G4_independent_signals", "G8_monitoring")
+GUARDRAIL_NAMES = tuple(k.split("_")[0] for k in GUARDRAIL_KEYS)
+RECORD_KINDS = ("event_company", "article_sentiment", "indirect_relevance")
 
 
 class ConfigError(ValueError):
@@ -72,6 +74,23 @@ def validate_config(cfg: Any) -> dict:
     parts = cutoff.split(":")
     _require(len(parts) == 2 and all(p.isdigit() for p in parts) and int(parts[0]) < 24 and int(parts[1]) < 60,
              "G7 session_cutoff_local must look like HH:MM")
+    _require(g["G7_temporal_and_duplicates"].get("date_only_policy", "next_session") in ("next_session", "flag"),
+             "G7 date_only_policy must be next_session or flag")
+    app = cfg.get("guardrail_applicability") or {}
+    _require(isinstance(app, dict), "guardrail_applicability must be a mapping")
+    for kind, rules in app.items():
+        _require(kind in RECORD_KINDS, f"guardrail_applicability: unknown record kind {kind!r}")
+        for gname, rule in (rules or {}).items():
+            _require(gname in GUARDRAIL_NAMES, f"guardrail_applicability.{kind}: unknown guardrail {gname!r}")
+            _require(rule in ("mandatory", "optional", "not_applicable"),
+                     f"guardrail_applicability.{kind}.{gname} must be mandatory, optional or not_applicable")
+            _require(not (gname in ("G4", "G8") and rule == "mandatory"),
+                     f"guardrail_applicability.{kind}.{gname} cannot be mandatory")
+        _require((rules or {}).get("G8") != "not_applicable", f"guardrail_applicability.{kind}: G8 must stay")
+    cal = cfg.get("trading_calendar") or {}
+    _require(cal.get("source", "none") in ("none", "csv"), "trading_calendar.source must be none or csv")
+    if cal.get("source") == "csv":
+        _require(bool(cal.get("csv_path")), "trading_calendar.csv_path is required when source is csv")
     d = cfg["decision"]
     mca = d.get("max_correction_attempts")
     _require(isinstance(mca, int) and not isinstance(mca, bool) and mca >= 0,
