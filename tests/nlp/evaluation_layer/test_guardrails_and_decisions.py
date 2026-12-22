@@ -1,0 +1,208 @@
+import math
+
+import pytest
+
+from el_helpers import CID, EVIDENCE, make_article, make_company, make_event, make_laya, packets_for
+from egx_mi.nlp.evaluation_layer.contracts import Decision
+from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
+
+
+def run(cfg, ctx, packets, **ctx_extra):
+    return evaluate_packets(packets, cfg, {**ctx, **ctx_extra})
+
+
+def status(rep, g):
+    return next(r.status.value for r in rep.results if r.guardrail == g)
+
+
+def codes(rep):
+    return {e.code for e in rep.errors}
+
+
+def test_valid_packet_passes_with_9d_vector(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for())
+    assert rep.decision == Decision.PASS and rep.enters_level2
+    assert [status(rep, g) for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")] == \
+        ["pass", "pass", "pass", "pass", "pass", "pass", "pass", "logged"]
+    v = rep.vector_9d
+    assert v["D1_sentiment_polarity"] == "positive" and v["D2_sentiment_intensity"] == 0.66
+    assert v["D3_event_type"] == "dividend" and v["D5_time_horizon"] == "short" and v["D6_confidence"] == 0.9
+    assert (v["D7_positive_probability"], v["D8_negative_probability"], v["D9_neutral_probability"]) == (0.7, 0.1, 0.2)
+
+
+@pytest.mark.parametrize("bad", [-1, 6, 2.5, True, float("nan"), float("inf"), "0.7"])
+def test_invalid_confidence_is_schema_failure(cfg, ctx, bad):
+    [rep] = run(cfg, ctx, packets_for(make_event(confidence=bad)))
+    assert status(rep, "G1") == "fail" and "invalid_range" in codes(rep)
+    assert status(rep, "G6") == "not_evaluated"          # never silently passed
+    assert rep.decision == Decision.REVIEW and not rep.enters_level2
+    assert rep.vector_9d["D6_confidence"] is None
+
+
+@pytest.mark.parametrize("field,value", [("time_horizon", "forever"), ("impact_scope", "galaxy"),
+                                         ("event_type", "lottery")])
+def test_invalid_category(cfg, ctx, field, value):
+    [rep] = run(cfg, ctx, packets_for(make_event(**{field: value})))
+    assert "invalid_category" in codes(rep) and rep.decision == Decision.REVIEW
+
+
+def test_invalid_model_json_is_recoverable(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(output='{"events": [ {"event_type": '))
+    assert "invalid_model_json" in codes(rep) and rep.decision == Decision.REVIEW
+
+
+def test_missing_article_id_is_rejected_as_invalid_data(cfg, ctx):
+    art = make_article()
+    del art["article_id"]
+    [rep] = run(cfg, ctx, packets_for(article=art))
+    assert rep.decision == Decision.REJECT and rep.reason_type == "invalid_data"
+
+
+def test_duplicate_packet_rejected_first_kept(cfg, ctx):
+    reps = run(cfg, ctx, packets_for() + packets_for())
+    assert [r.decision for r in reps] == [Decision.PASS, Decision.REJECT]
+    assert "duplicate_packet" in codes(reps[1])
+
+
+def test_same_company_twice_in_event(cfg, ctx):
+    ev = make_event(affected_companies=[make_company(), make_company()])
+    reps = run(cfg, ctx, packets_for(ev))
+    assert "duplicate_company_in_event" in codes(reps[0]) and reps[0].decision == Decision.REVIEW
+    assert reps[1].decision == Decision.REJECT
+
+
+@pytest.mark.parametrize("pol,inten", [("neutral", "weak"), ("positive", "not_applicable")])
+def test_polarity_intensity_contradiction(cfg, ctx, pol, inten):
+    [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity=pol, sentiment_intensity=inten)))
+    assert "polarity_intensity_mismatch" in codes(rep)
+
+
+def test_numeric_intensity_profile(cfg, ctx):
+    cfg["active_schema_profile"] = "llm_poc_numeric"
+    ev = {"event_type": "dividends", "event_status": "proposed", "evidence_text": EVIDENCE, "time_horizon": "short",
+          "confidence": 0.7, "affected_companies": [{"company_id": CID, "sentiment_polarity": "neutral",
+                                                     "sentiment_intensity": 0.0}]}
+    [ok] = run(cfg, ctx, packets_for(ev, laya=None))
+    assert ok.decision == Decision.PASS
+    [bad] = run(cfg, ctx, packets_for(dict(ev, affected_companies=[{"company_id": CID, "sentiment_polarity": "positive",
+                                                                    "sentiment_intensity": 0.0}]), laya=None))
+    assert "polarity_intensity_mismatch" in codes(bad)
+
+
+def test_laya_probability_errors(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(laya=make_laya(0.7, 0.3, 0.2)))
+    assert "probabilities_do_not_sum_to_one" in codes(rep)
+    [rep] = run(cfg, ctx, packets_for(laya=make_laya(0.1, 0.8, 0.1)))      # label says positive
+    assert "label_probability_mismatch" in codes(rep)
+    [rep] = run(cfg, ctx, packets_for(laya=make_laya(float("nan"), 0.5, 0.5)))
+    assert "invalid_probability" in codes(rep)
+
+
+def test_laya_qwen_conflict_is_flag_not_rejection(cfg, ctx):
+    lay = make_laya(0.1, 0.8, 0.1, predicted_sentiment="negative")
+    [rep] = run(cfg, ctx, packets_for(laya=lay))
+    assert status(rep, "G4") == "flag" and "laya_qwen_opposite_direction" in rep.conflict_flags
+    assert rep.decision == Decision.PASS
+    assert rep.vector_9d["D1_sentiment_polarity"] == "positive"     # no cross-model correction
+
+
+def test_missing_laya_means_g4_not_evaluated(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(laya=None))
+    assert status(rep, "G4") == "not_evaluated" and rep.decision == Decision.PASS
+    assert rep.vector_9d["D7_positive_probability"] is None
+
+
+def test_evidence_not_in_article(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(make_event(evidence_text="هذه الجملة غير موجودة في نص الخبر الأصلي")))
+    assert "evidence_not_in_article" in codes(rep) and rep.decision == Decision.REVIEW
+
+
+def test_financial_direction_contradiction(cfg, ctx):
+    ev_text = "تراجع صافي أرباح الشركة خلال الربع الأول"
+    art = make_article(article_text="خبر\n" + ev_text + " مقارنة بالعام الماضي")
+    [rep] = run(cfg, ctx, packets_for(make_event(evidence_text=ev_text, event_type="financial_results"), article=art))
+    assert "financial_direction_contradiction" in codes(rep) and rep.decision == Decision.REVIEW
+
+
+def test_negated_cue_is_only_flagged(cfg, ctx):
+    ev_text = "لم تحقق الشركة خسائر خلال الربع الأول من العام"
+    art = make_article(article_text="خبر\n" + ev_text)
+    [rep] = run(cfg, ctx, packets_for(make_event(evidence_text=ev_text), article=art))
+    assert "negation_present" in rep.conflict_flags and rep.decision == Decision.PASS
+
+
+def test_company_not_in_candidates_is_recoverable(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(company=make_company(company_id="EGXCO_INVENTED")))
+    assert "company_not_in_candidates" in codes(rep) and rep.decision == Decision.REVIEW
+
+
+def test_alias_check(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(), company_aliases={CID: ["شركه لا تظهر"]})
+    assert "company_not_mentioned" in codes(rep)
+
+
+def test_low_confidence_never_overridden_and_high_confidence_does_not_rescue(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(make_event(confidence=0.2)))
+    assert "low_confidence" in codes(rep) and rep.decision == Decision.REVIEW
+    [rep] = run(cfg, ctx, packets_for(make_event(confidence=1.0, evidence_text="نص غير موجود في المقال إطلاقا")))
+    assert rep.decision == Decision.REVIEW
+
+
+def test_budget_exhausted_becomes_unresolved_reject(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(make_event(confidence=0.2), attempt=2))
+    assert rep.decision == Decision.REJECT and rep.reason_type == "unresolved_prediction"
+
+
+def test_temporal_rules(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(article=make_article(published_at="2027-01-01T10:00:00+02:00",
+                                                           effective_trade_date="2027-01-01")))
+    assert "published_in_future" in codes(rep) and rep.decision == Decision.REJECT
+    # 15:00 Cairo is after the 14:30 cutoff, so the same day is look-ahead
+    [rep] = run(cfg, ctx, packets_for(article=make_article(published_at="2021-09-01T15:00:00+02:00")))
+    assert "effective_date_lookahead" in codes(rep) and rep.reason_type == "invalid_data"
+    [rep] = run(cfg, ctx, packets_for(article=make_article(published_at="not a date")))
+    assert "invalid_published_at" in codes(rep)
+    [rep] = run(cfg, ctx, packets_for(), decision_cutoff=make_dt("2021-08-31T00:00:00+02:00"))
+    assert "after_decision_cutoff" in codes(rep)
+
+
+def make_dt(s):
+    from datetime import datetime
+    return datetime.fromisoformat(s)
+
+
+def test_missing_mandatory_input_is_not_a_pass(cfg, ctx):
+    [rep] = run(cfg, ctx, packets_for(article=make_article(company_ids=[])))
+    assert status(rep, "G2") == "not_evaluated" and rep.decision == Decision.REVIEW
+    assert rep.reason_type == "incomplete_evaluation"
+
+
+def test_empty_events_with_laya_gives_sentiment_packet(cfg, ctx):
+    pk = packets_for(output={"events": []})
+    assert len(pk) == 1 and pk[0].record_kind == "article_sentiment"
+    [rep] = run(cfg, ctx, pk)
+    assert rep.decision == Decision.PASS and status(rep, "G3") == "not_applicable"
+    assert packets_for(output={"events": []}, laya=None) == []
+
+
+def test_external_impact_may_have_no_company(cfg, ctx):
+    ev = make_event(event_type="external_impact", affected_companies=[])
+    [rep] = run(cfg, ctx, packets_for(ev))
+    assert "missing_affected_companies" not in codes(rep)
+    [rep] = run(cfg, ctx, packets_for(make_event(affected_companies=[])))
+    assert "missing_affected_companies" in codes(rep)
+
+
+def test_disabled_guardrail_reports_not_evaluated(cfg, ctx):
+    cfg["guardrails"]["G5_financial_logic"]["enabled"] = False
+    [rep] = run(cfg, ctx, packets_for())
+    assert status(rep, "G5") == "not_evaluated"
+
+
+def test_empty_input(cfg, ctx):
+    assert run(cfg, ctx, []) == []
+
+
+def test_nan_is_not_finite():
+    from egx_mi.nlp.evaluation_layer.guardrails import in_unit_interval, is_finite_number
+    assert not is_finite_number(math.nan) and not is_finite_number(True) and in_unit_interval(0) and in_unit_interval(1.0)

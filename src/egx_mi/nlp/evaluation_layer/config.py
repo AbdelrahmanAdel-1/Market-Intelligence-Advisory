@@ -1,0 +1,117 @@
+"""Load and validate the Evaluation Layer configuration (config/nlp/evaluation_layer.yaml)."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[4] / "config" / "nlp" / "evaluation_layer.yaml"
+
+GUARDRAIL_KEYS = (
+    "G1_schema", "G2_target_grounding", "G3_evidence_grounding", "G4_independent_signals",
+    "G5_financial_logic", "G6_confidence", "G7_temporal_and_duplicates", "G8_monitoring",
+)
+NEVER_MANDATORY = ("G4_independent_signals", "G8_monitoring")
+
+
+class ConfigError(ValueError):
+    """The configuration file is missing, unreadable or inconsistent."""
+
+
+def _require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise ConfigError(msg)
+
+
+def _is_number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def validate_config(cfg: Any) -> dict:
+    _require(isinstance(cfg, dict), "config must be a mapping")
+    for key in ("config_version", "active_schema_profile", "schema_profiles", "guardrails", "decision"):
+        _require(key in cfg, f"config is missing '{key}'")
+    profiles = cfg["schema_profiles"]
+    _require(isinstance(profiles, dict) and profiles, "schema_profiles must be a non-empty mapping")
+    _require(cfg["active_schema_profile"] in profiles,
+             f"active_schema_profile '{cfg['active_schema_profile']}' is not defined")
+    for name, prof in profiles.items():
+        _require(isinstance(prof, dict), f"profile {name} must be a mapping")
+        for k in ("event_types", "time_horizons", "sentiment_polarities", "sentiment_intensity_kind",
+                  "required_event_fields", "required_company_fields"):
+            _require(k in prof, f"profile {name} is missing '{k}'")
+        _require(prof["sentiment_intensity_kind"] in ("categorical", "numeric"),
+                 f"profile {name}: sentiment_intensity_kind must be categorical or numeric")
+        if prof["sentiment_intensity_kind"] == "categorical":
+            _require(isinstance(prof.get("sentiment_intensities"), list),
+                     f"profile {name}: categorical intensity needs sentiment_intensities")
+    g = cfg["guardrails"]
+    _require(isinstance(g, dict), "guardrails must be a mapping")
+    for key in GUARDRAIL_KEYS:
+        _require(key in g and isinstance(g[key], dict), f"guardrails.{key} is missing")
+        _require(isinstance(g[key].get("enabled"), bool), f"guardrails.{key}.enabled must be true/false")
+        _require(isinstance(g[key].get("mandatory"), bool), f"guardrails.{key}.mandatory must be true/false")
+    for key in NEVER_MANDATORY:
+        _require(not g[key]["mandatory"],
+                 f"guardrails.{key} cannot be mandatory (architecture: flag/logging only)")
+    _require(g["G8_monitoring"]["enabled"], "G8_monitoring must stay enabled (traceability)")
+    tol = g["G1_schema"].get("probability_sum_tolerance")
+    _require(_is_number(tol) and 0 <= tol < 1, "G1 probability_sum_tolerance must be in [0, 1)")
+    mc = g["G6_confidence"].get("min_confidence")
+    _require(_is_number(mc) and 0 <= mc <= 1, "G6 min_confidence must be in [0, 1]")
+    _require(g["G3_evidence_grounding"].get("match_mode") in ("exact", "whitespace_normalized"),
+             "G3 match_mode must be exact or whitespace_normalized")
+    mec = g["G3_evidence_grounding"].get("min_evidence_chars")
+    _require(isinstance(mec, int) and not isinstance(mec, bool) and mec >= 0,
+             "G3 min_evidence_chars must be a non-negative integer")
+    cutoff = str(g["G7_temporal_and_duplicates"].get("session_cutoff_local", ""))
+    parts = cutoff.split(":")
+    _require(len(parts) == 2 and all(p.isdigit() for p in parts) and int(parts[0]) < 24 and int(parts[1]) < 60,
+             "G7 session_cutoff_local must look like HH:MM")
+    d = cfg["decision"]
+    mca = d.get("max_correction_attempts")
+    _require(isinstance(mca, int) and not isinstance(mca, bool) and mca >= 0,
+             "decision.max_correction_attempts must be a non-negative integer")
+    _require(isinstance(d.get("allow_review_to_level2"), bool), "decision.allow_review_to_level2 must be true/false")
+    return cfg
+
+
+def config_hash(cfg: dict) -> str:
+    blob = json.dumps(cfg, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()[:16]
+
+
+def load_config(path: str | Path | None = None, overrides: dict | None = None) -> dict:
+    """Read, merge overrides into, and validate the YAML config. Raises ConfigError."""
+    p = Path(path) if path else DEFAULT_CONFIG_PATH
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(f"cannot read config {p}: {exc}") from exc
+    try:
+        cfg = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"config {p} is not valid YAML: {exc}") from exc
+    cfg = copy.deepcopy(cfg)
+    if overrides:
+        _deep_merge(cfg, overrides)
+    validate_config(cfg)
+    cfg["_config_hash"] = config_hash({k: v for k, v in cfg.items() if not k.startswith("_")})
+    cfg["_config_path"] = str(p)
+    return cfg
+
+
+def _deep_merge(base: dict, extra: dict) -> None:
+    for k, v in extra.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _deep_merge(base[k], v)
+        else:
+            base[k] = v
+
+
+def active_profile(cfg: dict) -> dict:
+    return cfg["schema_profiles"][cfg["active_schema_profile"]]

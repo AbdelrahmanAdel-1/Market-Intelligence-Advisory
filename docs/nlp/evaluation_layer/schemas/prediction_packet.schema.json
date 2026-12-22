@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "egx_mi/nlp/evaluation_layer/prediction_packet.schema.json",
+  "title": "Prediction Packet (input of the Evaluation & Guardrail Layer)",
+  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets. One packet per (article, event, affected company), or one Laya-only article_sentiment packet. Values are carried as produced upstream; validity is judged by G1, not by this schema.",
+  "type": "object",
+  "required": ["packet_id", "record_kind", "article_id", "article", "versions", "attempt_count"],
+  "properties": {
+    "packet_id": {"type": "string", "description": "<article_id>|e<event_index>|<company_id>|a<attempt>"},
+    "record_kind": {"enum": ["event_company", "article_sentiment"]},
+    "article_id": {"type": ["string", "integer"]},
+    "company_id": {"type": ["string", "null"]},
+    "event_index": {"type": ["integer", "null"]},
+    "news_type": {"type": ["string", "null"]},
+    "article": {
+      "type": "object",
+      "properties": {
+        "article_text": {"type": "string"},
+        "published_at": {"type": ["string", "null"], "description": "ISO-8601; naive values are read as Africa/Cairo"},
+        "available_at": {"type": ["string", "null"], "description": "collected_at / scraped_at"},
+        "effective_trade_date": {"type": ["string", "null"], "format": "date"},
+        "source": {"type": ["string", "null"]},
+        "url": {"type": ["string", "null"]},
+        "content_hash": {"type": ["string", "null"]},
+        "candidate_company_ids": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "event": {
+      "type": ["object", "null"],
+      "description": "Raw event from Qwen/LLM. Profile qwen35_9b_pilot: event_type, event_description, impact_subject[], impact_scope, time_horizon, confidence, evidence_text, affected_companies[]."
+    },
+    "company": {
+      "type": ["object", "null"],
+      "description": "Raw affected company: company_id, relation, sentiment_polarity, sentiment_intensity."
+    },
+    "laya": {
+      "type": ["object", "null"],
+      "description": "Laya final_article_sentiment record: sentiment_positive_probability, sentiment_negative_probability, sentiment_neutral_probability, predicted_sentiment, model_id, model_version, prompt_version, processing_status."
+    },
+    "versions": {"type": "object", "description": "model_name, model_version, prompt_version, codebook_version, laya_model_id, laya_model_version, laya_prompt_version"},
+    "attempt_count": {"type": "integer", "minimum": 0},
+    "input_errors": {"type": "array", "items": {"$ref": "guardrail_evaluation_report.schema.json#/$defs/error"}}
+  }
+}

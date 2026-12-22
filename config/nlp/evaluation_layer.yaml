@@ -1,0 +1,148 @@
+# Evaluation & Guardrail Layer configuration (EGX Insight, Figure 3).
+#
+# Every value marked `provisional: true` (or listed under `provisional_values`) has NOT
+# been validated experimentally. The architecture requires "experimentally validated
+# thresholds" for G6; none exist yet, so these are placeholders to be replaced once
+# human-labelled data is available. Changing any value here = a new config_version.
+config_version: evaluation-layer-config-v0.1.0-provisional
+
+# Which upstream output schema the Qwen/LLM event records follow. Microsoft Loop holds
+# three different versions (see docs/nlp/evaluation_layer/EVALUATION_LAYER_ARCHITECTURE_MAPPING.md).
+# The team has not yet said which one is final, so this is a choice, not a fact.
+active_schema_profile: qwen35_9b_pilot
+
+schema_profiles:
+  # Loop page "Expected Qwen Output" (Qwen3.5-9B pilot, v1_inferred_horizon / v4_effect_duration).
+  qwen35_9b_pilot:
+    event_types: [financial_results, financial_guidance, dividend, capital_change, financing,
+                  contract, product_pricing, operations, investment_expansion, merger_acquisition,
+                  ownership_change, regulatory_legal, management_governance, external_impact]
+    event_statuses: null            # not part of this profile
+    time_horizons: [short, medium, long, unclear]
+    impact_scopes: [firm_level, industry_level, economy_level]
+    # Loop says "the 18 impact subjects below" but the list is not on the page.
+    # null = codes are format-checked only (non-empty snake_case strings), not against a list.
+    impact_subjects: null
+    news_types: [direct, indirect]
+    relations: [direct, indirect]
+    sentiment_polarities: [positive, negative, neutral]
+    sentiment_intensity_kind: categorical
+    sentiment_intensities: [weak, moderate, strong, not_applicable]
+    neutral_intensity: not_applicable
+    # Fields that must be present on every event / affected company.
+    required_event_fields: [event_type, event_description, impact_subject, time_horizon,
+                            confidence, evidence_text, affected_companies]
+    required_company_fields: [company_id, relation, sentiment_polarity, sentiment_intensity]
+    # Only external_impact may have no affected company.
+    empty_companies_allowed_for: [external_impact]
+    # Intensity used for the numeric D2 dimension when the profile is categorical.
+    # Ordinal encoding only, NOT a calibrated magnitude.
+    intensity_numeric_map: {not_applicable: 0.0, weak: 0.33, moderate: 0.66, strong: 1.0}
+
+  # Loop page "Expected Output from the LLM" (POC schema with numeric intensity).
+  llm_poc_numeric:
+    event_types: [earnings, capital_increase, capital_decrease, dividends, acquisition,
+                  sale_of_stake, financing, project, board_decision, regulatory_approval,
+                  analysis_financial, stock_exchange_decision, other]
+    event_statuses: [proposed, announced, approved, completed, cancelled, rejected, unclear]
+    time_horizons: [short, medium, long]
+    impact_scopes: [firm_level]
+    impact_subjects: null
+    news_types: [direct]
+    relations: null
+    sentiment_polarities: [positive, negative, neutral]
+    sentiment_intensity_kind: numeric
+    sentiment_intensities: null
+    neutral_intensity: 0.0
+    required_event_fields: [event_type, event_status, evidence_text, time_horizon, confidence,
+                            affected_companies]
+    required_company_fields: [company_id, sentiment_polarity, sentiment_intensity]
+    empty_companies_allowed_for: []
+    intensity_numeric_map: null
+
+# ---------------------------------------------------------------------------
+# Guardrails. `mandatory: true` means a failure blocks PASS.
+# G4 and G8 are never mandatory: G4 only flags conflicts (no cross-model correction),
+# G8 is a logging mechanism, not a correctness test (architecture, Figure 3).
+# ---------------------------------------------------------------------------
+guardrails:
+  G1_schema:
+    enabled: true
+    mandatory: true
+    probability_sum_tolerance: 0.02      # provisional
+  G2_target_grounding:
+    enabled: true
+    mandatory: true
+    # Is the company name/ticker found in the article text (via the alias table)?
+    # Only checked when aliases are supplied. A miss is recoverable (REVIEW), not REJECT.
+    require_alias_in_text: true
+  G3_evidence_grounding:
+    enabled: true
+    mandatory: true
+    match_mode: whitespace_normalized    # exact | whitespace_normalized
+    min_evidence_chars: 15               # provisional
+  G4_independent_signals:
+    enabled: true
+    mandatory: false
+    # A Laya-vs-Qwen opposite direction is recorded as a conflict flag only.
+    conflict_blocks_pass: false
+  G5_financial_logic:
+    enabled: true
+    mandatory: true
+    # Arabic cue lists are a small, provisional lexicon. Expand with labelled data.
+    positive_cues: ["ارتفاع صافي", "ارتفاع أرباح", "ارتفاع ارباح", "نمو أرباح", "نمو ارباح",
+                    "زيادة صافي الربح", "زيادة الأرباح", "زيادة الارباح", "قفزة في أرباح",
+                    "تحقيق أرباح", "تحقيق ارباح", "تحول إلى الربحية", "تحول الى الربحية"]
+    negative_cues: ["خسائر", "خسارة", "تراجع صافي", "تراجع أرباح", "تراجع ارباح",
+                    "انخفاض صافي", "انخفاض أرباح", "انخفاض ارباح", "هبوط أرباح", "هبوط ارباح",
+                    "تقلص أرباح", "تقلص ارباح"]
+    # Whole words only (matched against word tokens, so "لا" does not hit "خلال").
+    negation_cues: ["لم", "لن", "لا", "ليس", "ليست", "غير", "دون", "عدم"]
+    # Event types whose direction cannot be read from profit/loss wording.
+    financial_event_types: [financial_results, earnings, financial_guidance]
+  G6_confidence:
+    enabled: true
+    mandatory: true
+    min_confidence: 0.5                  # provisional: no experimentally validated threshold yet
+    calibration: none                    # none = raw model confidence; no calibrator is fitted yet
+  G7_temporal_and_duplicates:
+    enabled: true
+    mandatory: true
+    market_timezone: Africa/Cairo
+    session_cutoff_local: "14:30"        # repo rule: news after 14:30 Cairo counts for next session
+    assume_timezone_if_missing: Africa/Cairo
+    require_effective_trade_date: true
+    # Same story at a different article_id (same evidence + company + event type) -> flag only.
+    flag_cross_article_duplicates: true
+  G8_monitoring:
+    enabled: true
+    mandatory: false
+
+# ---------------------------------------------------------------------------
+# Decision engine (deterministic). Order: REJECT rules, then REVIEW, then PASS.
+# REVIEW is terminal in this implementation: the Feedback Layer (Loop 1/Loop 2) is out
+# of scope, so REVIEW records are stored for human follow-up and never enter Level 2.
+# ---------------------------------------------------------------------------
+decision:
+  max_correction_attempts: 2            # architecture: Loop 1 allows at most two attempts
+  # Error classes that make data unrecoverable -> REJECT with reason type invalid_data.
+  unrecoverable_error_classes: [E5]
+  # Specific error codes that are always unrecoverable, whatever their class.
+  # A wrong company attribution is recoverable (REVIEW) per Figure 3, so it is not listed.
+  unrecoverable_error_codes: [missing_article_id, duplicate_packet, invalid_input_json]
+  # Optional policy from Figure 2: flagged (REVIEW) records may continue only if allowed.
+  allow_review_to_level2: false
+
+provisional_values:
+  - guardrails.G1_schema.probability_sum_tolerance
+  - guardrails.G3_evidence_grounding.min_evidence_chars
+  - guardrails.G5_financial_logic.positive_cues
+  - guardrails.G5_financial_logic.negative_cues
+  - guardrails.G6_confidence.min_confidence
+  - schema_profiles.qwen35_9b_pilot.intensity_numeric_map
+  - active_schema_profile
+
+reporting:
+  formats: [json, csv, xlsx, md]
+  # Fields never written to logs or reports.
+  redact_keys: [password, passwd, secret, token, api_key, apikey, dsn, pg_dsn, authorization]

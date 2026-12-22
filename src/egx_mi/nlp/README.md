@@ -21,6 +21,7 @@ news_articles ──► entity_linking.py ──► article_companies
 | `guardrails.py` | trust checks with recorded reasons | `passed_guardrails`, `guardrail_reasons` | first checks, thresholds TODO |
 | `review.py` | terminal labelling tool | `human_labels` | done |
 | `evaluation.py` | quality vs labels, without labels, and vs market returns | report in `docs/thesis/` | plan + SQL |
+| `evaluation_layer/` | Evaluation & Guardrail Layer (architecture Fig. 3): G1–G8, PASS/REVIEW/REJECT for the 9D Prediction Packet, reports + audit. See `docs/nlp/evaluation_layer/` | files (`level2_input.jsonl`, reports) | v0.1, provisional thresholds |
 
 Every model version gets a row in `nlp_models`. Exactly one is `is_active = true`; that one
 feeds Model B. Changing a prompt, checkpoint or threshold = a new version. Old results are kept.

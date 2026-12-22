@@ -1,0 +1,141 @@
+{
+  "run": {
+    "run_id": "3ce1a0847961",
+    "config_version": "evaluation-layer-config-v0.1.0-provisional",
+    "config_hash": "00a8dda8a6512521",
+    "schema_profile": "qwen35_9b_pilot",
+    "inputs": {
+      "articles": "docs\\nlp\\evaluation_layer\\examples\\articles.jsonl",
+      "extractions": "docs\\nlp\\evaluation_layer\\examples\\extractions.jsonl",
+      "laya": "docs\\nlp\\evaluation_layer\\examples\\laya.jsonl",
+      "labels": "None"
+    }
+  },
+  "metrics": {
+    "label_free": {
+      "n_packets": 3,
+      "n_articles_with_packets": 3,
+      "n_input_articles": 3,
+      "decisions": {
+        "PASS": 1,
+        "REVIEW": 1,
+        "REJECT": 1
+      },
+      "pass_rate": 0.3333333333333333,
+      "review_rate": 0.3333333333333333,
+      "reject_rate": 0.3333333333333333,
+      "reject_reason_types": {
+        "invalid_data": 1
+      },
+      "output_validity_rate": 1.0,
+      "article_coverage": 0.3333333333333333,
+      "evidence_grounding_rate": 1.0,
+      "financial_logic_violation_rate": 0.0,
+      "laya_qwen_direction_agreement_rate": 1.0,
+      "laya_qwen_opposite_direction_rate": 0.0,
+      "level2_records": 1,
+      "per_guardrail": {
+        "G1": {
+          "counts": {
+            "pass": 3
+          },
+          "evaluated": 3,
+          "failure_rate": 0.0,
+          "flag_rate": 0.0
+        },
+        "G2": {
+          "counts": {
+            "pass": 3
+          },
+          "evaluated": 3,
+          "failure_rate": 0.0,
+          "flag_rate": 0.0
+        },
+        "G3": {
+          "counts": {
+            "pass": 3
+          },
+          "evaluated": 3,
+          "failure_rate": 0.0,
+          "flag_rate": 0.0
+        },
+        "G4": {
+          "counts": {
+            "pass": 3
+          },
+          "evaluated": 3,
+          "failure_rate": 0.0,
+          "flag_rate": 0.0
+        },
+        "G5": {
+          "counts": {
+            "pass": 3
+          },
+          "evaluated": 3,
+          "failure_rate": 0.0,
+          "flag_rate": 0.0
+        },
+        "G6": {
+          "counts": {
+            "pass": 2,
+            "fail": 1
+          },
+          "evaluated": 3,
+          "failure_rate": 0.3333333333333333,
+          "flag_rate": 0.0
+        },
+        "G7": {
+          "counts": {
+            "pass": 1,
+            "fail": 1,
+            "flag": 1
+          },
+          "evaluated": 3,
+          "failure_rate": 0.3333333333333333,
+          "flag_rate": 0.3333333333333333
+        },
+        "G8": {
+          "counts": {
+            "logged": 3
+          },
+          "evaluated": 0,
+          "failure_rate": null,
+          "flag_rate": null
+        }
+      },
+      "error_codes": {
+        "effective_date_lookahead": 1,
+        "low_confidence": 1
+      },
+      "error_classes": {
+        "E4": 1,
+        "E5": 1
+      },
+      "flags": {
+        "same_story_other_article": 2
+      },
+      "confidence": {
+        "n": 3,
+        "mean": 0.7000000000000001,
+        "median": 0.9,
+        "min": 0.3,
+        "max": 0.9
+      },
+      "latency_seconds": {
+        "n": 3,
+        "mean": 2.5,
+        "median": 2.5,
+        "max": 3.0
+      },
+      "correction_success_rate": null,
+      "overcorrection_rate": null,
+      "feedback_metrics_note": "Feedback Layer (Loop 1/Loop 2) is out of scope: no corrections are made",
+      "note": "Label-free: describes guardrail outcomes, not verified accuracy.",
+      "articles_without_packets": 0
+    },
+    "label_based": {
+      "available": false,
+      "reason": "no human labels supplied; nothing is computed or estimated"
+    }
+  }
+}
