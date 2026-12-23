@@ -9,7 +9,7 @@
  */
 import "server-only";
 import { cacheLife } from "next/cache";
-import { httpSource } from "./adapters/http";
+import { httpRisk, httpSource } from "./adapters/http";
 import { mockSource } from "./adapters/mock";
 import type { ArticleQuery, ModelId, PeriodId } from "./schemas";
 import type { DataSource } from "./source";
@@ -116,6 +116,20 @@ export async function getDataQuality() {
   "use cache";
   cacheLife("hours");
   return source.getDataQuality();
+}
+
+// Daily risk ranking: real results, always from the API (PostgreSQL) whatever DATA_SOURCE is.
+// Not cached: a newly loaded run, or an API that was just started, shows on the next request.
+export async function getRiskSummary() {
+  return httpRisk.getRiskSummary();
+}
+
+export async function getRiskDay(date: string) {
+  return httpRisk.getRiskDay(date);
+}
+
+export async function getRiskExplanation(date: string) {
+  return httpRisk.getRiskExplanation(date);
 }
 
 export type * from "./schemas";

@@ -1,0 +1,223 @@
+"""/v1/risk-ranking: the daily risk ranking loaded by egx_mi.models.risk_daily.
+
+    uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000
+
+Read-only, and nothing is recomputed here. Only the dashboard's Next.js server calls it,
+so there is no CORS. `router` can be included in another app that sets ``app.state.dsn``.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Iterator
+from typing import Annotated, Literal
+
+import psycopg
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+from pydantic import BaseModel
+
+# Same label risk_daily writes (not imported: that would pull the model code into the API).
+MODEL_LABEL = "A_quant_only_risk_ranker"
+CONNECT_TIMEOUT_SECONDS = 5
+Light = Literal["red", "yellow", "green"]
+
+
+class Provenance(BaseModel):
+    kind: Literal["real"] = "real"
+    note: str = ("Real results: the price-only risk ranker, run on the POC snapshot of 15 companies. It ranks "
+                 "expected price swings over the next 20 sessions, not expected profit or loss.")
+    sources: list[str] = ["PostgreSQL: model_runs, predictions"]
+
+
+class PeriodResult(BaseModel):
+    first: dt.date
+    last: dt.date
+    dates: int
+    ndcgAt3: float
+    randomNdcgAt3: float
+    largeFallRate: dict[Light, float]
+
+
+class RiskSummary(BaseModel):
+    dates: list[dt.date]
+    horizonSessions: int
+    largeFall: float
+    development: PeriodResult
+    finalTest: PeriodResult
+
+
+class RiskRow(BaseModel):
+    rank: int
+    light: Light
+    ticker: str
+    nameEn: str | None
+    nameAr: str | None
+    reason: str
+    evidence: str
+    dailyMove20: float | None
+    actualRank: int | None
+    largestFall: float | None
+
+
+class RiskDay(BaseModel):
+    date: dt.date
+    rows: list[RiskRow]
+
+
+class ExplainGroup(BaseModel):
+    id: str
+    label: str
+    share: float  # of the model's total push, averaged over all days
+
+
+class ExplainFeature(BaseModel):
+    id: str
+    label: str
+    unit: Literal["pct", "egp"]
+    group: str
+    size: float  # average size of the push, in score units
+
+
+class Push(BaseModel):
+    feature: str
+    push: float  # added to the score, compared with that day's average company
+    place: int  # 1 = highest value among the companies that day
+    value: float
+    median: float  # of the companies that day
+
+
+class Note(BaseModel):
+    group: str
+    headline: str
+    evidence: str
+
+
+class CompanyExplanation(BaseModel):
+    rank: int
+    light: Light
+    ticker: str
+    reason: str
+    evidence: str
+    fromAverage: float  # score minus the day's average score; equals the sum of the pushes
+    pushes: list[Push]
+    notes: list[Note]
+
+
+class RiskExplanation(BaseModel):
+    date: dt.date
+    groups: list[ExplainGroup]
+    features: list[ExplainFeature]
+    companies: list[CompanyExplanation]
+
+
+class ExplanationEnvelope(BaseModel):
+    data: RiskExplanation
+    provenance: Provenance
+
+
+class SummaryEnvelope(BaseModel):
+    data: RiskSummary
+    provenance: Provenance
+
+
+class DayEnvelope(BaseModel):
+    data: RiskDay
+    provenance: Provenance
+
+
+router = APIRouter(prefix="/v1/risk-ranking", tags=["risk ranking"])
+
+
+def connection(request: Request) -> Iterator[psycopg.Connection]:
+    """One read-only connection per request."""
+    conn = psycopg.connect(request.app.state.dsn, row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT_SECONDS)
+    conn.read_only = True
+    conn.execute("SET statement_timeout = '10s'")
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+Connection = Annotated[psycopg.Connection, Depends(connection)]
+
+
+def light_for(rank: int, companies: int) -> Light:
+    return ("red", "yellow", "green")[min(2, (rank - 1) * 3 // companies)]
+
+
+def _period(raw: dict) -> PeriodResult:
+    return PeriodResult(first=raw["first"], last=raw["last"], dates=raw["dates"], ndcgAt3=raw["ndcg_at_3"],
+                        randomNdcgAt3=raw["random_ndcg_at_3"], largeFallRate=raw["large_fall_rate"])
+
+
+@router.get("")
+def summary(conn: Connection) -> SummaryEnvelope:
+    run = conn.execute(
+        "SELECT run_id, metrics, config->'horizon_sessions' AS horizon, config->'large_fall' AS large_fall "
+        "FROM model_runs WHERE model_label = %s ORDER BY run_id DESC LIMIT 1", (MODEL_LABEL,)).fetchone()
+    if run is None:
+        raise HTTPException(status_code=404, detail="No risk ranking is loaded.")
+    dates = conn.execute("SELECT DISTINCT trade_date FROM predictions WHERE run_id = %s ORDER BY trade_date",
+                         (run["run_id"],)).fetchall()
+    return SummaryEnvelope(provenance=Provenance(), data=RiskSummary(
+        dates=[d["trade_date"] for d in dates], horizonSessions=run["horizon"], largeFall=run["large_fall"],
+        development=_period(run["metrics"]["development"]), finalTest=_period(run["metrics"]["final_test"])))
+
+
+@router.get("/{date}")
+def day(date: dt.date, conn: Connection) -> DayEnvelope:
+    rows = conn.execute(
+        """
+        WITH run AS (SELECT run_id, config->'days'->%(key)s AS details FROM model_runs
+                     WHERE model_label = %(label)s ORDER BY run_id DESC LIMIT 1)
+        SELECT p.rank, c.name_en, c.name_ar, run.details->p.company_id AS d
+        FROM run JOIN predictions p USING (run_id) JOIN companies c USING (company_id)
+        WHERE p.trade_date = %(date)s ORDER BY p.rank
+        """, {"key": date.isoformat(), "label": MODEL_LABEL, "date": date}).fetchall()
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"No risk ranking for {date}.")
+    return DayEnvelope(provenance=Provenance(), data=RiskDay(date=date, rows=[
+        RiskRow(rank=r["rank"], light=light_for(r["rank"], len(rows)), ticker=r["d"]["ticker"],
+                nameEn=r["name_en"], nameAr=r["name_ar"], reason=r["d"]["reason"],
+                evidence=r["d"]["evidence"],
+                dailyMove20=r["d"]["daily_move_20"], actualRank=r["d"]["actual_rank"],
+                largestFall=r["d"]["largest_fall"]) for r in rows]))
+
+
+@router.get("/{date}/explanation")
+def explanation(date: dt.date, conn: Connection) -> ExplanationEnvelope:
+    rows = conn.execute(
+        """
+        WITH run AS (SELECT run_id, config->'explain' AS explain, config->'days'->%(key)s AS details
+                     FROM model_runs WHERE model_label = %(label)s ORDER BY run_id DESC LIMIT 1)
+        SELECT p.rank, p.score, p.score - avg(p.score) OVER () AS from_average,
+               run.explain, run.details->p.company_id AS d
+        FROM run JOIN predictions p USING (run_id) WHERE p.trade_date = %(date)s ORDER BY p.rank
+        """, {"key": date.isoformat(), "label": MODEL_LABEL, "date": date}).fetchall()
+    if not rows or rows[0]["explain"] is None:
+        raise HTTPException(status_code=404, detail=f"No explanation for {date}.")
+    return ExplanationEnvelope(provenance=Provenance(), data=RiskExplanation(
+        date=date, **rows[0]["explain"], companies=[CompanyExplanation(
+            rank=r["rank"], light=light_for(r["rank"], len(rows)), ticker=r["d"]["ticker"], reason=r["d"]["reason"],
+                evidence=r["d"]["evidence"],
+            fromAverage=r["from_average"],
+            notes=[Note(group=g, **n) for g, n in r["d"]["notes"].items()],
+            pushes=[Push(feature=f, push=v[0], place=v[1], value=v[2], median=v[3])
+                    for f, v in r["d"]["pushes"].items()]) for r in rows]))
+
+
+def create_app(dsn: str | None = None) -> FastAPI:
+    if dsn is None:
+        from egx_mi.config import pg_dsn
+        dsn = pg_dsn()
+    app = FastAPI(title="EGX risk ranking API", version="1")
+    app.state.dsn = dsn
+    app.include_router(router)
+
+    @app.exception_handler(psycopg.OperationalError)
+    async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": "The database is not reachable."})
+
+    return app

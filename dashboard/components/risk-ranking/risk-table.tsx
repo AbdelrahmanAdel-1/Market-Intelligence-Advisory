@@ -1,0 +1,73 @@
+import Link from "next/link";
+import type { RiskRow } from "@/lib/data/schemas";
+import { DASH, pct } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { RiskLightTag } from "./risk-light";
+
+const thBase = "px-3 py-2 text-caption font-medium whitespace-nowrap text-muted-foreground";
+const th = `${thBase} text-left`;
+const thRight = `${thBase} text-right`; // not cn(): it would drop text-caption as a conflict with text-right
+const td = "px-3 py-2.5 align-middle";
+
+export function RiskTable({ date, rows, names, outcomeKnown, horizon }: { date: string; rows: RiskRow[]; names: Record<string, string | null>; outcomeKnown: boolean; horizon: number }) {
+  return (
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Risk ranking table">
+      <table className="w-full min-w-[900px] border-collapse text-body">
+        <caption className="sr-only">Companies from the most volatile to the calmest expected over the next {horizon} sessions</caption>
+        <thead className="border-b border-border">
+          <tr>
+            <th scope="col" className={th}>Rank</th>
+            <th scope="col" className={th}>Company</th>
+            <th scope="col" className={th}>Risk</th>
+            <th scope="col" className={th}>Main reason</th>
+            <th scope="col" className={thRight} title="Standard deviation of daily returns over the last 20 sessions: how much the price typically moves in a day">
+              Daily volatility
+            </th>
+            <th scope="col" className={`${thRight} border-l border-border`}>Actual rank later</th>
+            <th scope="col" className={thRight}>Largest fall later</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.ticker} className="border-b border-border last:border-0 hover:bg-surface-2">
+              <td className={cn(td, "num text-[15px] font-semibold text-foreground")}>{r.rank}</td>
+              <th scope="row" className={cn(td, "text-left font-normal")}>
+                {r.ticker in names ? (
+                  <Link href={`/companies/${r.ticker}`} className="font-semibold text-foreground hover:text-link hover:underline">
+                    {r.ticker}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-foreground">{r.ticker}</span>
+                )}
+                <CompanyName english={r.nameEn ?? names[r.ticker] ?? null} arabic={r.nameAr} />
+              </th>
+              <td className={td}><RiskLightTag light={r.light} /></td>
+              <td className={cn(td, "min-w-[280px]")}>
+                <span className="font-medium text-foreground">{r.reason}</span>
+                <span className="block text-caption text-muted-foreground">{r.evidence}</span>
+                <Link href={`/explainability?date=${date}&ticker=${r.ticker}#why`} className="text-caption font-medium text-link hover:underline" aria-label={`See the full explanation for ${r.ticker}`}>
+                  See the full explanation
+                </Link>
+              </td>
+              <td className={cn(td, "num text-right")}>{r.dailyMove20 == null ? DASH : `±${pct(r.dailyMove20)}`}</td>
+              <td className={cn(td, "num border-l border-border text-right")}>{r.actualRank ?? DASH}</td>
+              <td className={cn(td, "num text-right")}>{r.largestFall == null ? DASH : pct(-r.largestFall)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!outcomeKnown && <p className="px-3 pt-3 text-caption text-muted-foreground">The last two columns are empty because {horizon} sessions have not passed yet in the data.</p>}
+    </div>
+  );
+}
+
+function CompanyName({ english, arabic }: { english: string | null; arabic: string | null }) {
+  if (english) return <span className="block text-caption text-muted-foreground">{english}</span>;
+  if (arabic)
+    return (
+      <span className="block text-caption text-muted-foreground">
+        <bdi lang="ar" dir="rtl" className="font-arabic">{arabic}</bdi>
+      </span>
+    );
+  return null;
+}

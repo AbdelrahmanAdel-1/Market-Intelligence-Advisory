@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   Database,
+  Gauge,
   GitCompare,
   LayoutDashboard,
   ListOrdered,
@@ -27,6 +28,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Research",
     items: [
       { href: "/", label: "Overview", icon: LayoutDashboard },
+      { href: "/risk-ranking", label: "Risk ranking", icon: Gauge, core: true },
       { href: "/model-comparison", label: "Model comparison", icon: GitCompare, core: true },
       { href: "/explainability", label: "Explainability", icon: Microscope, core: true },
       { href: "/rankings", label: "Rankings", icon: ListOrdered },

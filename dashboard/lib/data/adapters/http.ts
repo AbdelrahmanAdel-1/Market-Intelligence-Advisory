@@ -52,3 +52,28 @@ export const httpSource: DataSource = {
   getCoverage: () => get("/v1/coverage", S.CoverageResult),
   getDataQuality: () => get("/v1/data-quality", S.DataQualityReport),
 };
+
+// ── daily risk ranking ───────────────────────────────────────────────────────
+// Real results with no mock, so they always come from the API, whatever DATA_SOURCE is.
+async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T): Promise<RiskResult<z.infer<T>>> {
+  const url = new URL(pathname, BASE);
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  } catch {
+    return { ok: false, problem: "api" };
+  }
+  if (res.status === 404) return { ok: false, problem: "empty" };
+  if (res.status === 503) return { ok: false, problem: "database" };
+  if (!res.ok) throw new Error(`GET ${url.pathname} failed: ${res.status} ${res.statusText}`);
+  return { ok: true, ...(S.envelope(schema).parse(await res.json()) as Envelope<z.infer<T>>) };
+}
+
+/** Expected failures are values, so the page can say what to start or load. */
+export type RiskResult<T> = ({ ok: true } & Envelope<T>) | { ok: false; problem: "api" | "database" | "empty" };
+
+export const httpRisk = {
+  getRiskSummary: () => getRisk("/v1/risk-ranking", S.RiskSummary),
+  getRiskDay: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}`, S.RiskDay),
+  getRiskExplanation: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}/explanation`, S.RiskExplanation),
+};
