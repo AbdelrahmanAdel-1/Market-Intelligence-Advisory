@@ -4,7 +4,7 @@ Synthetic sentences test the rules as written; they say nothing about real-world
 """
 import pytest
 
-from el_helpers import make_article, make_event, packets_for
+from el_helpers import make_article, make_event, packets_for, without_mention_check
 from egx_mi.nlp.evaluation_layer.contracts import Decision
 from egx_mi.nlp.evaluation_layer.financial_logic import (AMBIGUOUS, CONSISTENT, CONTRADICTION, NOT_APPLICABLE,
                                                          RULES, evaluate_financial_logic as fl)
@@ -173,17 +173,20 @@ RESEARCH_G5 = {"enabled": True, "mandatory": True, "status": "research", "affect
 
 
 def _run(cfg, ctx, text, pol, relation="direct"):
-    cfg["active_schema_profile"] = "qwen35_9b_pilot"          # the v0.2 engine tests used the pilot schema
-    cfg["guardrails"]["G5_financial_logic"].update(RESEARCH_G5)
+    cfg["guardrails"]["G5_financial_logic"].update(RESEARCH_G5)    # official Direct contract (v0.6)
     art = make_article(article_text="خبر\n" + text)
     comp = {"company_id": "EGXCO_EGS38191C010", "relation": relation, "sentiment_polarity": pol,
-            "sentiment_intensity": "not_applicable" if pol == "neutral" else "moderate"}
-    ev = make_event(event_type="financial_results", evidence_text=text, event_description="results",
-                    impact_subject=[], event_status=None, affected_companies=[comp])
+            "sentiment_intensity": 0.0 if pol == "neutral" else 0.6}
+    ev = make_event(event_type="earnings", evidence_text=text, event_description="results",
+                    event_status="announced", affected_companies=[comp])
+    # the research engine uses target aliases to scope a contradiction to the company; these unit texts name no
+    # company, so they run without an alias reference (G2 mention check switched off by the tests below)
+    ctx = {k: v for k, v in ctx.items() if k != "company_aliases"}
     return evaluate_packets(packets_for(ev, article=art), cfg, ctx)[0]
 
 
 def test_production_config_never_executes_the_engine(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name the target company
     rep = evaluate_packets(packets_for(make_event(evidence_text=PROFIT_UP),
                                        article=make_article(article_text="خبر\n" + PROFIT_UP),
                                        company={"company_id": "EGXCO_EGS38191C010", "sentiment_polarity": "negative",
@@ -199,6 +202,7 @@ def test_config_refuses_enabling_g5_while_deferred():
 
 
 def test_hard_contradiction_goes_to_review_and_prediction_is_unchanged(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name the target company
     rep = _run(cfg, ctx, PROFIT_UP, "negative")
     assert rep.decision == Decision.REVIEW and "financial_direction_contradiction" in {e.code for e in rep.errors}
     assert rep.vector_9d["D1_sentiment_polarity"] == "negative"          # validated, not rewritten
@@ -207,6 +211,7 @@ def test_hard_contradiction_goes_to_review_and_prediction_is_unchanged(cfg, ctx)
 
 
 def test_soft_contradiction_and_ambiguity_do_not_block(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name the target company
     rep = _run(cfg, ctx, "ارتفعت إيرادات الشركة بنسبة 30%", "negative")
     assert rep.decision == Decision.PASS and "soft_financial_contradiction" in rep.conflict_flags
     rep = _run(cfg, ctx, "رفع البنك المركزي سعر الفائدة", "negative")
@@ -214,6 +219,7 @@ def test_soft_contradiction_and_ambiguity_do_not_block(cfg, ctx):
 
 
 def test_exposure_context_is_used_when_supplied(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name the target company
     rep = _run(cfg, {**ctx, "company_exposures": {"EGXCO_EGS38191C010": {"interest_rate": "net_borrower"}}},
                "رفع البنك المركزي سعر الفائدة", "positive")
     assert "soft_financial_contradiction" in rep.conflict_flags and rep.decision == Decision.PASS

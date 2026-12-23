@@ -4,43 +4,18 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v0.3.0-provisional
+config_version: evaluation-layer-config-v0.7.0-direct-only-provisional
 
-# Which LLM output schema the event records follow. The official contract is the Loop page
-# "Expected Output from the LLM" (read 2026-12-22) = profile llm_poc_numeric. qwen35_9b_pilot is the
-# older Qwen3.5-9B pilot schema used by the v0.1/v0.2 smoke harness; kept only for replaying those outputs.
+# Direct-only Proof of Concept (v0.6): Indirect News is outside the PoC scope. The layer evaluates Direct
+# Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
+# by G1 (unsupported_news_scope) and never reaches Level 2.
+#
+# LLM output schema. Official contract: Loop page "Expected Output from the LLM" (read 2026-12-22).
+# Raw output = {"events": [...]}; Python normalization adds article_id (string) and impact_scope = firm_level.
+# The normalized record carries no news-origin field (removed 2026-12-23, Direct-only PoC).
 active_schema_profile: llm_poc_numeric
 
 schema_profiles:
-  # Loop page "Expected Qwen Output" (Qwen3.5-9B pilot, v1_inferred_horizon / v4_effect_duration).
-  qwen35_9b_pilot:
-    event_types: [financial_results, financial_guidance, dividend, capital_change, financing,
-                  contract, product_pricing, operations, investment_expansion, merger_acquisition,
-                  ownership_change, regulatory_legal, management_governance, external_impact]
-    event_statuses: null            # not part of this profile
-    time_horizons: [short, medium, long, unclear]
-    impact_scopes: [firm_level, industry_level, economy_level]
-    # Loop says "the 18 impact subjects below" but the list is not on the page.
-    # null = codes are format-checked only (non-empty snake_case strings), not against a list.
-    impact_subjects: null
-    news_types: [direct, indirect]
-    relations: [direct, indirect]
-    sentiment_polarities: [positive, negative, neutral]
-    sentiment_intensity_kind: categorical
-    sentiment_intensities: [weak, moderate, strong, not_applicable]
-    neutral_intensity: not_applicable
-    # Fields that must be present on every event / affected company.
-    required_event_fields: [event_type, event_description, impact_subject, time_horizon,
-                            confidence, evidence_text, affected_companies]
-    required_company_fields: [company_id, relation, sentiment_polarity, sentiment_intensity]
-    # Only external_impact may have no affected company.
-    empty_companies_allowed_for: [external_impact]
-    # Intensity used for the numeric D2 dimension when the profile is categorical.
-    # Ordinal encoding only, NOT a calibrated magnitude.
-    intensity_numeric_map: {not_applicable: 0.0, weak: 0.33, moderate: 0.66, strong: 1.0}
-
-  # OFFICIAL: Loop page "Expected Output from the LLM" (POC schema with numeric intensity).
-  # Raw output = {"events": [...]} only; Python adds article_id (string), news_type and impact_scope.
   llm_poc_numeric:
     event_types: [earnings, capital_increase, capital_decrease, dividends, acquisition,
                   sale_of_stake, financing, project, board_decision, regulatory_approval,
@@ -48,55 +23,19 @@ schema_profiles:
     event_statuses: [proposed, announced, approved, completed, cancelled, rejected, unclear]
     time_horizons: [short, medium, long]
     impact_scopes: [firm_level]
-    impact_subjects: null
-    news_types: [direct]            # the official page defines only "direct" (Direct-news PoC)
-    relations: null
     sentiment_polarities: [positive, negative, neutral]
-    sentiment_intensity_kind: numeric
-    sentiment_intensities: null
     neutral_intensity: 0.0
     required_event_fields: [event_type, event_status, evidence_text, time_horizon, confidence,
                             affected_companies]
     required_company_fields: [company_id, sentiment_polarity, sentiment_intensity]
-    empty_companies_allowed_for: []   # Direct: every event needs a company (see news_origins.indirect)
-    intensity_numeric_map: null
 
 
-# Simulation isolation (generic safety mechanism; no simulation profile is defined in this file).
-# A controlled test harness supplies its own schema profile with testing_only: true as a config override,
-# together with simulation_testing.enabled: true; validation refuses a testing_only profile otherwise.
-# Under a production profile any input whose model id starts with a marker below, or whose provenance kind is
-# not "real", is rejected (simulated_input_in_production, E5).
-# reserved_temporary_values: placeholder values of temporary testing schemas (e.g. the v0.4 Indirect placeholder
-# event type). Validation refuses them in any profile that is not testing_only, so they cannot become
-# production values by accident.
-simulation_testing:
-  enabled: false
-  simulated_model_markers: [simulated]
-  reserved_temporary_values:
-    event_types: [indirect_event_1]
-
-# ---------------------------------------------------------------------------
-# Guardrails. `mandatory: true` means a failure blocks PASS.
-# G4 and G8 are never mandatory: G4 only flags conflicts (no cross-model correction),
-# G8 is a logging mechanism, not a correctness test (architecture, Figure 3).
-# ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
-# News origin, assigned deterministically by Record Integration (never by a model).
-#   requires_upstream          the record must carry the Qwen classification (relevance_score + scope)
-#   company_targets_optional   an event may have no affected company (scope-level target)
-# The official LLM page covers Direct news only. The Indirect rules below follow the clarified unified
-# architecture and are PROVISIONAL until the team extends the official contract (see README).
-# ---------------------------------------------------------------------------
-news_origins:
-  direct:   {requires_upstream: false, company_targets_optional: false}
-  indirect: {requires_upstream: true,  company_targets_optional: true}
-
-# Upstream Indirect classification (frozen Phase-4 Qwen relevance + scope). Not a final prediction:
-# it is carried unchanged into the integrated record and used by G2 scope grounding.
-indirect_upstream:
-  relevance_scores: [0, 1, 2, 3, 4, 5]
-  scopes: [market, sector, exposure, company, none]
+# Input provenance (permanent protection). Only genuine model outputs are evaluated. An input whose model id
+# (extraction model_name/model_version, Laya model_id/model_version) starts with a marker below, or whose envelope
+# provenance.kind is anything but "real", is rejected (simulated_input_in_production, E5) and never reaches Level 2.
+# The temporary simulation-testing mode (v0.4-v0.7) was removed: no configuration accepts such inputs.
+input_provenance:
+  rejected_model_markers: [simulated]
 
 guardrails:
   G1_schema:
@@ -104,28 +43,24 @@ guardrails:
     mandatory: true
     probability_sum_tolerance: 0.001     # same as Laya's own aggregation check (abs_tol 1e-3)
     aggregation_match_tolerance: 0.000001  # top-level vs selected aggregation result
+    # Laya output for an event-company record. The official documentation does not say whether Laya is required
+    # (TEAM DECISION PENDING). false (current PoC policy): a missing Laya record leaves G4 not_evaluated, flagged
+    # laya_record_missing when a Laya file was supplied, and the record may PASS with empty D7-D9. true: a missing
+    # Laya record is REVIEW (missing_laya_record). Malformed Laya is always REVIEW; empty events + no Laya is
+    # always an article-level REVIEW record. Probabilities are never filled in.
+    laya_required: false
   G2_target_grounding:
     enabled: true
     mandatory: true
-    # Company path (Direct, or any supplied company): canonical EGXCO_<ISIN> format, Company Master /
-    # resolver, Entity Layer candidates, and the company name/ticker in the article (alias table).
+    # Canonical EGXCO_<ISIN> format, Company Master / resolver (historical validity for tickers and
+    # aliases only), Entity Layer candidates, and the company name/ticker in the article (alias table).
     require_alias_in_text: true
-    # Company-independent Indirect event (no company identifier supplied): all mandatory company checks
-    # are not_applicable (never pass) and G2 does not block. G1 validates relevance_score/scope values.
-    # Financial scope grounding is NOT an approved requirement (2026-12-23): the v0.3 lexical check below is
-    # kept for a possible future research phase only and has no decision effect while deferred.
-    scope_grounding:
-      enabled: false
-      status: deferred          # deferred | research; config validation forbids enabled while deferred
-      unverified_policy: review
-      article_level_cues_count: true
-      cues:
-        market: [البورصة, المؤشر الرئيسي, EGX30, البنك المركزي, سعر الفائدة, أسعار الفائدة, التضخم,
-                 الاقتصاد المصري, الاقتصاد, الناتج المحلي, الموازنة, صندوق النقد, الاحتياطي, السوق المصرية,
-                 الحكومة, لجنة السياسة النقدية]
-        sector: [قطاع, قطاعات, الشركات العاملة, صناعة, المصنعين, المنتجين, المطورين, شركات القطاع]
-        exposure: [الغاز, النفط, البترول, برنت, الدولار, اليورو, سعر الصرف, العملة الأجنبية, الخامات,
-                   المواد الخام, القمح, السكر, الذهب, الحديد, الصلب, الأسمدة, الكهرباء, أسعار الطاقة]
+    # v0.7 Option D mention matching (company_mentions.py): whole-word / phrase, Arabic clitics, alias validity,
+    # ambiguity, context rules. Aliases are data (--aliases CSV), never code. A ticker must be upper case and
+    # have one of these cues within the window (or a .CA suffix). Missing / ambiguous mention -> REVIEW.
+    mention_matching:
+      ticker_market_cues: [سهم, اسهم, البورصه, رمز, كود, egx, ticker, shares, stock]
+      ticker_cue_window_chars: 60
   G3_evidence_grounding:
     enabled: true
     mandatory: true
@@ -139,7 +74,7 @@ guardrails:
   G4_independent_signals:
     enabled: true
     mandatory: false
-    # Informational only: Laya aggregation stability + LLM-vs-Laya direction where comparable.
+    # Informational only, two sub-checks: LLM-vs-Laya direction where comparable, and Laya aggregation stability.
     # Never blocks (no cross-model correction). A comparison is made only when the article's LLM company
     # targets share one polarity (mixed news is not comparable with one article-level label).
     conflict_blocks_pass: false
@@ -158,15 +93,20 @@ guardrails:
     mandatory: true
     min_confidence: 0.5                  # provisional: no experimentally validated threshold yet
     calibration: none                    # none = raw model confidence; calibration deferred (P08)
+    # Raw LLM confidence is a self-reported score, NOT calibrated accuracy: no labelled data exists to calibrate it.
     # Laya diagnostics (max probability, top-2 margin, entropy, aggregation agreement, Jensen-Shannon)
     # are reported in details for monitoring only. No weights, no combined score, no threshold.
   G7_temporal_and_duplicates:
     enabled: true
     mandatory: true
     market_timezone: Africa/Cairo
-    # Ranking cutoff (repo rule, config/settings.yaml market.session_close and R__views.sql):
-    # published before 14:30 Cairo on a trading day -> that session; at/after -> next session.
-    session_cutoff_local: "14:30"        # provisional: the actual EGX close differs by period/Ramadan
+    # Investment decision cutoff (project rule, config/settings.yaml market.session_close and R__views.sql):
+    # published before 14:30 Cairo on a trading day -> that session; at/after -> next session. This is the
+    # Quant Layer's routing rule, NOT the exchange's closing time (to be confirmed by the Quant Layer owner):
+    # in Ramadan 2022 the EGX closed at 13:30, so G7 flags published_after_session_close when verified session
+    # hours (trading_calendar.session_hours) show the market closed before the cutoff. Must equal
+    # trading_calendar.ranking_cutoff (validated).
+    session_cutoff_local: "14:30"        # provisional
     # Publication with a date but no time cannot be placed before the cutoff:
     # next_session = conservative (same-day effective date is a look-ahead error); flag = record only.
     date_only_policy: next_session
@@ -181,7 +121,7 @@ guardrails:
 # ---------------------------------------------------------------------------
 # Generation budget for the UPSTREAM Direct-news Qwen event extraction (NLP Level 1). Recorded here
 # so the extractor and the Evaluation Layer share one versioned value; the extractor itself lives
-# in the team notebook. Short tasks (Indirect relevance / scope) keep their frozen Phase-4 budgets.
+# in the team notebook.
 # Evidence (P06): at num_predict 900, 14/15 previously failed articles stopped with
 # done_reason=length; prompts used 1.2k-2.0k tokens, so num_ctx must hold prompt + output.
 # ---------------------------------------------------------------------------
@@ -190,22 +130,16 @@ upstream_generation:
     num_predict: 4096          # was 900 in the smoke harness
     num_ctx: 8192              # >= prompt tokens (~2k) + num_predict
     truncation_signal: done_reason == "length"   # passed to G1 as model_output_truncated
-  indirect_relevance_scope_classification:   # upstream Qwen classification (Phase 4); short constrained output
-    num_predict: 24            # unchanged: the P06 budget above applies to event extraction only
-    num_ctx: 4096
 
 # ---------------------------------------------------------------------------
 # Which guardrails apply to which evaluation unit. mandatory | optional | not_applicable.
 # Omitted = use guardrails.<G>.mandatory. not_applicable never blocks; a mandatory guardrail that could
-# not be evaluated never passes. One applicability table for both origins: G2 chooses its path from
-# news_origin and the target (company or scope).
-#   event_company      one (article, event, company) target - Direct, or Indirect with a supplied company
-#   event_scope        one Indirect event without a company target (market / sector / exposure)
-#   article_sentiment  Laya-only record (the LLM found no event)
+# not be evaluated never passes.
+#   event_company      one (article, event, company) target
+#   article_sentiment  Laya-only record (the LLM found no event): audited, no company-level signal
 # ---------------------------------------------------------------------------
 guardrail_applicability:
   event_company: {}
-  event_scope: {}
   article_sentiment: {G2: not_applicable, G3: not_applicable, G6: not_applicable}
 
 # Historical EGX trading calendar for G7 (trading_calendar.py). No library ships an EGX
@@ -215,15 +149,19 @@ trading_calendar:
   source: none                  # none | csv
   csv_path: null                # relative to the working directory, e.g. data/processed/trading_calendar.csv
   date_column: null             # default: trade_date, else date
-  official_holidays_csv: null   # optional list of verified holidays (one date per row)
+  official_holidays_csv: null   # optional list of verified holidays (date column); --official-holidays overrides
   timezone: Africa/Cairo        # IANA history via zoneinfo (no retroactive DST)
   weekend_days: [4, 5]          # Python weekday numbers: Friday, Saturday
   ranking_cutoff: "14:30"       # keep equal to G7 session_cutoff_local
   coverage_start: null          # default: first observed session
   coverage_end: null            # default: last observed session
-  # Session hours are informative only (not used for eligibility). Provisional: EGX hours
-  # changed over time and are shorter in Ramadan; no verified historical schedule is loaded.
+  # Session hours (first matching period wins). They never change the effective date; a verified close earlier
+  # than the decision cutoff raises the G7 flag published_after_session_close. Verified for the PoC period
+  # (v0.7 calendar research): regular session 10:00-14:30 (EGX hours from 31 May 2020), Ramadan 1443 10:00-13:30.
+  # Other periods are provisional.
   session_hours:
+    - {from: "2022-04-03", to: "2022-04-28", open: "10:00", close: "13:30", provisional: false}
+    - {from: "2021-08-01", to: "2022-07-31", open: "10:00", close: "14:30", provisional: false}
     - {from: null, to: null, open: "10:00", close: "14:30", provisional: true}
 
 # ---------------------------------------------------------------------------
@@ -244,11 +182,9 @@ decision:
 provisional_values:
   - guardrails.G3_evidence_grounding.min_evidence_chars
   - guardrails.G3_evidence_grounding.approx_min_coverage
-  - news_origins.indirect
   - guardrails.G7_temporal_and_duplicates.session_cutoff_local
   - trading_calendar.session_hours
   - guardrails.G6_confidence.min_confidence
-  - schema_profiles.qwen35_9b_pilot.intensity_numeric_map
 
 reporting:
   formats: [json, csv, xlsx, md]

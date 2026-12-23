@@ -1,16 +1,13 @@
 """
 Data contracts of the Evaluation & Guardrail Layer.
 
-Unified architecture (Direct and Indirect news share one pipeline):
-  Direct  : Entity Layer -> NLP L1 (Laya + LLM) -> Record Integration -> Evaluation -> L2
-  Indirect: Qwen classification (relevance_score + scope) -> NLP L1 (Laya + LLM) -> Record
-            Integration -> Evaluation -> L2
-  news_origin ("direct" | "indirect") is assigned by Record Integration, never by a model.
+Direct-only PoC (v0.6): Direct Financial News -> Entity Layer (company IDs, candidates) -> NLP L1
+(financial event LLM + Laya sentiment) -> Record Integration -> Evaluation G1-G8 -> decision -> Level 2.
+Indirect News is outside the PoC: such records are rejected by G1 (unsupported_news_scope).
 
 Input  : PredictionPacket  - the evaluation unit, built by adapters.py (Record Integration):
              event_company     one (article, event, affected company) target
-             event_scope       one Indirect event with no company target (market/sector/exposure)
-             article_sentiment Laya-only record (the LLM found no event)
+             article_sentiment Laya-only record (the LLM found no event): audited, no company signal
 Output : GuardrailEvaluationReport - per packet: guardrail results, errors, severity,
                              affected fields, evidence, confidence, correctable flag, attempt
                              count, recommended status and the final decision.
@@ -23,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-SCHEMA_VERSION = "evaluation-layer-contract-v0.3.0"
+SCHEMA_VERSION = "evaluation-layer-contract-v0.7.0"
 
 # Error taxonomy from the architecture (Figure 3).
 ERROR_CLASSES = {
@@ -35,6 +32,8 @@ ERROR_CLASSES = {
     "E6": "systematic",
 }
 SEVERITIES = ("minor", "major", "critical")
+# Placeholder event type of the removed v0.4 Indirect testing schema: refused in config, rejected in input.
+LEGACY_INDIRECT_EVENT_TYPES = ("indirect_event_1",)
 
 
 class Decision(str, Enum):
@@ -88,20 +87,17 @@ class GuardrailResult:
 @dataclass
 class PredictionPacket:
     packet_id: str
-    record_kind: str                         # "event_company" | "event_scope" | "article_sentiment"
+    record_kind: str                         # "event_company" | "article_sentiment"
     article_id: Any
     company_id: Any = None
     event_index: Optional[int] = None
     article: dict[str, Any] = field(default_factory=dict)   # text, timestamps, candidates, source
-    news_type: Any = None
     event: Optional[dict[str, Any]] = None                  # raw event object from Qwen/LLM
     company: Optional[dict[str, Any]] = None                # raw affected-company object
     laya: Optional[dict[str, Any]] = None                   # Laya article-level record
     versions: dict[str, Any] = field(default_factory=dict)
     attempt_count: int = 0
     input_errors: list[ErrorItem] = field(default_factory=list)
-    news_origin: Optional[str] = None                        # "direct" | "indirect" (Record Integration)
-    upstream: Optional[dict[str, Any]] = None                # Indirect only: relevance_score, scope, provenance
     normalized_event: Optional[dict[str, Any]] = None        # event after Python normalization (audit)
 
 
@@ -135,15 +131,16 @@ class GuardrailEvaluationReport:
     schema_version: str = SCHEMA_VERSION
     evaluated_at: Optional[str] = None
     canonical_company_id: Optional[str] = None   # from G2 when a resolver is supplied; never guessed
-    news_origin: Optional[str] = None            # direct | indirect (as assigned upstream)
-    target_type: Optional[str] = None            # company | scope | None (article_sentiment)
-    financial_scope: Optional[str] = None        # Indirect: upstream scope; Direct: firm_level
-    upstream: Optional[dict[str, Any]] = None    # Indirect classification, unchanged
-    event: Optional[dict[str, Any]] = None       # event_type, event_status, time_horizon, evidence level
+    event: Optional[dict[str, Any]] = None       # event_type, event_status, time_horizon, impact_scope, evidence level
     diagnostics: Optional[dict[str, Any]] = None  # reliability diagnostics (informational, uncalibrated)
     guardrail_status: Optional[dict[str, str]] = None  # G1..G8 -> status
     skipped_checks: list[dict[str, Any]] = field(default_factory=list)  # not_applicable/not_evaluated/disabled
     processing_ms: Optional[float] = None
+    # v0.7: unique id of this evaluation record within the run ("<run_id>-<seq>"), and the 1-based occurrence of
+    # its packet_id in the run. packet_id keeps its meaning (article|event|target|attempt), so a repeated article
+    # or packet shares the packet_id with its first occurrence; evaluation_id tells the records apart.
+    evaluation_id: Optional[str] = None
+    packet_occurrence: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

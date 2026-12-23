@@ -2,13 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "egx_mi/nlp/evaluation_layer/prediction_packet.schema.json",
   "title": "Prediction Packet (input of the Evaluation & Guardrail Layer)",
-  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets (Record Integration). One packet per (article, news_origin, event, affected company) = event_company; per (article, news_origin, event) without companies in Indirect news = event_scope; or one Laya-only article_sentiment packet. news_origin is assigned deterministically upstream, never by the LLM. Values are carried as produced; validity is judged by G1, not by this schema.",
+  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets (Record Integration, Direct-only PoC). One packet per (article, event, affected company) = event_company, or one Laya-only article_sentiment packet. Values are carried as produced; validity is judged by G1, not by this schema.",
   "type": "object",
   "required": [
     "packet_id",
     "record_kind",
     "article_id",
-    "news_origin",
     "article",
     "versions",
     "attempt_count"
@@ -16,12 +15,11 @@
   "properties": {
     "packet_id": {
       "type": "string",
-      "description": "<article_id>|<news_origin>|e<event_index>|<company_id or scope:<scope> or article>|a<attempt>"
+      "description": "<article_id>|e<event_index>|<company_id or ->|a<attempt>"
     },
     "record_kind": {
       "enum": [
         "event_company",
-        "event_scope",
         "article_sentiment"
       ]
     },
@@ -131,26 +129,12 @@
         "$ref": "guardrail_evaluation_report.schema.json#/$defs/error"
       }
     },
-    "news_origin": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "direct | indirect (Record Integration). Missing/invalid -> G1 E1 error."
-    },
-    "upstream": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "description": "Indirect only: Qwen upstream classification relevance_score (0-5), scope (market|sector|exposure|company|none) and provenance (architecture_id, model_name, prompt_version, ...). Never sentiment intensity or confidence."
-    },
     "normalized_event": {
       "type": [
         "object",
         "null"
       ],
-      "description": "Event after Python normalization: article_id, news_type (= news_origin), impact_scope firm_level for Direct (official Loop contract)."
+      "description": "Event after Python normalization: impact_scope firm_level (official Loop contract); no news-origin field."
     }
   }
 }

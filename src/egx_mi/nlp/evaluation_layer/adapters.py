@@ -1,22 +1,21 @@
 """
 Record Integration: build Prediction Packets (the evaluation units) from NLP Level 1 outputs.
+Direct-only PoC (v0.6): one Direct Financial News path; no news-origin routing.
 
 Upstream contracts (docs/nlp/evaluation_layer/README.md and schemas/):
 - Article record (preprocessing / Entity Layer): article_id, article_text (or title + body),
   published_at, effective_trade_date, collected_at, source, url, candidate company_ids.
-- Raw LLM output (Loop "Expected Output from the LLM" 2.1): {"events": [...]} - events is the SOLE
-  top-level field. Each event: event_type, event_status, evidence_text, time_horizon, confidence,
-  affected_companies[{company_id, sentiment_polarity, sentiment_intensity}].
-- Normalized output (2.2): Python adds article_id (string), news_type and, for Direct news,
-  impact_scope = firm_level on every event. An empty events array stays in the record.
+- Financial event-extraction output (Loop "Expected Output from the LLM"): raw {"events": [...]} or the
+  normalized record {"article_id", "events": [... impact_scope ...]}. Each event: event_type, event_status,
+  evidence_text, time_horizon, confidence, affected_companies[{company_id, sentiment_polarity,
+  sentiment_intensity}]. Python normalization sets impact_scope = firm_level; an empty events array is allowed.
 - Laya (branch feat/laya-sentiment-pipeline, docs/nlp/laya/output_schema.md): one record per article.
-- Indirect upstream (Qwen classification): article_id, relevance_score (0-5), scope, provenance.
 
-news_origin is assigned HERE, deterministically, from the pipeline that produced the record. Values a
-model writes into its output (article_id, news_type, news_origin) are ignored and flagged; they never
-overwrite the metadata. Packets: one per (event, affected company); for Indirect news an event without
-companies becomes one scope-level packet; an article without events but with Laya becomes one
-article_sentiment packet. Nothing is corrected or merged across models.
+Scope boundary: Indirect News is outside the PoC. A record marked with another news type (news_type /
+news_origin), carrying an Indirect relevance/scope classification, an impact_scope other than firm_level or a
+legacy Indirect event type is not converted: every affected unit gets G1 unsupported_news_scope (E5 -> REJECT)
+and is audited. Packets: one per (event, affected company); an article without events becomes one
+article_sentiment packet (with or without its Laya record). Nothing is corrected or merged across models.
 """
 from __future__ import annotations
 
@@ -24,15 +23,18 @@ import json
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, PredictionPacket
+from egx_mi.nlp.evaluation_layer.contracts import (
+    LEGACY_INDIRECT_EVENT_TYPES,
+    ErrorItem,
+    PredictionPacket,
+)
 from egx_mi.nlp.evaluation_layer.evidence import normalize_orthographic
 
-NEWS_ORIGINS = ("direct", "indirect")
-# Validated: relevance_score, scope (the approved normalized upstream contract). Everything else is provenance,
-# carried unchanged and never required: no specific classifier architecture, model or post-rule is assumed.
-UPSTREAM_KEYS = ("relevance_score", "scope", "raw_scope", "architecture_id", "architecture_version", "p7_applied",
-                 "review_triggered", "model_name", "model_version", "prompt_version", "classifier_version",
-                 "review_model_name", "review_prompt_version", "source", "provenance")
+SUPPORTED_NEWS_TYPE = "direct"
+NEWS_TYPE_KEYS = ("news_type", "news_origin")
+# Keys of the removed Indirect classification (Qwen relevance + scope). Their presence marks an Indirect record.
+INDIRECT_CLASSIFICATION_KEYS = ("relevance_score", "scope", "financial_scope")
+DIRECT_IMPACT_SCOPE = "firm_level"
 
 
 def article_text(article: dict) -> str:
@@ -67,10 +69,10 @@ def parse_llm_output(raw: Any) -> tuple[Optional[dict], list[ErrorItem]]:
     return raw, []
 
 
-def _pid(article_id: Any, origin: Any, event_index: Optional[int], target: Any, attempt: int) -> str:
+def _pid(article_id: Any, event_index: Optional[int], target: Any, attempt: int) -> str:
     e = "-" if event_index is None else f"e{event_index}"
     t = "-" if target in (None, "") else str(target)
-    return f"{article_id}|{origin or 'unknown'}|{e}|{t}|a{attempt}"
+    return f"{article_id}|{e}|{t}|a{attempt}"
 
 
 def _event_key(ev: dict) -> tuple:
@@ -84,27 +86,59 @@ def _event_key(ev: dict) -> tuple:
             normalize_orthographic(evid) if isinstance(evid, str) else None, cids)
 
 
-def normalize_event(ev: dict, origin: Optional[str], normalized_input: bool = False) -> dict:
-    """Python normalization (Loop 2.2): copy the LLM fields unchanged and add impact_scope for Direct news.
-    The official contract defines impact_scope only as firm_level for Direct news; Indirect events keep
-    the upstream scope in the record envelope instead (no invented impact_scope value)."""
-    out = {k: v for k, v in ev.items()}
-    if origin == "direct" and not normalized_input:    # a normalized record keeps its impact_scope (G1 checks it)
-        out["impact_scope"] = "firm_level"
+def _out_of_scope(code_field: str, msg: str) -> ErrorItem:
+    return _g1("unsupported_news_scope", code_field, f"outside the Direct-only PoC scope: {msg}", correctable=False,
+               cls="E5")
+
+
+def scope_boundary(record: Any, where: str) -> tuple[list[ErrorItem], list[str]]:
+    """Article-level markers of a non-Direct record in an article, extraction envelope or output object."""
+    errs, flags = [], []
+    if not isinstance(record, dict):
+        return errs, flags
+    for k in NEWS_TYPE_KEYS:
+        v = record.get(k)
+        if v in (None, ""):
+            continue
+        if v == SUPPORTED_NEWS_TYPE:
+            flags.append(f"legacy_{k}_field_ignored:{where}")      # the field is no longer part of the schema
+        else:
+            errs.append(_out_of_scope(k, f"{where} {k}={v!r}; only Direct Financial News is supported"))
+    found = [k for k in INDIRECT_CLASSIFICATION_KEYS if record.get(k) is not None]
+    if found:
+        errs.append(_out_of_scope(found[0], f"{where} carries the Indirect relevance/scope classification {found}"))
+    return errs, flags
+
+
+def event_scope_errors(ev: dict, i: int) -> list[ErrorItem]:
+    """Event-level markers: a non-firm impact_scope or a legacy Indirect event type (the event only)."""
+    errs = []
+    sc = ev.get("impact_scope")
+    if sc not in (None, "") and sc != DIRECT_IMPACT_SCOPE:
+        errs.append(_out_of_scope(f"events[{i}].impact_scope", f"impact_scope={sc!r} (Direct events are firm_level)"))
+    if ev.get("event_type") in LEGACY_INDIRECT_EVENT_TYPES:
+        errs.append(_out_of_scope(f"events[{i}].event_type", f"legacy Indirect event type {ev['event_type']!r}"))
+    return errs
+
+
+def normalize_event(ev: dict) -> dict:
+    """Python normalization (Loop 2.2): copy the LLM fields unchanged and set impact_scope = firm_level.
+    An event that states another impact_scope is not normalized silently: see event_scope_errors."""
+    out = dict(ev)
+    out.setdefault("impact_scope", DIRECT_IMPACT_SCOPE)
+    if out["impact_scope"] in (None, ""):
+        out["impact_scope"] = DIRECT_IMPACT_SCOPE
     return out
 
 
 def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[dict] = None,
                   versions: Optional[dict] = None, attempt_count: int = 0,
                   has_llm_output: bool = True, generation: Optional[dict] = None,
-                  news_origin: Optional[str] = "direct", upstream: Optional[dict] = None,
-                  normalized_input: bool = False) -> list[PredictionPacket]:
-    """Record Integration for one article.
+                  envelope: Optional[dict] = None) -> list[PredictionPacket]:
+    """Record Integration for one Direct article.
 
-    news_origin: "direct" | "indirect", assigned by the calling pipeline (None = unknown -> G1 error).
-    upstream: Indirect-news classification record (relevance_score, scope, provenance), kept unchanged.
-    normalized_input: the output is the normalized unified record {article_id, news_type, events} of a
-        testing profile (not the raw contract): its header is kept for G1 and impact_scope is not reassigned.
+    llm_output: raw {"events": [...]} or normalized {"article_id", "events"} (string or object).
+    envelope: the extraction record around the output (metadata only; checked at the scope boundary).
     generation: extractor run metadata, e.g. Ollama done_reason / eval_count / num_predict.
     done_reason == "length" means the output hit the token budget: model_output_truncated (G1).
     """
@@ -114,13 +148,6 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
                              ("prompt_version", "laya_prompt_version")):
             if laya_record.get(k_src) is not None:
                 versions.setdefault(k_dst, laya_record.get(k_src))
-    up = None
-    if upstream is not None:
-        up = {k: upstream.get(k) for k in UPSTREAM_KEYS if isinstance(upstream, dict) and k in upstream}
-        for k in ("model_name", "model_version", "prompt_version", "classifier_version", "architecture_id",
-                  "architecture_version"):
-            if up.get(k) is not None:
-                versions.setdefault(f"upstream_{k}", up[k])
     art_errors: list[ErrorItem] = []
     if not isinstance(article, dict):
         article = {}
@@ -131,15 +158,11 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         art_errors.append(_g1("missing_article_id", "article_id", "article_id is missing", correctable=False,
                               cls="E5"))
         article_id = "<missing>"
-    origin = news_origin
-    if upstream is not None and not isinstance(upstream, dict):
-        art_errors.append(_g1("invalid_upstream_record", "upstream", "Indirect classification record is not an object",
-                              correctable=False, cls="E5"))
-    if isinstance(upstream, dict) and upstream.get("article_id") not in (None, "") and article_id != "<missing>" \
-            and str(upstream["article_id"]) != str(article_id):
-        art_errors.append(_g1("article_id_mismatch", "article_id",
-                              f"upstream article_id {upstream['article_id']!r} != {article_id!r}", correctable=False,
-                              cls="E5"))
+    flags_meta: list[str] = []
+    for rec, where in ((article, "article"), (envelope, "extraction record")):
+        e_, f_ = scope_boundary(rec, where)
+        art_errors += e_
+        flags_meta += f_
     art = {
         "article_text": article_text(article),
         "title": article.get("title") or article.get("clean_title") or article.get("headline"),
@@ -150,18 +173,17 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         "url": article.get("url"),
         "content_hash": article.get("content_hash"),
         "candidate_company_ids": list(article.get("company_ids") or article.get("candidate_company_ids") or []),
+        "integration_flags": flags_meta,
     }
 
     def pk(kind, event_index=None, target=None, ev=None, comp=None, errors=None, cid=None, norm=None):
-        return PredictionPacket(_pid(article_id, origin, event_index, target, attempt_count), kind, article_id,
-                                company_id=cid, event_index=event_index, article=art,
-                                news_type=origin, event=ev, company=comp, laya=laya_record, versions=versions,
-                                attempt_count=attempt_count, input_errors=list(errors or []),
-                                news_origin=origin, upstream=up, normalized_event=norm)
+        return PredictionPacket(_pid(article_id, event_index, target, attempt_count), kind, article_id,
+                                company_id=cid, event_index=event_index, article=art, event=ev, company=comp,
+                                laya=laya_record, versions=versions, attempt_count=attempt_count,
+                                input_errors=list(errors or []), normalized_event=norm)
 
     if not has_llm_output:
-        if laya_record is None:
-            return []
+        # Laya-only run: every article still yields one auditable record (missing Laya -> G1 missing_laya_record)
         return [pk("article_sentiment", errors=art_errors)]
 
     parsed, out_errors = parse_llm_output(llm_output)
@@ -173,34 +195,34 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
             f"num_predict={gen.get('num_predict')})")]
         if parsed is not None and not any(e.code == "invalid_model_json" for e in out_errors):
             parsed = None      # a truncated object may parse but be incomplete: never evaluate it as complete
-    flags_meta = []
-    if isinstance(parsed, dict) and normalized_input:
-        art["normalized_header"] = {k: parsed.get(k) for k in ("article_id", "news_type")}
-        extra = sorted(k for k in parsed if k not in ("events", "article_id", "news_type"))
-        if extra:
-            flags_meta.append(f"normalized_output_extra_top_level_fields:{','.join(extra)}")
-    elif isinstance(parsed, dict):
-        extra = sorted(k for k in parsed if k != "events")
-        if extra:
-            flags_meta.append(f"raw_output_extra_top_level_fields:{','.join(extra)}")
-        for k in ("news_type", "news_origin"):
-            if parsed.get(k) not in (None, "") and origin is not None and parsed.get(k) != origin:
-                flags_meta.append(f"model_supplied_{k}_ignored")
     if isinstance(parsed, dict):
+        e_, f_ = scope_boundary(parsed, "model output")
+        art_errors += e_
+        flags_meta += f_
+        extra = sorted(k for k in parsed if k not in ("events", "article_id") + NEWS_TYPE_KEYS
+                       + INDIRECT_CLASSIFICATION_KEYS)
+        if extra:
+            flags_meta.append(f"output_extra_top_level_fields:{','.join(extra)}")
         if parsed.get("article_id") not in (None, "") and article_id != "<missing>" \
                 and str(parsed.get("article_id")) != str(article_id):
             art_errors.append(_g1("article_id_mismatch", "article_id",
                                   f"extraction article_id {parsed.get('article_id')!r} != {article_id!r}",
                                   correctable=False, cls="E5"))
-    art["integration_flags"] = flags_meta
+    if isinstance(envelope, dict) and envelope.get("article_id") not in (None, "") and article_id != "<missing>" \
+            and str(envelope["article_id"]) != str(article_id):
+        art_errors.append(_g1("article_id_mismatch", "article_id",
+                              f"extraction record article_id {envelope['article_id']!r} != {article_id!r}",
+                              correctable=False, cls="E5"))
     if out_errors:
-        return [pk("event_scope" if origin == "indirect" else "event_company", errors=art_errors + out_errors)]
+        return [pk("event_company", errors=art_errors + out_errors)]
 
     events = parsed["events"]
     packets: list[PredictionPacket] = []
     if not events:
-        if laya_record is not None or art_errors:
-            packets.append(pk("article_sentiment", errors=art_errors))
+        # An empty events array is allowed; the article-level record is always built so that a missing Laya output
+        # cannot make the article disappear (v0.7, G4-06): G1 reports missing_laya_record -> REVIEW, no event,
+        # company sentiment or Laya prediction is fabricated.
+        packets.append(pk("article_sentiment", errors=art_errors))
         return packets
     seen_events: dict[tuple, int] = {}
     for i, ev in enumerate(events):
@@ -208,7 +230,7 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
             packets.append(pk("event_company", i, errors=art_errors + [
                 _g1("event_not_object", f"events[{i}]", "event must be an object")]))
             continue
-        errs = list(art_errors)
+        errs = list(art_errors) + event_scope_errors(ev, i)
         key = _event_key(ev)
         if key in seen_events:
             # A repeated identical event would produce a duplicate downstream signal: the repeat is rejected
@@ -218,29 +240,67 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
                             "companies)", severity="major", correctable=False))
         else:
             seen_events[key] = i
-        norm = normalize_event(ev, origin, normalized_input)
+        norm = normalize_event(ev)
         companies = ev.get("affected_companies")
         if not isinstance(companies, list) or not companies:
-            if origin == "indirect":
-                scope = (up or {}).get("scope")
-                packets.append(pk("event_scope", i, f"scope:{scope}", ev, None, errs, norm=norm))
-            else:
-                packets.append(pk("event_company", i, None, ev, None, errs, norm=norm))
+            packets.append(pk("event_company", i, None, ev, None, errs, norm=norm))
             continue
-        for comp in companies:
+        for comp, extra, occ in company_occurrences(companies, i):
             cid = comp.get("company_id") if isinstance(comp, dict) else None
-            packets.append(pk("event_company", i, cid, ev, comp if isinstance(comp, dict) else {"_raw": comp}, errs,
-                              cid=cid, norm=norm))
+            target = cid if occ == 1 else f"{cid}#{occ}"        # repeats get their own packet_id (audited apart)
+            packets.append(pk("event_company", i, target, ev, comp if isinstance(comp, dict) else {"_raw": comp},
+                              errs + extra, cid=cid, norm=norm))
     return packets
 
 
-def normalized_record(article_id: Any, news_origin: Optional[str], llm_output: Any) -> Optional[dict]:
-    """The Loop 2.2 normalized article record (for audit / Level 2); None when the output is unusable."""
+def _company_signature(comp: dict) -> str:
+    return json.dumps(comp, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def company_occurrences(companies: list, i: int) -> list[tuple[Any, list[ErrorItem], int]]:
+    """Repeated affected-company records inside one event (v0.7 policy, G1):
+    * identical repeats: the first occurrence is evaluated normally; every later identical copy is rejected
+      (duplicate_company_record, not correctable) so that no duplicate signal reaches Level 2;
+    * conflicting records (same company_id, any other field different, e.g. polarity or intensity): no record is
+      chosen; every record of that company gets conflicting_company_records (recoverable -> REVIEW), so none reaches
+      Level 2. A later identical copy inside a conflicting group is still a duplicate (REJECT).
+    Other companies of the event are unaffected. -> [(company record, extra errors, occurrence number)]"""
+    groups: dict[str, list[str]] = {}
+    for comp in companies:
+        if isinstance(comp, dict) and isinstance(comp.get("company_id"), str) and comp["company_id"].strip():
+            groups.setdefault(comp["company_id"], []).append(_company_signature(comp))
+    seen: dict[str, list[str]] = {}
+    out = []
+    for comp in companies:
+        cid = comp.get("company_id") if isinstance(comp, dict) else None
+        if cid not in groups:
+            out.append((comp, [], 1))
+            continue
+        sig = _company_signature(comp)
+        prev = seen.setdefault(cid, [])
+        occ = len(prev) + 1
+        extra = []
+        conflicting = len(set(groups[cid])) > 1
+        if sig in prev:
+            extra.append(_g1("duplicate_company_record", f"events[{i}].affected_companies",
+                             f"{cid} occurrence {occ} repeats occurrence {prev.index(sig) + 1} of the same event",
+                             severity="major", correctable=False))
+        elif conflicting:
+            extra.append(_g1("conflicting_company_records", f"events[{i}].affected_companies",
+                             f"{cid} is listed {len(groups[cid])} times in event {i} with different values "
+                             "(polarity, intensity or other fields): no record is selected", severity="major"))
+        prev.append(sig)
+        out.append((comp, extra, occ))
+    return out
+
+
+def normalized_record(article_id: Any, llm_output: Any) -> Optional[dict]:
+    """The normalized article record {article_id, events} (no news-origin field); None when unusable."""
     parsed, errs = parse_llm_output(llm_output)
     if errs or parsed is None:
         return None
-    return {"article_id": str(article_id), "news_type": news_origin,
-            "events": [normalize_event(e, news_origin) if isinstance(e, dict) else e for e in parsed["events"]]}
+    return {"article_id": str(article_id),
+            "events": [normalize_event(e) if isinstance(e, dict) else e for e in parsed["events"]]}
 
 
 def read_json_records(path: str | Path) -> list[dict]:

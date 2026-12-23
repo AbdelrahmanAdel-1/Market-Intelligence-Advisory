@@ -1,4 +1,4 @@
-"""One shared pipeline for Direct and Indirect news: duplicates -> G1-G8 -> decision -> report + audit."""
+"""Direct-only evaluation pipeline: duplicates -> G1-G8 -> decision -> report + audit."""
 from __future__ import annotations
 
 import time as _time
@@ -11,15 +11,10 @@ from egx_mi.nlp.evaluation_layer.contracts import (GuardrailEvaluationReport, Gu
                                                    PredictionPacket)
 from egx_mi.nlp.evaluation_layer.decision import blocking_errors, decide, enters_level2, max_severity
 from egx_mi.nlp.evaluation_layer.evidence import normalize_orthographic
-from egx_mi.nlp.evaluation_layer.guardrails import COMPANY, SCOPE, build_vector_9d, run_guardrails
+from egx_mi.nlp.evaluation_layer.guardrails import COMPANY, build_vector_9d, mention_matcher, run_guardrails
 
 SKIPPED = (S.NOT_APPLICABLE, S.NOT_EVALUATED, S.DISABLED)
-
-
-def _target(p: PredictionPacket) -> str:
-    if p.record_kind == SCOPE:
-        return f"scope:{(p.upstream or {}).get('scope')}"
-    return str(p.company_id)
+POLARITIES = ("positive", "negative", "neutral")
 
 
 def _article_signature(art: dict) -> tuple:
@@ -31,7 +26,7 @@ def find_article_duplicates(packets: list[PredictionPacket]) -> dict:
     """
     Repeated article occurrences in one evaluation run (one downstream decision context). Record Integration
     builds the packets of one article occurrence from one shared article record, so a later occurrence of the
-    same (article_id, news_origin, attempt) is a different record object. Every unit of a later occurrence is
+    same (article_id, attempt) is a different record object. Every unit of a later occurrence is
     marked (the first occurrence is evaluated normally); content_conflict says whether its article content
     differs from the first occurrence. Events, companies and units of ONE occurrence are never duplicates of
     each other here, and separate runs never share this context.
@@ -43,7 +38,7 @@ def find_article_duplicates(packets: list[PredictionPacket]) -> dict:
     for i, p in enumerate(packets):
         if not isinstance(p.article, dict) or str(p.article_id) in ("", "<missing>", "None"):
             continue
-        key = (str(p.article_id), p.news_origin, p.attempt_count)
+        key = (str(p.article_id), p.attempt_count)
         if key not in first:
             first[key] = (id(p.article), p.packet_id, _article_signature(p.article))
             occ_of[key] = {id(p.article): 1}
@@ -57,22 +52,16 @@ def find_article_duplicates(packets: list[PredictionPacket]) -> dict:
     return out
 
 
-def find_duplicates(packets: list[PredictionPacket]) -> tuple[dict, dict, dict]:
+def find_duplicates(packets: list[PredictionPacket]) -> tuple[dict, dict]:
     """
-    duplicate_of : index of a repeated integrated record (same packet_id: article, origin, event, target,
-                   attempt) within ONE article occurrence -> packet_id of the first one. Only repeats are
-                   marked; the first is evaluated. (Repeated article occurrences: find_article_duplicates.)
+    duplicate_of : index of a repeated integrated record (same packet_id: article, event, company, attempt)
+                   within ONE article occurrence -> packet_id of the first one (duplicate event-company record).
+                   Only repeats are marked; the first is evaluated. (Article occurrences: find_article_duplicates;
+                   repeated identical events: Record Integration, duplicate_event.)
     cross_article: index -> earlier packet with the same story at another article_id (same normalised
-                   evidence + target + event type, or same content_hash). Flag only.
-    both_origins : index -> origins of an article processed through BOTH the Direct and Indirect paths.
-                   Flag only: distinct events of one article are never merged or removed.
-    Company-independent (scope-level) events use the scope as target, so no Company ID is needed.
+                   evidence + company + event type, or same content_hash). Flag only.
     """
     seen, dup, cross_seen, cross = {}, {}, {}, {}
-    origins = defaultdict(set)
-    for p in packets:
-        if p.news_origin:
-            origins[str(p.article_id)].add(p.news_origin)
     for i, p in enumerate(packets):
         if p.packet_id in seen:
             dup[i] = p.packet_id
@@ -81,28 +70,27 @@ def find_duplicates(packets: list[PredictionPacket]) -> tuple[dict, dict, dict]:
         ev = p.event or {}
         keys = []
         if isinstance(ev.get("evidence_text"), str) and ev["evidence_text"].strip():
-            keys.append(("ev", normalize_orthographic(ev["evidence_text"]), _target(p), str(ev.get("event_type"))))
+            keys.append(("ev", normalize_orthographic(ev["evidence_text"]), str(p.company_id),
+                         str(ev.get("event_type"))))
         if p.article.get("content_hash"):
-            keys.append(("hash", p.article["content_hash"], _target(p), str(p.event_index)))
+            keys.append(("hash", p.article["content_hash"], str(p.company_id), str(p.event_index)))
         for k in keys:
             first = cross_seen.get(k)
             if first is None:
                 cross_seen[k] = p
             elif str(first.article_id) != str(p.article_id):
                 cross[i] = first.packet_id
-    both = {i: sorted(origins[str(p.article_id)]) for i, p in enumerate(packets)
-            if len(origins[str(p.article_id)]) > 1}
-    return dup, cross, both
+    return dup, cross
 
 
 def article_polarities(packets: list[PredictionPacket]) -> dict:
-    """(article_id, origin) -> set of LLM company polarities, used by G4 to decide comparability."""
+    """article_id -> set of LLM company polarities, used by G4 to decide comparability."""
     out = defaultdict(set)
     for p in packets:
         if p.record_kind == COMPANY and isinstance(p.company, dict):
             pol = p.company.get("sentiment_polarity")
-            if isinstance(pol, str):
-                out[(str(p.article_id), p.news_origin)].add(pol)
+            if pol in POLARITIES:          # an invalid polarity (reported by G1) does not make an article mixed
+                out[str(p.article_id)].add(pol)
     return dict(out)
 
 
@@ -110,8 +98,10 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
                      audit: Optional[AuditLogger] = None) -> list[GuardrailEvaluationReport]:
     packets = list(packets)
     context = dict(context or {})
+    if context.get("company_aliases") is not None:
+        context["company_aliases"] = mention_matcher(context, cfg)       # built once per run
     audit = audit or AuditLogger()
-    dup, cross, both = find_duplicates(packets)
+    dup, cross = find_duplicates(packets)
     art_dup = find_article_duplicates(packets)
     conflicting_ids = {str(packets[i].article_id) for i, d in art_dup.items() if d["content_conflict"]}
     context["article_polarities"] = article_polarities(
@@ -124,8 +114,10 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
               g6_calibration={"calibration": cfg["guardrails"]["G6_confidence"].get("calibration"),
                               "status": "deferred (P08)", "threshold_provisional": True})
     reports = []
+    seen: dict[str, int] = {}
     for i, p in enumerate(packets):
         t0 = _time.perf_counter()
+        seen[p.packet_id] = seen.get(p.packet_id, 0) + 1
         ctx = dict(context)
         ctx["duplicate_of"] = {p.packet_id: dup[i]} if i in dup and i not in art_dup else {}
         ctx["duplicate_article"] = art_dup.get(i)
@@ -133,13 +125,6 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
         ctx["cross_article_duplicates"] = {p.packet_id: cross[i]} if i in cross else {}
         ctx["audit_log_path"] = str(audit.path) if audit.path else None
         results = run_guardrails(p, cfg, ctx)
-        if i in both:
-            g7 = next(r for r in results if r.guardrail == "G7")
-            if g7.status not in SKIPPED:
-                g7.flags.append("processed_in_both_origins")
-                g7.details["origins_of_article"] = both[i]
-                if g7.status == S.PASS:
-                    g7.status = S.FLAG
         decision, reason, reason_type = decide(results, p.attempt_count, cfg)
         all_errors = [e for r in results for e in r.errors]
         blocking = blocking_errors(results, cfg)
@@ -149,12 +134,10 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
         evidence = []
         if p.event and isinstance(p.event.get("evidence_text"), str):
             evidence.append(p.event["evidence_text"])
-        target_type = {COMPANY: "company", SCOPE: "scope"}.get(p.record_kind)
-        scope = (p.upstream or {}).get("scope") if p.news_origin == "indirect" else (
-            "firm_level" if p.record_kind == COMPANY else None)
         ev_summary = None
         if p.event:
             ev_summary = {k: p.event.get(k) for k in ("event_type", "event_status", "time_horizon")}
+            ev_summary["impact_scope"] = (p.normalized_event or {}).get("impact_scope")
             ev_summary["evidence_match_level"] = g3.details.get("match_level") if g3 else None
         diagnostics = {
             "llm_confidence": g6.details.get("llm_confidence") if g6 else None,
@@ -184,15 +167,17 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
             config_version=cfg["config_version"], config_hash=cfg.get("_config_hash", ""),
             evaluated_at=datetime.now(timezone.utc).isoformat(),
             canonical_company_id=(g2.details.get("canonical_company_id") if g2 else None),
-            news_origin=p.news_origin, target_type=target_type, financial_scope=scope, upstream=p.upstream,
             event=ev_summary, diagnostics=diagnostics, guardrail_status={r.guardrail: r.status.value for r in results},
             skipped_checks=skipped, processing_ms=round((_time.perf_counter() - t0) * 1000, 3),
+            evaluation_id=f"{audit.run_id}-{i + 1:06d}", packet_occurrence=seen[p.packet_id],
         )
         reports.append(rep)
-        audit.log("packet_evaluated", packet_id=p.packet_id, article_id=p.article_id, news_origin=p.news_origin,
-                  record_kind=p.record_kind, target_type=target_type, company_id=p.company_id,
-                  canonical_company_id=rep.canonical_company_id, financial_scope=scope, event_index=p.event_index,
-                  upstream=p.upstream, attempt_count=p.attempt_count,
+        audit.log("packet_evaluated", evaluation_id=rep.evaluation_id, packet_id=p.packet_id,
+                  packet_occurrence=rep.packet_occurrence, article_id=p.article_id,
+                  record_kind=p.record_kind, company_id=p.company_id,
+                  canonical_company_id=rep.canonical_company_id, event_index=p.event_index,
+                  event_type=(p.event or {}).get("event_type") if isinstance(p.event, dict) else None,
+                  input_provenance=p.versions.get("input_provenance"), attempt_count=p.attempt_count,
                   raw_event=p.event, raw_company=p.company, normalized_event=p.normalized_event,
                   integration_flags=p.article.get("integration_flags") or [],
                   guardrails={r.guardrail: {"status": r.status.value, "mandatory": r.mandatory,

@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from el_helpers import make_article, make_event, make_laya, packets_for
+from el_helpers import make_article, make_event, make_laya, packets_for, without_mention_check
 from egx_mi.nlp.evaluation_layer.contracts import Decision
 from egx_mi.nlp.evaluation_layer.evidence import match_evidence
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
@@ -82,6 +82,7 @@ def test_headline_location():
      "evidence_not_in_article", Decision.REVIEW),
 ])
 def test_g3_policy_regression(cfg, ctx, variant, level, code, decision):
+    without_mention_check(cfg)              # fixture text does not name the target company
     art = make_article(article_text=ART, company_ids=["EGXCO_EGS38191C010"])
     [rep] = evaluate_packets(packets_for(make_event(evidence_text=variant), article=art), cfg, ctx)
     g3 = next(r for r in rep.results if r.guardrail == "G3")
@@ -132,7 +133,9 @@ def test_valid_laya_record_has_no_issues_and_tie_break_is_respected():
      "majority_vote_label_mismatch"),
     (lambda r: r.update(sentiment_positive_probability=0.59, sentiment_neutral_probability=0.11),
      "selected_method_mismatch"),
-    (lambda r: r.update(aggregation_method="median"), "selected_method_missing"),
+    (lambda r: r.update(aggregation_method="median"), "unknown_aggregation_method"),      # v0.7 (G1-25)
+    (lambda r: (r.update(aggregation_method="majority_vote"), r["aggregation_results"].pop("majority_vote")),
+     "selected_method_missing"),
     (lambda r: r.update(chunk_count=0), "invalid_chunk_count"),
     (lambda r: r.update(processing_status="failed"), "laya_not_successful"),
     (lambda r: r.update(sentiment_positive_probability=0.7), "probabilities_do_not_sum_to_one"),

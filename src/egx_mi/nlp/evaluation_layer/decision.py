@@ -15,9 +15,9 @@ Rules, applied in order (architecture Figure 3; parameters in config `decision:`
 Confidence never overrides a failed mandatory guardrail: G6 is just one more mandatory check.
 NOT_APPLICABLE and DISABLED results (G5 while deferred) are never mandatory, never block and are never
 counted as passed. G4 (LLM-Laya disagreement, Laya aggregation disagreement) only flags.
-The evaluation unit is one packet (event x company, or scope-level event): an error in one event does not
-change the decision of another event of the same article, except article-level input errors (invalid JSON,
-truncation, missing origin) that every packet of the article carries.
+The evaluation unit is one packet (event x company): an error in one event or company does not change the
+decision of another unit of the same article, except article-level input errors (invalid JSON, truncation,
+article_id mismatch, a record outside the Direct-only scope) that every packet of the article carries.
 Blocking = a FAIL in a mandatory guardrail, plus G4 when conflict_blocks_pass is true.
 """
 from __future__ import annotations

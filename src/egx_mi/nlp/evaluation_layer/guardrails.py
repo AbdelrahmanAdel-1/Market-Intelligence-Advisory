@@ -1,20 +1,17 @@
 """
-Guardrails G1-G8 (EGX Insight architecture, Figure 3), shared by Direct and Indirect news.
+Guardrails G1-G8 (EGX Insight architecture, Figure 3) for the Direct-only PoC (v0.6).
 
-A - Structural & Data      G1 schema/output, G2 target grounding, G7 timestamps & duplicates
+A - Structural & Data      G1 schema/output + scope boundary, G2 company/entity target grounding,
+                           G7 timestamps & duplicates
 B - Semantic               G3 evidence grounding, G4 independent signals (informational),
                            G5 financial logic (DISABLED: deferred to a separate research phase)
 C - Reliability            G6 confidence (provisional threshold, calibration deferred) + diagnostics
 D - Monitoring             G8 logging (not a correctness test)
 
-One implementation per guardrail; behaviour depends on news_origin only where the contract differs:
-G2 checks Company ID + entity for company targets and the financial scope for Indirect scope-level
-events. Each guardrail is a pure function (packet, cfg, ctx) -> GuardrailResult and never changes the
-prediction. A check whose input is missing returns NOT_EVALUATED, never PASS. NOT_APPLICABLE and
-DISABLED never count as a successful check.
-
-Record kinds: "event_company" (an event x company target), "event_scope" (an Indirect event with no
-company: market / sector / exposure target) and "article_sentiment" (Laya only, no event).
+Each guardrail is a pure function (packet, cfg, ctx) -> GuardrailResult and never changes the prediction.
+A check whose input is missing returns NOT_EVALUATED, never PASS. NOT_APPLICABLE and DISABLED never count
+as a successful check. Record kinds: "event_company" (an event x company target) and "article_sentiment"
+(Laya only, no event).
 """
 from __future__ import annotations
 
@@ -25,20 +22,33 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
-from egx_mi.nlp.entity_linking import normalize as normalize_arabic
-from egx_mi.nlp.evaluation_layer.config import is_simulation_run, origin_profile
-from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, GuardrailResult, GuardrailStatus as S
-from egx_mi.nlp.evaluation_layer.financial_logic import CONTRADICTION, HARD, NOT_APPLICABLE, \
-    evaluate_financial_logic
-from egx_mi.nlp.evaluation_layer.evidence import (APPROXIMATE, CANNOT_EVALUATE, NOT_FOUND, match_evidence,
-                                                  normalize_loose)
-from egx_mi.nlp.evaluation_layer.reliability import (CLASSES as LAYA_LABELS, PROB_FIELDS as LAYA_PROB_FIELDS,  # noqa: F401
-                                                     distribution, laya_diagnostics, validate_laya_record)
+from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher
+from egx_mi.nlp.evaluation_layer.config import active_profile
+from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, GuardrailResult
+from egx_mi.nlp.evaluation_layer.contracts import GuardrailStatus as S
+from egx_mi.nlp.evaluation_layer.evidence import (
+    APPROXIMATE,
+    CANNOT_EVALUATE,
+    NOT_FOUND,
+    match_evidence,
+)
+from egx_mi.nlp.evaluation_layer.financial_logic import (
+    CONTRADICTION,
+    HARD,
+    NOT_APPLICABLE,
+    evaluate_financial_logic,
+)
+from egx_mi.nlp.evaluation_layer.reliability import CLASSES as LAYA_LABELS
+from egx_mi.nlp.evaluation_layer.reliability import (
+    distribution,
+    laya_diagnostics,
+    validate_laya_record,
+)
 
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
 CANONICAL_ID = re.compile(r"^EGXCO_[A-Z]{2}[A-Z0-9]{9}[0-9]$")      # EGXCO_ + ISIN (V1 companies)
-COMPANY, SCOPE, SENTIMENT = "event_company", "event_scope", "article_sentiment"
-EVENT_KINDS = (COMPANY, SCOPE)
+COMPANY, SENTIMENT = "event_company", "article_sentiment"
+EVENT_KINDS = (COMPANY,)
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -77,35 +87,22 @@ def laya_label(laya: dict) -> Optional[str]:
     return None if p is None else LAYA_LABELS[max(range(3), key=lambda i: p[i])]
 
 
-def _origins(cfg: dict) -> tuple:
-    return tuple((cfg.get("news_origins") or {}).keys()) or ("direct", "indirect")
-
-
-def origin_rules(cfg: dict, origin: Optional[str]) -> dict:
-    return (cfg.get("news_origins") or {}).get(origin) or {}
-
-
 def build_vector_9d(packet, cfg: dict) -> Optional[dict]:
     """D1-D9 as carried by the packet. Invalid values are kept as None, never repaired.
-    Scope-level events have no company sentiment: D1/D2 are None (not fabricated)."""
+    D4 (impact subject) is not part of the official Direct contract: always None."""
     if packet.record_kind not in EVENT_KINDS and packet.laya is None:
         return None
-    prof = origin_profile(cfg, packet.news_origin)
+    prof = active_profile(cfg)
     ev, comp, laya = packet.event or {}, packet.company or {}, packet.laya or {}
     pol = comp.get("sentiment_polarity")
     raw_int = comp.get("sentiment_intensity")
-    if prof["sentiment_intensity_kind"] == "numeric":
-        d2 = float(raw_int) if in_unit_interval(raw_int) else None
-    else:
-        d2 = (prof.get("intensity_numeric_map") or {}).get(raw_int) if isinstance(raw_int, str) else None
     conf = ev.get("confidence")
     p = distribution(laya)
     return {
         "D1_sentiment_polarity": pol if pol in prof["sentiment_polarities"] else None,
-        "D2_sentiment_intensity": d2,
-        "D2_sentiment_intensity_label": raw_int if isinstance(raw_int, str) else None,
+        "D2_sentiment_intensity": float(raw_int) if in_unit_interval(raw_int) else None,
         "D3_event_type": ev.get("event_type") if ev.get("event_type") in prof["event_types"] else None,
-        "D4_impact_subject": ev.get("impact_subject") if isinstance(ev.get("impact_subject"), list) else None,
+        "D4_impact_subject": None,
         "D5_time_horizon": ev.get("time_horizon") if ev.get("time_horizon") in prof["time_horizons"] else None,
         "D6_confidence": float(conf) if in_unit_interval(conf) else None,
         "D7_positive_probability": p[0] if p else None,
@@ -115,43 +112,6 @@ def build_vector_9d(packet, cfg: dict) -> Optional[dict]:
 
 
 # ----------------------------------------------------------------------------- G1
-def _check_origin(packet, cfg: dict) -> list[ErrorItem]:
-    errs = []
-    o = packet.news_origin
-    if o in (None, ""):
-        errs.append(_err("missing_news_origin", "E1", "news_origin",
-                         "news_origin was not assigned by Record Integration", "critical", False))
-        return errs
-    if o not in _origins(cfg):
-        errs.append(_err("invalid_news_origin", "E1", "news_origin", f"news_origin={o!r}", "critical", False))
-        return errs
-    up = packet.upstream
-    rules = origin_rules(cfg, o)
-    if rules.get("requires_upstream"):
-        if not isinstance(up, dict):
-            errs.append(_err("missing_upstream_classification", "E1", "upstream",
-                             "Indirect record has no upstream relevance/scope classification", "critical", False))
-        else:
-            sc = cfg.get("indirect_upstream") or {}
-            score, scope = up.get("relevance_score"), up.get("scope")
-            if score is None:
-                errs.append(_err("missing_required_field", "E1", "upstream.relevance_score",
-                                 "relevance_score is missing", "critical", False))
-            elif not (isinstance(score, int) and not isinstance(score, bool)) or \
-                    score not in (sc.get("relevance_scores") or range(6)):
-                errs.append(_err("invalid_range", "E1", "upstream.relevance_score",
-                                 f"relevance_score={score!r} is not an allowed integer", "critical", False))
-            if scope in (None, ""):
-                errs.append(_err("missing_scope", "E1", "upstream.scope", "scope is missing", "critical", False))
-            elif scope not in (sc.get("scopes") or []):
-                errs.append(_err("invalid_scope", "E1", "upstream.scope", f"scope={scope!r} is not allowed",
-                                 "critical", False))
-    elif up is not None:
-        errs.append(_err("unexpected_upstream_classification", "E1", "upstream",
-                         f"{o} record carries an Indirect classification", "major", False))
-    return errs
-
-
 def _laya_errors(laya: dict, cfg: dict) -> list[ErrorItem]:
     g = _gcfg(cfg, "G1_schema")
     out = []
@@ -163,9 +123,10 @@ def _laya_errors(laya: dict, cfg: dict) -> list[ErrorItem]:
     return out
 
 
-def _simulation_inputs(packet, cfg: dict) -> list[str]:
-    """Model ids of this record that carry a simulation marker (simulation_testing.simulated_model_markers)."""
-    marks = [str(m).lower() for m in (cfg.get("simulation_testing") or {}).get("simulated_model_markers") or []]
+def _non_genuine_inputs(packet, cfg: dict) -> list[str]:
+    """Model ids carrying a rejected marker (input_provenance.rejected_model_markers), plus a provenance kind other
+    than "real" (simulated / transformed pilot outputs)."""
+    marks = [str(m).lower() for m in (cfg.get("input_provenance") or {}).get("rejected_model_markers") or []]
     vals = [packet.versions.get(k) for k in ("model_name", "model_version", "laya_model_id", "laya_model_version")]
     prov = packet.versions.get("input_provenance")
     if isinstance(prov, dict) and prov.get("kind") not in (None, "real"):
@@ -173,44 +134,20 @@ def _simulation_inputs(packet, cfg: dict) -> list[str]:
     return [str(v) for v in vals if isinstance(v, str) and any(str(v).lower().startswith(m) for m in marks)]
 
 
-def _normalized_header_errors(packet, prof: dict) -> list[ErrorItem]:
-    """Testing profile with normalized input: top-level article_id / news_type of the unified record."""
-    hdr = packet.article.get("normalized_header")
-    if hdr is None:
-        return []
-    errs = []
-    for f in prof.get("required_top_level_fields") or []:
-        if f != "events" and hdr.get(f) in (None, ""):
-            errs.append(_err("missing_required_field", "E1", f, f"top-level field '{f}' is missing", "critical"))
-    nt = hdr.get("news_type")
-    if nt not in (None, ""):
-        if nt not in (prof.get("news_types") or []):
-            errs.append(_err("invalid_category", "E1", "news_type", f"news_type={nt!r} is not an allowed value",
-                             "critical"))
-        elif packet.news_origin in (prof.get("news_types") or []) and nt != packet.news_origin:
-            errs.append(_err("news_type_origin_mismatch", "E1", "news_type",
-                             f"news_type={nt!r} but Record Integration assigned news_origin={packet.news_origin!r}",
-                             "critical"))
-    return errs
-
-
 def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
-    prof = origin_profile(cfg, packet.news_origin)
+    prof = active_profile(cfg)
     errs = [e for e in packet.input_errors if e.guardrail in (None, "G1")]
-    errs += _check_origin(packet, cfg)
     flags = list(packet.article.get("integration_flags") or [])
-    sim = _simulation_inputs(packet, cfg)
-    if sim:
-        if is_simulation_run(cfg):
-            flags.append("simulated_upstream_output")
-        else:
-            errs.append(_err("simulated_input_in_production", "E5", "versions",
-                             f"simulated model output {sim} outside an enabled simulation testing profile",
-                             "critical", False))
-    if prof.get("normalized_input"):
-        errs += _normalized_header_errors(packet, prof)
+    sim = _non_genuine_inputs(packet, cfg)
+    if sim:          # permanent protection: only genuine model outputs are evaluated
+        errs.append(_err("simulated_input_in_production", "E5", "versions",
+                         f"input {sim} is not a genuine model output (simulated or transformed): never evaluated",
+                         "critical", False))
     if packet.laya is not None:
         errs += _laya_errors(packet.laya, cfg)
+    elif packet.record_kind == COMPANY and _gcfg(cfg, "G1_schema").get("laya_required"):
+        errs.append(_err("missing_laya_record", "E1", "laya",
+                         "Laya output is required (G1 laya_required) but missing for this article", "major"))
     if packet.record_kind == SENTIMENT:
         if packet.laya is None and not errs:
             errs.append(_err("missing_laya_record", "E1", "laya", "sentiment packet has no Laya record", "critical"))
@@ -228,46 +165,21 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     enum("event_type", prof["event_types"])
     enum("event_status", prof.get("event_statuses"))
     enum("time_horizon", prof["time_horizons"])
-    if prof.get("normalized_input"):
-        enum("impact_scope", prof.get("impact_scopes"))        # normalized record: impact_scope is validated
-    elif "impact_scope" in ev and ev["impact_scope"] is not None and prof.get("impact_scopes") \
-            and ev["impact_scope"] not in prof["impact_scopes"]:
-        flags.append("model_supplied_impact_scope_ignored")      # Python assigns impact_scope, not the model
-    for fld in ("evidence_text", "event_description"):
-        if fld in ev and ev[fld] is not None and (not isinstance(ev[fld], str) or not ev[fld].strip()):
-            errs.append(_err("invalid_type", "E1", fld, f"{fld} must be a non-empty string"))
+    # impact_scope other than firm_level is rejected at the scope boundary (Record Integration)
+    if "evidence_text" in ev and ev["evidence_text"] is not None and \
+            (not isinstance(ev["evidence_text"], str) or not ev["evidence_text"].strip()):
+        errs.append(_err("invalid_type", "E1", "evidence_text", "evidence_text must be a non-empty string"))
     if "confidence" in ev and ev["confidence"] is not None and not in_unit_interval(ev["confidence"]):
         errs.append(_err("invalid_range", "E1", "confidence",
                          f"confidence={ev['confidence']!r} is not a finite number in [0, 1]", "critical"))
-    if "impact_subject" in ev and ev["impact_subject"] is not None:
-        subj = ev["impact_subject"]
-        if not isinstance(subj, list) or not all(isinstance(x, str) and re.fullmatch(r"[a-z][a-z0-9_]*", x)
-                                                  for x in subj):
-            errs.append(_err("invalid_type", "E1", "impact_subject",
-                             "impact_subject must be a list of snake_case codes"))
-        elif prof.get("impact_subjects"):
-            bad = [x for x in subj if x not in prof["impact_subjects"]]
-            if bad:
-                errs.append(_err("invalid_category", "E1", "impact_subject", f"unknown codes {bad}"))
     comps = ev.get("affected_companies")
     if "affected_companies" in ev and comps is not None and not isinstance(comps, list):
         errs.append(_err("invalid_type", "E1", "affected_companies", "affected_companies must be an array", "critical"))
-    if isinstance(comps, list):
-        ids = [c.get("company_id") for c in comps if isinstance(c, dict)]
-        dup = sorted({str(i) for i in ids if ids.count(i) > 1})
-        if dup and packet.company_id is not None and str(packet.company_id) in dup:
-            errs.append(_err("duplicate_company_in_event", "E1", "affected_companies.company_id",
-                             f"company {packet.company_id} listed more than once in the event"))
-    if prof.get("require_empty_companies") and isinstance(comps, list) and comps:
-        errs.append(_err("companies_not_allowed_for_origin", "E1", "affected_companies",
-                         f"{packet.news_origin} events must have an empty affected_companies array in profile "
-                         f"{cfg['active_schema_profile']}"))
+    # repeated / conflicting company records inside one event: Record Integration (company_occurrences)
     comp = packet.company
     if comp is None:
-        allowed_empty = ev.get("event_type") in (prof.get("empty_companies_allowed_for") or [])
-        if packet.record_kind == SCOPE:
-            allowed_empty = allowed_empty or origin_rules(cfg, packet.news_origin).get("company_targets_optional")
-        if not allowed_empty and isinstance(comps, list):
+        # An extracted Direct event needs company targets (an empty top-level events array is allowed).
+        if isinstance(comps, list):
             errs.append(_err("missing_affected_companies", "E1", "affected_companies",
                              "event has no affected company", "critical"))
         return _result("G1", "G1_schema", cfg, errs, flags)
@@ -284,29 +196,17 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     pol = comp.get("sentiment_polarity")
     if pol is not None and pol not in prof["sentiment_polarities"]:
         errs.append(_err("invalid_category", "E1", "sentiment_polarity", f"sentiment_polarity={pol!r}"))
-    rel = prof.get("relations")
-    if rel and comp.get("relation") is not None and comp["relation"] not in rel:
-        errs.append(_err("invalid_category", "E1", "relation", f"relation={comp['relation']!r}"))
     inten = comp.get("sentiment_intensity")
     if inten is not None:
-        if prof["sentiment_intensity_kind"] == "categorical":
-            if inten not in prof["sentiment_intensities"]:
-                errs.append(_err("invalid_category", "E1", "sentiment_intensity", f"sentiment_intensity={inten!r}"))
-            elif pol in prof["sentiment_polarities"]:
-                neutral_val = prof.get("neutral_intensity")
-                if (pol == "neutral") != (inten == neutral_val):
-                    errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
-                                     f"polarity {pol} with intensity {inten}: neutral must pair with {neutral_val}"))
-        else:
-            if not in_unit_interval(inten):
-                errs.append(_err("invalid_range", "E1", "sentiment_intensity",
-                                 f"sentiment_intensity={inten!r} is not a finite number in [0, 1]"))
-            elif pol == "neutral" and float(inten) != 0.0:
-                errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
-                                 "neutral polarity requires intensity 0.0"))
-            elif pol in ("positive", "negative") and float(inten) == 0.0:
-                errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
-                                 "directional polarity requires intensity above 0.0"))
+        if not in_unit_interval(inten):
+            errs.append(_err("invalid_range", "E1", "sentiment_intensity",
+                             f"sentiment_intensity={inten!r} is not a finite number in [0, 1]"))
+        elif pol == "neutral" and float(inten) != prof.get("neutral_intensity", 0.0):
+            errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
+                             "neutral polarity requires intensity 0.0"))
+        elif pol in ("positive", "negative") and float(inten) == 0.0:
+            errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
+                             "directional polarity requires intensity above 0.0"))
     return _result("G1", "G1_schema", cfg, errs, flags)
 
 
@@ -316,10 +216,26 @@ def _as_of(packet) -> Optional[date]:
     return pub.date() if pub else parse_date(packet.article.get("published_at"))
 
 
+def mention_matcher(ctx: dict, cfg: dict) -> Optional[MentionMatcher]:
+    """The run's G2 alias reference as a MentionMatcher (a plain {company_id: [aliases]} mapping is converted;
+    evaluate_packets converts it once per run)."""
+    a = ctx.get("company_aliases")
+    if a is None or isinstance(a, MentionMatcher):
+        return a
+    return build_mention_matcher(a, cfg)
+
+
+def build_mention_matcher(mapping: dict, cfg: dict) -> MentionMatcher:
+    mm = _gcfg(cfg, "G2_target_grounding").get("mention_matching") or {}
+    kw = {k2: mm[k1] for k1, k2 in (("ticker_market_cues", "cues"), ("ticker_cue_window_chars", "cue_window"))
+          if mm.get(k1)}
+    return MentionMatcher.from_mapping(mapping, **kw)
+
+
 def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
-    """Direct (and any supplied company): Company ID validation + entity grounding."""
+    """Company ID validation + entity grounding of one company target."""
     cid = packet.company.get("company_id")
-    checks: dict[str, Any] = {"scope_grounding": "not_applicable"}
+    checks: dict[str, Any] = {}
     details: dict[str, Any] = {"path": "company", "checks": checks}
     if not isinstance(cid, str) or not cid.strip():
         details["reason"] = "company_id missing or invalid; reported by G1"
@@ -406,27 +322,47 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
         else:
             checks["company_master"] = "fail"
             errs.append(_err("unknown_company_id", "E2", "company_id", f"{cid} is not in the company master"))
-    aliases = ctx.get("company_aliases")
+    matcher = mention_matcher(ctx, cfg)
     if not gc.get("require_alias_in_text"):
         checks["entity_mention"] = "not_applicable"          # disabled by config
-    elif aliases is None:
-        checks["entity_mention"] = "not_evaluated: no alias source supplied"
+    elif matcher is None:
+        # A missing reference-data dependency never bypasses grounding: the target cannot be verified -> REVIEW.
+        evaluated = True
+        checks["entity_mention"] = "not_evaluated: no alias reference supplied"
+        errs.append(_err("company_mention_not_verifiable", "E2", "company_id",
+                         "no company alias reference was supplied: the company mention cannot be verified"))
     else:
-        names = aliases.get(cid) or (aliases.get(canon) if canon else None)
-        if not names:
-            checks["entity_mention"] = "not_evaluated: no aliases known"
+        key = cid if matcher.has_aliases(cid) else canon
+        if not key or not matcher.has_aliases(key):
+            evaluated = True
+            if any(e.code.startswith("company_id") or e.code == "missing_required_field" for e in errs):
+                # the target ID itself already failed (REVIEW): no separate mention error for the same target
+                checks["entity_mention"] = "not_evaluated: target company ID not resolved (see company ID checks)"
+            else:
+                checks["entity_mention"] = "not_evaluated: no grounding alias for this company in the reference"
+                errs.append(_err("company_mention_not_verifiable", "E2", "company_id",
+                                 f"the alias reference ({matcher.source}) has no verified alias for {cid}: the "
+                                 "company mention cannot be verified"))
         else:
             evaluated = True
-            text = normalize_arabic(packet.article.get("article_text") or "")
-            if any(n and n in text for n in names):
+            m = matcher.match(key, packet.article.get("title"), packet.article.get("article_text"), as_of)
+            details["mention"] = {k: m[k] for k in (
+                "status", "matched_alias", "alias_status", "alias_status_defaulted", "alias_source", "location",
+                "rule", "historical_validity", "ambiguous", "ambiguous_aliases", "historical_invalid_aliases",
+                "context_failed", "covered_by_other_company")}
+            if m["grounded"]:
                 checks["entity_mention"] = "pass"
-                evid = normalize_arabic((packet.event or {}).get("evidence_text") or "")
-                if evid and not any(n and n in evid for n in names):
+                evid = (packet.event or {}).get("evidence_text")
+                if isinstance(evid, str) and evid.strip() and not matcher.match(key, "", evid, as_of)["grounded"]:
                     flags.append("company_not_named_in_evidence")
             else:
                 checks["entity_mention"] = "fail"
+                why = {"ambiguous_only": f"only ambiguous names ({', '.join(m['ambiguous_aliases'])})",
+                       "historical_only": f"only names not valid on {as_of} "
+                                          f"({', '.join(m['historical_invalid_aliases'])})"}.get(
+                    m["status"], "no verified name or ticker")
                 errs.append(_err("company_not_mentioned", "E2", "company_id",
-                                 f"no known name or ticker of {cid} appears in the article"))
+                                 f"{why} of {cid} appear in the article: the company target is not grounded"))
     if not evaluated:
         details["reason"] = ("canonical format checked, but no Entity Layer candidates, Company Master, resolver "
                              "or aliases were supplied: the entity grounding cannot be verified")
@@ -434,105 +370,16 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
     return errs, flags, details, None
 
 
-def _scope_cues(cfg: dict) -> dict[str, list[str]]:
-    cues = (_gcfg(cfg, "G2_target_grounding").get("scope_grounding") or {}).get("cues") or {}
-    out = {}
-    for k, v in cues.items():
-        words = []
-        for c in v or []:
-            w = normalize_loose(str(c))
-            words.append(w[2:] if w.startswith("ال") and len(w) > 4 else w)   # "al-" is optional in hits()
-        out[k] = words
-    return out
-
-
-def _scope_path(packet, cfg: dict, gc: dict):
-    """Company-independent Indirect event (no company identifier supplied).
-
-    G2 is company/entity target grounding. With no company target, every mandatory company check is
-    NOT_APPLICABLE (never PASS) and G2 does not block the unit. The allowed values and types of
-    relevance_score and scope are G1's job. Financial scope grounding is NOT an approved requirement:
-    the v0.3 lexical check is kept for research only (scope_grounding.enabled: false, status deferred)."""
-    up = packet.upstream or {}
-    scope = up.get("scope")
-    sg = gc.get("scope_grounding") or {}
-    checks = {"company_id_format": "not_applicable", "company_resolution": "not_applicable",
-              "entity_layer_candidates": "not_applicable", "company_master": "not_applicable",
-              "entity_mention": "not_applicable"}
-    details: dict[str, Any] = {"path": "company_independent", "financial_scope": scope, "checks": checks,
-                               "company_checks": "not_applicable: company-independent Indirect event, "
-                                                 "no company identifier supplied"}
-    if not sg.get("enabled", False):
-        checks["scope_grounding"] = f"disabled ({sg.get('status', 'deferred')}): not an approved requirement"
-        flags = []
-        if scope == "none":
-            flags.append("upstream_scope_none_but_event_extracted")
-        elif scope == "company":
-            flags.append("upstream_scope_company_without_company_id")
-        return [], flags, details, S.NOT_APPLICABLE
-    details["path"] = "scope_research"
-    allowed = (cfg.get("indirect_upstream") or {}).get("scopes") or []
-    if scope not in allowed:
-        checks["scope_grounding"] = "not_evaluated"
-        details["reason"] = "scope missing or invalid; reported by G1"
-        return [], [], details, S.NOT_EVALUATED
-    if scope == "none":
-        checks["scope_grounding"] = "fail"
-        return [_err("no_financial_target", "E2", "upstream.scope",
-                     "the upstream classifier assigned no financial scope and the event names no company")], \
-            [], details, None
-    if scope == "company":
-        checks["scope_grounding"] = "fail"
-        return [_err("company_scope_without_company_id", "E2", "affected_companies",
-                     "scope is company but the event has no company target")], [], details, None
-    cues = _scope_cues(cfg)
-    evid = normalize_loose((packet.event or {}).get("evidence_text") or "")
-    text = normalize_loose(packet.article.get("article_text") or "")
-    if not cues.get(scope):
-        checks["scope_grounding"] = "not_evaluated"
-        details["reason"] = f"no grounding cues configured for scope {scope!r}"
-        return [], [], details, S.NOT_EVALUATED
-    padded_e, padded_t = f" {evid} ", f" {text} "
-
-    def hits(words, hay):
-        # word start, optionally after Arabic clitics (wa/fa/bi/li) and the article al-
-        return sorted({w for w in words if re.search(r"\s(?:[وفبل])?(?:ال)?" + re.escape(w), hay)})
-    in_ev, in_art = hits(cues[scope], padded_e), hits(cues[scope], padded_t)
-    others = {k: hits(v, padded_e) for k, v in cues.items() if k != scope and hits(v, padded_e)}
-    details.update({"scope_cues_in_evidence": in_ev, "scope_cues_in_article": in_art[:10],
-                    "other_scope_cues_in_evidence": others, "method": "lexical cues (provisional, label-free)"})
-    if in_ev or (in_art and sg.get("article_level_cues_count", True)):
-        checks["scope_grounding"] = "pass" if in_ev else "pass_article_level"
-        return [], ([] if in_ev else ["scope_supported_by_article_not_evidence"]), details, None
-    checks["scope_grounding"] = "not_evaluated"
-    details["reason"] = (f"no {scope}-level cue found in the evidence or article; the scope is neither confirmed "
-                         f"nor refuted by the lexical check")
-    flags = ["scope_grounding_unverified"] + (["other_scope_cues_in_evidence"] if others else [])
-    if sg.get("unverified_policy", "review") == "flag":
-        return [], flags, details, S.FLAG
-    return [], flags, details, S.NOT_EVALUATED
-
-
 def g2_target_grounding(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     gc = _gcfg(cfg, "G2_target_grounding")
     if packet.record_kind not in EVENT_KINDS:
         return _result("G2", "G2_target_grounding", cfg, [], status=S.NOT_APPLICABLE,
                        details={"reason": "no event target (article-level sentiment)"})
-    if packet.news_origin not in _origins(cfg):
-        return _result("G2", "G2_target_grounding", cfg, [], status=S.NOT_EVALUATED,
-                       details={"reason": "news_origin missing or invalid: the grounding path cannot be chosen "
-                                          "(see G1)"})
     if packet.company is not None and "_raw" not in packet.company:
         errs, flags, details, st = _company_path(packet, cfg, ctx, gc)
-        if packet.news_origin == "indirect":
-            details["note"] = "Indirect record with a supplied company identifier: validated like a Direct target"
-            details["financial_scope"] = (packet.upstream or {}).get("scope")
-        return _result("G2", "G2_target_grounding", cfg, errs, flags, details, st)
-    if packet.record_kind == SCOPE:
-        errs, flags, details, st = _scope_path(packet, cfg, gc)
         return _result("G2", "G2_target_grounding", cfg, errs, flags, details, st)
     return _result("G2", "G2_target_grounding", cfg, [], status=S.NOT_EVALUATED,
-                   details={"reason": "Direct event without a company target; reported by G1"})
+                   details={"reason": "event without a company target; reported by G1"})
 
 
 # ----------------------------------------------------------------------------- G3
@@ -591,9 +438,9 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     """Informational, two sub-checks reported separately:
     cross_model_agreement      LLM company polarity vs Laya article sentiment, only where comparable:
                                agree -> pass, disagree -> flag, not comparable -> not_applicable,
-                               a required signal missing or invalid -> not_evaluated. Company-independent
-                               (scope-level) events and article-only records have no LLM company sentiment:
-                               not_applicable (Indirect sentiment is never fabricated from Laya).
+                               a required signal missing or invalid -> not_evaluated. Article-level sentiment is
+                               not automatically comparable with event-company sentiment: articles whose targets
+                               have different polarities are not_applicable, and so are Laya-only records.
     laya_aggregation_agreement equal-weight mean vs token-weighted mean vs majority vote of Laya (recomputed):
                                agree -> pass, disagree -> flag, no Laya record -> not_evaluated.
     Neither sub-check can cause REVIEW or REJECT (G4 is never mandatory)."""
@@ -604,6 +451,8 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     diag = laya_diagnostics(packet.laya) if packet.laya is not None else None
     if diag is None:
         sub["laya_aggregation_agreement"] = "not_evaluated: no Laya output for this article"
+        if ctx.get("laya_supplied"):
+            flags.append("laya_record_missing")      # a Laya file was supplied but has no record for this article
     else:
         details["laya"] = diag
         if diag.get("methods_agree_recomputed") is False:
@@ -616,7 +465,7 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     lay = laya_label(packet.laya) if packet.laya is not None else None
     if packet.record_kind == COMPANY and packet.company is not None and "_raw" not in packet.company:
         pol = packet.company.get("sentiment_polarity")
-        pols = (ctx.get("article_polarities") or {}).get((str(packet.article_id), packet.news_origin))
+        pols = (ctx.get("article_polarities") or {}).get(str(packet.article_id))
         if packet.laya is None:
             comparison = "not_evaluated: no Laya output for this article"
         elif lay is None or pol not in LAYA_LABELS:
@@ -637,8 +486,6 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
                 errs.append(_err("independent_signal_conflict", "E3", "sentiment_polarity", f"Laya {lay} vs LLM {pol}"))
     elif packet.record_kind == COMPANY:
         comparison = "not_evaluated: no valid company target (see G1)"
-    elif packet.record_kind == SCOPE:
-        comparison = "not_applicable: company-independent event has no company-level financial sentiment"
     else:
         comparison = "not_applicable: article-level record has no LLM company sentiment"
     sub["cross_model_agreement"] = {"agree": "pass", "opposite": "flag", "neutral_vs_directional": "flag"}.get(
@@ -680,7 +527,8 @@ def _g5_rule_engine(packet, cfg: dict, ctx: dict) -> GuardrailResult:
         return _result("G5", "G5_financial_logic", cfg, [], status=S.NOT_EVALUATED,
                        details={"reason": "evidence or polarity invalid; see G1/G3"})
     cid = packet.company.get("company_id")
-    aliases = (ctx.get("company_aliases") or {}).get(cid)
+    m_ = mention_matcher(ctx, cfg)
+    aliases = m_.names(cid) if m_ is not None else None
     exposures = (ctx.get("company_exposures") or {}).get(cid) or {}
     res = evaluate_financial_logic(ev_text, pol, event_type=packet.event.get("event_type"),
                                    relation=packet.company.get("relation"), target_aliases=aliases,
@@ -722,8 +570,9 @@ def g6_confidence(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     gc = _gcfg(cfg, "G6_confidence")
     diag = {"llm_confidence": None, "laya": laya_diagnostics(packet.laya) if packet.laya is not None else None,
             "calibration": gc.get("calibration", "none"), "calibration_status": "deferred (P08): no human labels",
-            "threshold": gc["min_confidence"], "threshold_provisional": True,
-            "note": "diagnostics are informational; none is a measure of prediction correctness"}
+            "threshold": gc["min_confidence"],
+            "threshold_provisional": "guardrails.G6_confidence.min_confidence" in (cfg.get("provisional_values") or ()),
+            "note": "raw LLM confidence is self-reported, not calibrated accuracy; diagnostics are informational"}
     if packet.record_kind not in EVENT_KINDS or packet.event is None:
         return _result("G6", "G6_confidence", cfg, [], status=S.NOT_APPLICABLE,
                        details={**diag, "reason": "no LLM event confidence (Laya-only record)"})
@@ -836,7 +685,7 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             # availability is taken as the publication time; a later collection time is recorded only
             flags.append("collected_after_decision_cutoff")
         # expected effective session: trading calendar when supplied, else a calendar-free lower bound
-        expected, cal = None, ctx.get("trading_calendar")
+        expected, cal, unverified_days = None, ctx.get("trading_calendar"), set()
         if cal is not None:
             eff = cal.get_effective_trade_date(pub, pub_date)
             details["calendar"] = {"source": cal.source, "status": eff.status, "basis": eff.basis,
@@ -849,6 +698,14 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
                 expected = eff.effective_trade_date
                 if eff.uncertain:
                     flags.append("calendar_uncertain")
+                    unverified_days = set(eff.skipped_unverified_days or ())
+            if pub is not None and eff.basis == "timestamp_before_cutoff":
+                # Routed to the same session by the decision cutoff, but published after that session's verified
+                # close (e.g. Ramadan hours): recorded for the Quant Layer; the routing rule itself is not changed.
+                close = cal.get_session_close(eff.effective_trade_date)
+                if close is not None and not cal.session_hours_provisional(eff.effective_trade_date) and pub >= close:
+                    flags.append("published_after_session_close")
+                    details["calendar"]["session_close"] = close.isoformat()
         else:
             flags.append("no_trading_calendar")
         lower = (earliest_eligible_session(pub, gc["market_timezone"], gc["session_cutoff_local"]) if pub
@@ -865,7 +722,11 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             errs.append(_err("invalid_effective_trade_date", "E5", "effective_trade_date",
                              f"effective_trade_date {etd_raw!r} is not a date", "major", False))
         else:
-            if etd < bound:
+            if etd < bound and etd >= lower and etd.isoformat() in unverified_days:
+                # The calendar skipped this weekday only because no session was observed; it is not a verified
+                # holiday, so the assignment may be valid: recorded as unverified, never a look-ahead error.
+                flags.append("effective_date_session_unverified")
+            elif etd < bound:
                 # A date-only publication is ambiguous only for the same calendar day (time unknown). An effective
                 # date before the publication day is a definite look-ahead under every date_only_policy.
                 same_day = date_only and pub_date is not None and etd >= pub_date

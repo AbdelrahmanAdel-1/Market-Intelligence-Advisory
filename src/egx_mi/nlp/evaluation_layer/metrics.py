@@ -34,14 +34,13 @@ def _status(rep: GuardrailEvaluationReport, g: str) -> Optional[str]:
 
 
 PARSE_CODES = ("invalid_model_json", "model_output_not_object", "missing_events", "events_not_list")
-INTEGRATION_CODES = ("missing_news_origin", "invalid_news_origin", "missing_upstream_classification",
-                     "unexpected_upstream_classification", "article_id_mismatch", "missing_article_id",
-                     "invalid_input_json", "invalid_upstream_record")
+INTEGRATION_CODES = ("article_id_mismatch", "missing_article_id", "invalid_input_json", "unsupported_news_scope")
 TEMPORAL_CODES = ("invalid_published_at", "published_in_future", "after_decision_cutoff", "effective_date_lookahead",
                   "date_only_same_day_lookahead", "effective_date_not_a_session", "missing_effective_trade_date",
                   "invalid_effective_trade_date")
 DUPLICATE_SIGNALS = ("duplicate_article", "duplicate_article_content_conflict", "duplicate_packet",
-                     "duplicate_event", "same_story_other_article", "processed_in_both_origins")
+                     "duplicate_event", "duplicate_company_record", "conflicting_company_records",
+                     "same_story_other_article")
 STATUSES = ("pass", "flag", "fail", "not_evaluated", "not_applicable", "disabled", "logged")
 
 
@@ -94,6 +93,12 @@ def _details(rep, g):
     return {}
 
 
+def _provenance(rep) -> str:
+    """real | the provenance kind of a simulated / transformed input (input_provenance.kind)."""
+    prov = (rep.versions or {}).get("input_provenance")
+    return str(prov.get("kind")) if isinstance(prov, dict) and prov.get("kind") else "real"
+
+
 def _by(reports, key):
     out = defaultdict(Counter)
     for r in reports:
@@ -121,14 +126,11 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
     events = defaultdict(list)
     for r in reports:
         if r.event_index is not None:
-            events[(str(r.article_id), r.news_origin, r.event_index)].append(r)
+            events[(str(r.article_id), r.event_index)].append(r)
     company = [r for r in reports if r.record_kind == "event_company"]
-    scope = [r for r in reports if r.record_kind == "event_scope"]
-    direct_company = [r for r in company if r.news_origin == "direct"]
     res_attempts = [r for r in company if _details(r, "G2").get("company_resolution")]
     resolved = [r for r in res_attempts if _details(r, "G2")["company_resolution"].get("status") == "resolved"]
-    g2_direct = _guardrail_counts(direct_company, "G2")
-    g2_scope = _guardrail_counts(scope, "G2")
+    g2 = _guardrail_counts(company, "G2")
     levels = Counter(_details(r, "G3").get("match_level") for r in reports if _status(r, "G3") in
                      ("pass", "flag", "fail"))
     g3 = per_g["G3"]
@@ -151,8 +153,11 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
         "n_input_articles": n_input_articles,
         "n_articles_with_packets": len(by_article),
         "n_events": len(events),
+        "n_event_company_units": len(company),
+        "n_article_level_units": sum(1 for r in reports if r.record_kind == "article_sentiment"),
         "packets_by_kind": dict(Counter(r.record_kind for r in reports)),
-        "packets_by_origin": dict(Counter(str(r.news_origin) for r in reports)),
+        "units_by_input_provenance": dict(Counter(_provenance(r) for r in reports)),
+        "out_of_scope_units": sum(1 for r in reports if any(e.code == "unsupported_news_scope" for e in r.errors)),
         "decisions": {k: dec.get(k, 0) for k in ("PASS", "REVIEW", "REJECT")},
         "pass_rate": ratio(dec["PASS"], n), "review_rate": ratio(dec["REVIEW"], n),
         "reject_rate": ratio(dec["REJECT"], n),
@@ -168,25 +173,16 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
         "schema_validity_rate": ratio(per_g["G1"]["passed"], per_g["G1"]["evaluated"]),
         "record_integration_success_rate": ratio(sum(1 for a in by_article if not codes_of[a] & set(INTEGRATION_CODES)),
                                                  len(by_article)),
-        "direct_company_id_resolution": {"attempted": len(res_attempts), "resolved": len(resolved),
+        "company_id_resolution": {"attempted": len(res_attempts), "resolved": len(resolved),
                                          "rate": ratio(len(resolved), len(res_attempts))},
-        "direct_target_validation": {**{k: g2_direct[k] for k in ("eligible", "evaluated", "passed", "failed",
-                                                                  "not_evaluated")},
-                                     "rate": ratio(g2_direct["passed"], g2_direct["evaluated"]),
+        "company_target_validation": {**{k: g2[k] for k in ("eligible", "evaluated", "passed", "failed",
+                                                            "not_evaluated")},
+                                      "rate": ratio(g2["passed"], g2["evaluated"]),
                                      "note": "overall G2 company path: ID format + resolution + candidates + master + "
                                              "entity mention"},
-        "direct_entity_grounding": {"historical_alias_resolution": _subcheck(direct_company,
-                                                                             "historical_alias_resolution"),
-                                    "company_master": _subcheck(direct_company, "company_master"),
-                                    "entity_mention": _subcheck(direct_company, "entity_mention"),
-                                    "entity_layer_candidates": _subcheck(direct_company, "entity_layer_candidates"),
-                                    "company_id_format": _subcheck(direct_company, "company_id_format")},
-        "indirect_company_independent": {
-            "units": len(scope), "g2_status": g2_scope["counts"],
-            "by_upstream_scope": dict(Counter(str((r.upstream or {}).get("scope")) for r in scope)),
-            "decisions": dict(Counter(r.decision.value for r in scope)),
-            "note": "company checks not_applicable (never counted as pass); financial scope grounding is not an "
-                    "approved requirement and is disabled (deferred)"},
+        "entity_grounding": {name: _subcheck(company, name) for name in
+                             ("company_id_format", "company_resolution", "historical_alias_resolution",
+                              "company_master", "entity_layer_candidates", "entity_mention")},
         "evidence_grounding": {"evaluated": g3["evaluated"], "not_evaluated": g3["not_evaluated"],
                                "levels": dict(levels), "grounding_rate": ratio(g3["passed"], g3["evaluated"]),
                                "exact_match_rate": ratio(levels.get("exact", 0), g3["evaluated"]),
@@ -217,7 +213,6 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
             "article_coverage": ratio(len({str(r.article_id) for r in passed(reports)}), den_articles),
             "event_coverage": ratio(sum(1 for rs in events.values() if passed(rs)), len(events)),
             "company_event_coverage": ratio(len(passed(company)), len(company)),
-            "scope_event_coverage": ratio(len(passed(scope)), len(scope)),
         },
         "level2_records": sum(r.enters_level2 for r in reports),
         "per_guardrail": per_g,
@@ -226,11 +221,13 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
                                        "ambiguity rates are computed"},
         "g6_calibration": "deferred (P08): raw, uncalibrated confidence; provisional threshold",
         "breakdowns": {
-            "by_origin": _by(reports, lambda r: r.news_origin),
             "by_record_kind": _by(reports, lambda r: r.record_kind),
             "by_event_type": _by([r for r in reports if r.event], lambda r: r.event.get("event_type")),
             "by_event_status": _by([r for r in reports if r.event], lambda r: r.event.get("event_status")),
-            "by_financial_scope": _by(reports, lambda r: r.financial_scope),
+            "by_time_horizon": _by([r for r in reports if r.event], lambda r: r.event.get("time_horizon")),
+            "by_company": _by(reports, lambda r: r.canonical_company_id or r.company_id),
+            "by_input_provenance": _by(reports, _provenance),
+            "by_temporal_classification": _by(reports, lambda r: _details(r, "G7").get("temporal_classification")),
             "by_model_version": _by(reports, lambda r: "|".join(str(r.versions.get(k)) for k in
                                                                 ("model_name", "model_version", "prompt_version"))),
             "by_error_class": dict(sorted(classes.items())),

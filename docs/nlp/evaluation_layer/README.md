@@ -1,203 +1,332 @@
-# Evaluation & Guardrail Layer (v0.3, unified Direct + Indirect)
+# Evaluation & Guardrail Layer (v0.7, Direct-only PoC)
 
-The layer sits between NLP Level 1 and NLP Level 2. Both news origins go through the same Level-1 models, the
-same Record Integration, the same guardrails G1–G8, the same decision engine and the same report:
+The layer sits between NLP Level 1 and NLP Level 2. It evaluates **Direct Financial News only**; Indirect News is
+outside the current Proof of Concept.
 
 ```
-Direct news   : Entity Layer ─────────────────────────────────┐
-                                                               ├─► NLP L1 (Laya + LLM) ─► Record Integration ─► Evaluation (G1–G8, decision, report) ─► NLP L2
-Indirect news : Qwen relevance_score + scope (upstream) ──────┘
+Direct Financial News -> Entity Layer (company IDs, candidates) -> Financial event LLM + Laya sentiment
+  -> Record Integration -> Evaluation G1-G8 -> Decision Engine (PASS / REVIEW / REJECT) -> Level 2 input
 ```
 
-Every evaluation unit gets exactly one decision: **PASS / REVIEW / REJECT**. Only PASS enters Level 2. The layer
-validates and never rewrites a prediction. There is no cross-model correction, and the Feedback Loop is out of
-scope, so REVIEW is terminal here. Values marked *provisional* are uncalibrated.
+Every evaluation unit gets exactly one decision: **PASS**, **REVIEW** or **REJECT**.
 
-The v0.2 separate Indirect track (`indirect_relevance` records sent straight to Level 2) is **obsolete** and was removed.
+- Only PASS units enter Level 2.
+- The layer validates predictions; it never rewrites them. There is no cross-model correction.
+- The Feedback Loop is out of scope, so REVIEW is terminal here.
+- Values marked *provisional* are uncalibrated.
 
-- Code: `src/egx_mi/nlp/evaluation_layer/`
-- Config: `config/nlp/evaluation_layer.yaml`
-- Schemas: `schemas/` (contract `evaluation-layer-contract-v0.3.0`)
-- Tests: `tests/nlp/evaluation_layer/`
+| Item | Location |
+|---|---|
+| Code | `src/egx_mi/nlp/evaluation_layer/` |
+| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v0.7.0-direct-only-provisional`) |
+| Schemas | `schemas/` (contract `evaluation-layer-contract-v0.7.0`) |
+| Tests | `tests/nlp/evaluation_layer/` |
 
 ## Run
 
 ```bash
-python -m egx_mi.nlp.evaluation_layer.run --articles articles.jsonl --extractions llm_events.jsonl \
-    [--laya final_article_sentiment.jsonl] [--indirect-upstream qwen_relevance_scope.jsonl] [--default-news-origin direct] \
-    [--trading-calendar sessions.csv] [--resolver-aliases company_aliases.csv [--resolver-companies companies.csv] | --resolver-from-settings] \
-    [--aliases aliases.csv] [--company-master companies.csv] [--labels human_labels.csv] \
-    [--decision-cutoff 2026-12-01T14:30:00+02:00] --out reports/run1
+python -m egx_mi.nlp.evaluation_layer.run \
+    --articles articles.jsonl --extractions llm_events.jsonl --aliases company_mention_reference.csv \
+    [--laya final_article_sentiment.jsonl] \
+    [--trading-calendar sessions.csv] [--official-holidays egx_holidays.csv] \
+    [--resolver-aliases company_aliases.csv [--resolver-companies companies.csv] | --resolver-from-settings] \
+    [--company-master companies.csv] [--labels human_labels.csv] \
+    [--decision-cutoff 2026-12-01T14:30:00+02:00] [--config evaluation_layer.yaml] [--profile llm_poc_numeric] \
+    --out reports/run1 [--overwrite]
 ```
 
-`news_origin` is set deterministically by Record Integration, in this order:
+`python -m egx_mi.nlp.evaluation_layer.run --help` lists exactly these options.
 
-1. the article's own `news_origin` field;
-2. `indirect` if the article is in `--indirect-upstream`;
-3. otherwise `--default-news-origin` (default `direct`).
+- `--aliases` may be repeated. Later files override earlier rows for the same company and alias (a correction
+  overlay).
+- `--out` must be a new or empty directory. A directory that already holds run outputs is refused (exit code 2)
+  unless `--overwrite` is given; `--overwrite` deletes the previous run's files first.
 
-The LLM never sets it. A `news_type` or `news_origin` written by the model is ignored and flagged.
+Exit codes:
 
-Outputs:
+| Code | Meaning |
+|---|---|
+| 0 | OK |
+| 1 | a report format failed to write |
+| 2 | bad configuration or input: unreadable file, alias file without usable aliases, malformed `--decision-cutoff`, output directory in use |
 
-- `evaluation_reports.{json,csv,xlsx}`, `evaluation_metrics.json`, `evaluation_report.md`
-- **one** `level2_input.jsonl` holding Direct and Indirect PASS records. Each record carries `news_origin`, `target_type`, company or `financial_scope`, `upstream`, the event and `vector_9d`.
-- `audit_log.jsonl` (secrets redacted; article text omitted)
+The layer only reads files and never writes to the database. `TradingCalendar.from_database(conn)` and
+`CompanyResolver.from_database(conn)` run read-only SELECTs for library callers.
 
-The layer reads files only and makes no database writes. `TradingCalendar.from_database` and `CompanyResolver.from_database` run read-only SELECTs.
+Library use:
 
-Exit codes: 0 OK, 1 a report format failed, 2 bad config or input.
+```python
+from egx_mi.nlp.evaluation_layer.run import evaluate_files
 
-## Data structures
+res = evaluate_files("articles.jsonl", "llm_events.jsonl", "reports/run1",
+                     laya_path="final_article_sentiment.jsonl", aliases_path=["company_mention_reference.csv"],
+                     trading_calendar_path="sessions.csv", official_holidays_path="egx_holidays.csv")
+```
 
-| Structure | Owner | Content |
-|---|---|---|
-| Raw LLM output | LLM | `{"events": [...]}`, the sole top-level field (Loop "Expected Output from the LLM"); empty list allowed |
-| Raw Laya output | Laya | `final_article_sentiment` record (`docs/nlp/laya/output_schema.md`) |
-| Normalized LLM output | Python (`adapters.normalized_record`) | adds `article_id`, `news_type` (= news origin) and, for Direct, `impact_scope: firm_level` |
-| Integrated record (`PredictionPacket`) | Record Integration (`adapters.build_packets`) | one unit per (article, origin, event, company) = `event_company`; per (article, origin, event) for an Indirect event without companies = `event_scope`; Laya-only `article_sentiment`. Keeps raw event, normalized event, Laya record, `news_origin`, `upstream` (relevance_score, scope, provenance) and versions |
-| Evaluation output | `GuardrailEvaluationReport` | per-guardrail status, errors, flags, `skipped_checks`, diagnostics, decision and reason, 9D vector, target, versions, config hash |
-| Level-2 input | `run.py` | PASS reports only, one file for both origins |
+## Inputs
 
-`indirect` is never used as a company ID, name, ticker or alias. Scope-level packets have `company_id: null`
-and target `scope:<scope>`.
+All input files are a JSON array or JSON Lines, unless noted otherwise.
 
-## Guardrails and applicability
-
-| | Direct | Indirect | Fails on | Flags / never blocks |
+| Input | Required | Owner | Content / fields used | Missing → |
 |---|---|---|---|---|
-| G1 schema | active | active | official contract: required fields, enums (event_type, event_status, time_horizon, polarity), confidence and intensity in [0,1], neutral ⇔ 0.0, duplicate events/companies, invalid or truncated JSON, article_id mismatch, missing/invalid `news_origin`, Indirect upstream score/scope; Laya probabilities, sum (±1e-3), argmax, aggregation results, selected method, chunk_count, vote counts, `methods_agree` | extra top-level fields, model-supplied metadata ignored |
-| G2 company/entity grounding | canonical `EGXCO_<ISIN>` format, resolution (unknown/ambiguous never guessed), Entity-Layer candidates, Company Master, name in article | a supplied company ID is validated the same way; company-independent events (no ID): all company checks `not_applicable`, G2 never blocks and never passes | invalid/unresolved/non-canonical ID, not a candidate, not mentioned | informational: upstream scope `none` or `company` without an ID |
-| G3 evidence | active | active | levels `exact` / `normalized` pass; `loose`, `segmented`, `approximate` → `evidence_not_verbatim`; `not_found` → `evidence_not_in_article`; `cannot_evaluate` → not evaluated | non-exact pass level, headline evidence |
-| G4 independent signals | where comparable | aggregation diagnostics only | – | Laya methods disagree; LLM vs Laya opposite / neutral-vs-directional (single-direction articles only; mixed = not comparable) |
-| G5 financial logic | **disabled** | **disabled** | not executed (`status: deferred`, `affects_decision: false`) | – |
-| G6 confidence | active | active | LLM confidence < 0.5 (**provisional**, uncalibrated, P08 deferred) | Laya diagnostics informational |
-| G7 temporal & duplicates | active | active | invalid/future `published_at`, after cutoff, look-ahead or non-session `effective_trade_date`, duplicate unit | calendar uncertain, no calendar, same story in another article, article processed in both origins |
-| G8 audit | logged | logged | never | – |
+| Articles (`--articles`) | **yes** | Data / scraping | `article_id` (string or integer), `article_text` or `title` + `body`, `published_at` (ISO-8601 with offset), `effective_trade_date`, `company_ids` (Entity Layer candidates); recorded only: `collected_at`, `source`, `url`, `content_hash` | — |
+| Financial event extraction (`--extractions`) | yes for event units | NLP (LLM) | `article_id`, `output` (raw `{"events": [...]}` or normalized `{"article_id", "events"}`, object or JSON string); recorded only: `model_name`, `model_version`, `prompt_version`, `architecture_id`, `architecture_version`, `attempt_count`, `latency_s`, `provenance`, `done_reason` / `eval_count` / `num_predict` | without the file: one `article_sentiment` unit per article. An article without an extraction record: `missing_model_output` (REVIEW) |
+| Laya sentiment (`--laya`) | optional by default (`G1_schema.laya_required: false`, **team decision pending**) | NLP (Laya) | `final_article_sentiment` records (`docs/nlp/laya/output_schema.md`): the three probabilities, `predicted_sentiment`, aggregation results, model id and version, `processing_status` | event units may still PASS: G4 `not_evaluated`, D7–D9 empty. Flag `laya_record_missing` when a Laya file was supplied but has no record for the article. With `laya_required: true`: `missing_laya_record` (REVIEW). Empty events and no Laya: always REVIEW `missing_laya_record`. Malformed Laya: always REVIEW |
+| Company-mention reference (`--aliases`) | **yes** for company grounding | Data (Company Master) | CSV: `company_id`, `alias` and optional curation columns (see G2) | every company-targeted unit is REVIEW `company_mention_not_verifiable`. A file with no usable alias is refused (exit 2). A company with no verified alias in the reference is REVIEW |
+| Trading calendar (`--trading-calendar`) | recommended | Data (PostgreSQL `trading_calendar`) | CSV of observed sessions (`trade_date` or `date` column) | G7 uses a calendar-free lower bound and the flag `no_trading_calendar` |
+| Official holidays (`--official-holidays`) | optional | Data | CSV with a `date` column of verified EGX holidays | a weekday without a session stays *unverified*; it is never assumed to be a holiday (`calendar_uncertain` when it could change the routing) |
+| Company resolver (`--resolver-*`) | recommended | Data | Company Master export (`company_aliases`, `companies`) or the 15 PoC companies in `config/settings.yaml` | no canonical-ID certification (`canonical_company_id: null`) |
+| Company Master IDs (`--company-master`) | optional | Data | CSV with `company_id` | `company_master` check `not_evaluated` |
+| Human labels (`--labels`) | optional | Evaluation | CSV/JSON with labels | label-based metrics skipped |
+| Decision cutoff (`--decision-cutoff`) | optional | Quant | ISO-8601 timestamp | no "after the decision" check |
+| Config (`--config`) | optional | Evaluation | YAML; defaults to `config/nlp/evaluation_layer.yaml` | — |
 
-Statuses: `pass`, `fail`, `flag`, `not_applicable`, `not_evaluated`, `disabled`, `logged`. `not_applicable` and
-`disabled` never block and are never counted as passes. A mandatory guardrail that is `not_evaluated` never passes.
+Every run records the reference data it used and the dependencies it lacked in `run_manifest.json`
+(`company_alias_reference` summary, `trading_calendar`, `official_holidays`, `company_resolver`, `company_master`,
+`missing_reference_data`). Reference paths come from the command line or the config, so no path is hard-coded.
 
-Decision order (per evaluation unit, so one bad event never invalidates another):
+### Rejected inputs (permanent protections)
 
-1. REJECT `invalid_data`: unrecoverable error (class E5, listed codes, or not correctable).
+- **Non-genuine model output.** An input whose model id starts with an `input_provenance.rejected_model_markers` entry
+  (`simulated`), or whose envelope `provenance.kind` is not `real`, is REJECT `simulated_input_in_production`. The
+  temporary simulation-testing mode of v0.4–v0.7 was removed; `simulation_testing` or `testing_only` settings are
+  refused at config load.
+- **Records that are not Direct news.** Such records are REJECT `unsupported_news_scope`. This covers:
+  - a `news_type` / `news_origin` value other than `direct`;
+  - an Indirect relevance or scope classification;
+  - `impact_scope` other than `firm_level`;
+  - the legacy event type `indirect_event_1` (that event only).
+
+  Records are never converted to Direct.
+
+## Outputs (`--out`)
+
+| File | Content |
+|---|---|
+| `evaluation_reports.{json,csv,xlsx}` | one `GuardrailEvaluationReport` per unit (schema `schemas/guardrail_evaluation_report.schema.json`): `evaluation_id`, `packet_id`, `packet_occurrence`, per-guardrail status / errors / flags / details, `skipped_checks`, `decision`, `decision_reason`, `reason_type`, `enters_level2`, `vector_9d`, diagnostics, `versions`, config version and hash |
+| `level2_input.jsonl` | PASS units only, unique by `packet_id`: `run_id`, `packet_id`, `article_id`, `record_kind`, `company_id`, `canonical_company_id`, `event` (type, status, time horizon, `impact_scope: firm_level`, evidence level), `decision`, `vector_9d`, `evidence`, `versions` |
+| `audit_log.jsonl` | one line per event; `packet_evaluated` lines carry `evaluation_id`, `packet_id`, `packet_occurrence`, raw and normalized inputs, every guardrail result, errors, flags, decision and versions. Secrets are redacted and article text is omitted |
+| `evaluation_metrics.json`, `evaluation_report.md` | label-free metrics with explicit denominators, plus label-based metrics when labels are given |
+| `run_manifest.json` | `run_id`, schema and config version and hash, inputs, `decision_cutoff`, `session_cutoff_local`, `market_timezone`, reference sources, `missing_reference_data`, `laya_required`, files written, the Level-2 file and its record count, decision counts |
+
+`vector_9d` contains:
+
+| Dimension | Field |
+|---|---|
+| D1 | `D1_sentiment_polarity` |
+| D2 | `D2_sentiment_intensity` |
+| D3 | `D3_event_type` |
+| D4 | `D4_impact_subject` |
+| D5 | `D5_time_horizon` |
+| D6 | `D6_confidence` (raw LLM confidence, **not calibrated**) |
+| D7–D9 | `D7_positive_probability`, `D8_negative_probability`, `D9_neutral_probability` (Laya; empty when Laya is missing, never fabricated) |
+
+**Identifiers:**
+- `run_id`: one per run, written in every file.
+- `packet_id` = `article_id|e<event>|<company_id>[#n]|a<attempt>`, the evaluation unit (unchanged).
+- `evaluation_id` = `<run_id>-<sequence>`, unique per evaluation record, including repeated occurrences of one
+  article.
+- `packet_occurrence` is 1 for the first occurrence of a `packet_id` and 2 or more for later copies, which are
+  always REJECT `duplicate_article` / `duplicate_packet`.
+
+Level 2 receives at most one record per `packet_id`.
+
+## Guardrails
+
+| | Responsibility | Fails on | Flags / never blocks |
+|---|---|---|---|
+| G1 schema + scope | official Direct contract, Laya contract, input provenance | required fields; event_type (13), event_status (7), time_horizon (3), polarity; confidence and intensity finite in [0,1]; neutral ⇔ 0.0; missing companies; invalid or truncated JSON; article_id mismatch; Laya probabilities / sum / argmax / aggregation / vote counts; `unsupported_news_scope`; `simulated_input_in_production`; `missing_laya_record` (empty events, or `laya_required`) | extra top-level fields |
+| G2 company/entity grounding | one company target | non-canonical or unresolved ID (`unknown`, `ambiguous`, `not_valid_as_of`), not in Company Master, not an Entity Layer candidate, not named in the article (`company_not_mentioned`), mention not verifiable (`company_mention_not_verifiable`) | company not named in the evidence |
+| G3 evidence | quotation from the original article | `exact` and `normalized` pass; `loose` / `segmented` / `approximate` fail with `evidence_not_verbatim`; `not_found` fails with `evidence_not_in_article` | non-exact pass level |
+| G4 independent signals | informational | — | `cross_model_agreement`, `laya_aggregation_agreement`, `laya_record_missing` |
+| G5 financial logic | **disabled** | not executed (`status: deferred`) | — |
+| G6 confidence | raw LLM confidence | confidence < `G6_confidence.min_confidence` (0.5, **provisional**, configurable) | Laya diagnostics. Raw confidence is self-reported, **not calibrated accuracy** (`calibration: none`) |
+| G7 temporal & duplicates | timing, look-ahead, repeated signals | invalid or future `published_at`; after the decision cutoff; look-ahead or non-session `effective_trade_date`; `duplicate_article`; `duplicate_packet` | `calendar_uncertain`, `no_trading_calendar`, `published_after_session_close`, `date_only_publication`, `effective_date_session_unverified`, same story in another article |
+| G8 audit | logging | never | — |
+
+Statuses: `pass`, `fail`, `flag`, `not_applicable`, `not_evaluated`, `disabled`, `logged`.
+- `not_applicable` and `disabled` never block, and are never counted as passes.
+- A mandatory guardrail that is `not_evaluated` never passes.
+
+Decision order (per unit, so one bad event or company never invalidates another):
+
+1. REJECT `invalid_data`: an unrecoverable error (class E5, a listed code, or not correctable).
 2. REJECT `unresolved_prediction`: recoverable errors remain after `max_correction_attempts` (2).
 3. REVIEW `recoverable_error`.
 4. REVIEW `incomplete_evaluation`.
 5. PASS.
 
-G4 disagreements never reject or review. A missing company never reviews company-independent Indirect news.
-High confidence never overrides another failure.
+Flags never change a decision.
 
-## Laya diagnostics (`reliability.py`)
+### G1 duplicates
 
-One shared implementation, used by G1, G4, G6, metrics and reports:
+- **Same article.** Within one run, a later occurrence of the same `(article_id, attempt)` is REJECT
+  `duplicate_article` on every unit; the first occurrence is evaluated normally.
+- **Same article, different content.** The later occurrence also gets `duplicate_article_content_conflict`, and the
+  first gets `article_id_reused_with_different_content`.
+- **Repeated identical event.** REJECT `duplicate_event`.
+- **Repeated company in one event.** Each occurrence is its own unit (target `company_id#n` from the second
+  occurrence).
+  - Identical copies: the first is evaluated normally; each later copy is REJECT `duplicate_company_record`.
+  - Different records for the same company: every record of that company is REVIEW `conflicting_company_records`.
+    Other companies of the event are unaffected.
 
-- max probability, top-2 margin
-- entropy (nats), normalized entropy (/ln 3)
-- Jensen–Shannon divergence (base 2, [0,1]) between aggregation methods
-- recomputed `methods_agree`
+### G2 company grounding
 
-They are reliability diagnostics, not accuracy, and no threshold is applied to them. `majority_vote` probabilities
-are vote shares (tie-break neutral > negative > positive), so JSD against them is only indicative.
+- **Canonical company ID.** A canonical `company_id` is checked for existence directly. Alias validity windows do
+  not apply to it.
+- **Ticker or alias.** Resolved as of the publication date. An alias with no record valid on that date gives
+  `company_id_not_valid_as_of` (REVIEW); today's mapping is never used.
+- **Mention check (`entity_mention`).** `company_mentions.MentionMatcher` is built once per run from the alias
+  reference and checks that the target company is named in the headline or body.
+  - Exact whole-word matching after Arabic normalization, with one-letter clitics.
+  - No partial-name, fuzzy, embedding or model-based matching.
 
-## Configuration (`config/nlp/evaluation_layer.yaml`, `v0.3.0-provisional`)
+**Reference columns:**
 
-- `active_schema_profile: llm_poc_numeric`, the official Loop LLM contract. `qwen35_9b_pilot` is kept only to replay older outputs.
-- `news_origins`, `indirect_upstream` (scores 0–5, scopes)
-- `guardrails.*`: G2 `scope_grounding` (disabled, deferred: not an approved requirement), G3 `pass_levels` / `approx_min_coverage`, G5 disabled
-- `guardrail_applicability` per record kind
-- `trading_calendar`
-- `upstream_generation`: Direct extraction `num_predict` 4096 / `num_ctx` 8192 (P06). The short Indirect relevance/scope classification keeps `num_predict` 24 / `num_ctx` 4096.
-- `decision`, `reporting`
-- `provisional_values`: every value that is not experimentally validated
+| Column | Values / meaning |
+|---|---|
+| `company_id`, `alias` | required |
+| `verification_status` | `verified_safe` (grounds), `verified_context` (grounds with its context rule), `ambiguous`, `unverified_candidate`, `rejected` (never ground) |
+| `alias_type` | e.g. name, ticker |
+| `language` | alias language |
+| `valid_from`, `valid_to` | historical validity window |
+| `preceded_by`, `exclude_after` | `\|`-separated phrases |
+| `financial_context` | |
+| `case_sensitive` | |
+| `exclusion_scope` | `occurrence` or `article` |
+| `source` | |
 
-Config validation forbids enabling G5 while its status is `deferred`.
+**Matching rules:**
+- A row without `verification_status` (a plain Company Master export) is treated as a verified name, or as a ticker
+  when it has the shape of 2–6 capitals or digits. Defaulted rows are counted in `run_manifest.json`
+  (`company_alias_reference.status_defaulted`) and marked per match (`details.mention.alias_status_defaulted`).
+- A ticker grounds only in upper case with a market cue within 60 characters, or with a `.CA` suffix.
+- An alias that is shared by several companies, unverified, rejected, outside its validity window, or failing its
+  context rule never grounds.
 
-### Simulation testing mechanism (generic; no simulation profile in this repository)
+**Outcomes:**
 
-Since v0.5 the official config defines **no** simulation profile. A controlled test harness (outside this repository)
-supplies its own schema profile with `testing_only: true` as a `load_config` override, together with
-`simulation_testing.enabled: true`. The repository keeps only the generic mechanism:
+| Situation | Result |
+|---|---|
+| No grounding alias found in the text | `company_not_mentioned` (REVIEW) |
+| No reference supplied | `company_mention_not_verifiable` (REVIEW) |
+| The reference has no verified alias for the company | `company_mention_not_verifiable` (REVIEW) |
+| The target ID itself already failed | mention check recorded as `not_evaluated`, no second error |
 
-- `normalized_input: true` profiles validate the normalized record `{article_id, news_type, events[...]}` (with
-  `impact_scope` inside each event, validated and never reassigned). `origin_values` gives origin-specific allowed
-  values (`require_empty_companies` -> `companies_not_allowed_for_origin`); `news_type` must equal the Record
-  Integration origin (`news_type_origin_mismatch`).
-- A `testing_only` profile is refused unless `simulation_testing.enabled: true` is passed as an override (default `false`).
-  Enabling simulation alone does not activate a testing profile; the default stays `llm_poc_numeric`.
-- `simulation_testing.reserved_temporary_values` (currently the v0.4 Indirect placeholder `indirect_event_1`) is refused
-  in every profile that is not `testing_only`, so a temporary value cannot become a production value.
-- A simulation run writes `level2_input.SIMULATION_TEST_ONLY.jsonl` (every record `simulation_test: true`) in its output
-  directory, never `level2_input.jsonl`.
-- Under a production profile, any input whose model id starts with a `simulated_model_markers` entry, or whose extraction
-  envelope `provenance.kind` is not `real` (e.g. `simulated`, `transformed_pilot`), is rejected
-  (`simulated_input_in_production`, E5) and cannot reach Level 2.
-- An extraction envelope may carry `provenance` (kind, seed, source), copied to `versions.input_provenance` and the audit
-  log. It is never part of the model-output schema.
+`require_alias_in_text: false` switches the check off explicitly; it is then reported as `not_applicable`.
 
-### v0.5 policy corrections
+### G4 sub-checks
 
-- **Duplicates (G7, G8).** Within one run (one downstream decision context), a later occurrence of the same
-  `(article_id, news_origin, attempt)` is rejected on every unit as `duplicate_article` (E5); the first occurrence is
-  evaluated normally. A later occurrence with different content also gets `duplicate_article_content_conflict`, and the
-  first occurrence is flagged `article_id_reused_with_different_content`. Distinct events, companies of one event and
-  units of one article are never duplicates; separate runs never share this context. A repeated identical event inside
-  one output (same type, status, evidence and companies) is rejected as `duplicate_event` (not correctable); the first
-  occurrence and the article's other events are unaffected.
-- **Company IDs (G2).** A supplied canonical `company_id` is checked for existence directly, and alias validity windows
-  do not apply (`historical_alias_resolution: not_applicable`). A ticker or alias is resolved as of the publication date.
-  If the alias exists but no record is valid on that date, the resolver returns `not_valid_as_of`: G2 reports
-  `company_id_not_valid_as_of` with today's candidates and the windows (REVIEW). It never resolves with today's mapping.
-  The canonical format, existence, historical alias resolution, Entity Layer candidates and name-in-article checks are
-  reported as separate sub-checks.
-- **G4 sub-checks.** `details.subchecks` reports `cross_model_agreement` (LLM company polarity vs Laya article sentiment)
-  and `laya_aggregation_agreement` on their own. For each: agree -> pass, disagree -> flag, not comparable (scope-level
-  Indirect events, article-only records, mixed-polarity articles) -> not_applicable, missing signal -> not_evaluated.
-  Metrics (`g4_subchecks`) never count not_applicable or not_evaluated as agreement. G4 never causes REVIEW/REJECT.
-- **G7 classification.** `details.temporal_classification`: `same_session`, `next_session_after_cutoff`,
-  `next_session_after_non_trading_day`, `next_session_date_only`, `lookahead_assignment`, `invalid_session_assignment`,
-  `published_after_decision`, `unverified_calendar_gap`, `missing_or_invalid_temporal_information`. The boundary is
-  inclusive: at or after the cutoff (14:30 Cairo, provisional) routes to the next session. A collection time after the
-  decision cutoff is flagged only (`collected_after_decision_cutoff`); availability is the publication time.
-- **Upstream independence.** Only the normalized upstream contract is validated: `article_id` consistency,
-  `relevance_score` (integer 0-5), `scope` (allowed values). Architecture, model, review and post-rule fields (e.g. A2
-  P7 or an H3 review) are optional provenance (`upstream`, `versions.upstream_*`) and never change a validation result.
+| Situation | Result |
+|---|---|
+| Signals agree | pass |
+| Signals disagree | flag |
+| Not comparable (mixed-polarity article, article-level unit) | not_applicable |
+| A signal is missing | not_evaluated |
+
+G4 never affects the decision. Probabilities are never filled in.
+
+### G7 timing
+
+- **Routing.** The decision cutoff is `G7_temporal_and_duplicates.session_cutoff_local`, 14:30 Africa/Cairo.
+  - Published before the cutoff on a session day → that session.
+  - Published at or after the cutoff, or on a non-session day → the next session.
+- **Look-ahead.** An `effective_trade_date` earlier than the earliest eligible session is REJECT
+  `effective_date_lookahead`. So is publication after `--decision-cutoff`.
+- **Date-only `published_at`.** Maps to the next session after its date.
+- **Timezones.** Converted with `zoneinfo`. Egypt had no daylight saving in 2021–2022; DST rules for later years come
+  from the tz database.
+- **Decision cutoff vs session close.** The cutoff is a *project routing rule* (`config/settings.yaml
+  market.session_close`, `R__views.sql`), not the exchange's closing time.
+  - It is configurable, but `session_cutoff_local` and `trading_calendar.ranking_cutoff` must be equal (validated).
+  - Verified session hours (`trading_calendar.session_hours`):
+
+    | Period | Hours (Cairo) |
+    |---|---|
+    | Regular, 2021-08 to 2022-07 | 10:00–14:30 |
+    | Ramadan 1443 (2022-04-03 to 2022-04-28) | 10:00–13:30 |
+
+  - Publication after a verified close but before the cutoff keeps its routing and is flagged
+    `published_after_session_close`.
+  - **The Quant Layer owner must confirm the cutoff policy.**
+- **Unverified days.** A weekday with no observed session that is not in the official-holidays list is
+  *unverified*.
+  - It raises `calendar_uncertain` only when it could change the routing.
+  - Holidays are never invented.
+  - A holiday that is also an observed session is refused.
+
+### G8 audit and run isolation
+
+- One run per output directory, with one `run_id` in every file.
+- A unique `evaluation_id` for every audit and report record.
+- Level 2 is unique by `packet_id`.
+
+## Configuration
+
+| Key | Purpose |
+|---|---|
+| `active_schema_profile: llm_poc_numeric` | the official Loop Direct contract (the only profile) |
+| `input_provenance.rejected_model_markers` | model-id markers that are never evaluated |
+| `guardrails.G1_schema.laya_required` | Laya policy switch (default `false`) |
+| `guardrails.G2_target_grounding` | `require_alias_in_text`, `mention_matching` (ticker cues, window) |
+| `guardrails.G3_evidence_grounding` | `pass_levels`, `approx_min_coverage` |
+| `guardrails.G5_financial_logic` | disabled (deferred) |
+| `guardrails.G6_confidence` | `min_confidence` (provisional), `calibration: none` |
+| `guardrails.G7_temporal_and_duplicates` | `session_cutoff_local`, `market_timezone`, `date_only_policy` |
+| `trading_calendar` | `source` (`none` or `csv`), `csv_path`, `official_holidays_csv`, `ranking_cutoff`, `session_hours` |
+| `decision` | unrecoverable codes, `max_correction_attempts`, Level-2 policy |
 
 ## Integration
 
-- **Upstream:** Entity Layer canonical `company_ids` (`article_companies`), `published_at` and `effective_trade_date` (`R__views.sql` rule), LLM events, Laya records, Qwen Indirect relevance/scope.
-- **Trading calendar:** `TradingCalendar.from_database(conn)` or `--trading-calendar` CSV.
-- **Company IDs:** `CompanyResolver.from_database(conn)`, a CSV export, or `--resolver-from-settings` (15 PoC companies). Company-independent Indirect records need no database.
+- **NLP team (Level 1).** Deliver articles and extraction records as above.
+  - `article_id` must match across all files.
+  - `published_at` must carry a UTC offset.
+  - Put model provenance in the extraction envelope; it is recorded and never validated, so the layer is
+    model-agnostic.
+  - Never mark a simulated or transformed output as `provenance.kind: real`.
+- **NLP team (Level 2).** Read `level2_input.jsonl` only.
+  - Every record is PASS and unique by `packet_id`.
+  - Use `run_id` + `packet_id` as the key, and `evaluation_id` to trace a record back to the audit log.
+- **Quant team.**
+  - `effective_trade_date` follows the decision cutoff.
+  - Confirm the 14:30 cutoff vs the actual close (13:30 in Ramadan).
+  - The 13 PoC articles concerned carry `published_after_session_close`.
+- **Data team.** Supply the alias reference, the Company Master resolver and the trading calendar, plus the verified
+  holiday list.
+  - The v0.7 reference files and the proposed corrections are handed off outside the repository
+    (`final_reference_data_handoff/README_HANDOFF.md`).
+  - Do not replace the database alias table with the curated file; add the verified rows.
 
-## Known gaps (not invented here)
+## Assumptions that need confirmation
 
-- Loop defines the raw/normalized LLM output for **Direct** news only (`news_type: "direct"`, `impact_scope: "firm_level"`). It has no official representation of a company-independent (scope-level) event. `event_scope` is this layer's provisional representation, pending team confirmation.
-- No Loop page defines Indirect news, Record Integration, the Evaluation Layer, NLP L2 inputs or guardrail policies.
-- Financial scope grounding is not an approved requirement. The v0.3 lexical check is kept for research only (`scope_grounding.enabled: false`); G1 validates the scope's allowed values. Possible future improvement.
-- G5 (financial semantic correctness) is deferred. `financial_logic.py` and its tests are preserved, so this layer does **not** establish financial correctness.
-- G6 calibration needs human labels (P08).
-- Company Master ticker aliases carry validity windows that start at the first observed market data (153 of 155
-  tickers: `valid_from` = first `stock_prices_daily` date; for example a ticker valid only from 2022-08-01). Tickers in
-  earlier articles therefore resolve as `not_valid_as_of` (REVIEW). The resolver never guesses outside the window; the
-  fix belongs in the reference data (historical validity start dates).
-- The trading calendar has no verified holiday list: weekdays without an observed session stay unverified gaps
-  (`calendar_uncertain`), never holidays. The 14:30 Cairo cutoff is provisional.
+1. **Laya required or optional** for event units (currently optional; `laya_required`). Owner: NLP lead.
+2. **Decision cutoff 14:30 all year** vs the actual session close. Owner: Quant Layer.
+3. **The 18 verified 2021–2022 holidays** come from press reports of EGX announcements; confirm them against EGX
+   circulars before writing them to the database. Owner: Data team.
+4. **G6 threshold 0.5** is provisional. Calibration needs human labels.
+5. **Company Master validity windows.** Several historical names and tickers are unresolved (see the handoff).
+6. **Official schemas.** No Loop page defines Record Integration, the Evaluation Layer, NLP Level 2 inputs or the
+   guardrail policies. The fields above are this layer's contract until the team publishes one.
+
+## Laya diagnostics (`reliability.py`)
+
+Max probability, top-2 margin, entropy and normalized entropy, Jensen–Shannon divergence between aggregation methods,
+and recomputed `methods_agree`. These are reliability diagnostics, not accuracy.
 
 ## Metrics (`metrics.py`)
 
 - **Label-free** (every run), each with an explicit denominator:
-  - per guardrail: eligible / evaluated / passed / failed / not evaluated / not applicable / disabled
-  - JSON parse success and truncation rate
-  - schema validity, Record Integration success
-  - Direct company-ID resolution and entity-grounding sub-checks, company-independent Indirect units (G2 not applicable)
-  - evidence levels, LLM–Laya agreement on comparable pairs, Laya aggregation agreement and diagnostics
-  - temporal violations, duplicates
-  - article / event / company-event / scope-event coverage
-  - breakdowns by origin, record kind, event type, status, scope and model
+  - per-guardrail counts, parse and truncation rate, schema validity;
+  - company-ID resolution and entity-grounding sub-checks;
+  - evidence levels, G4 sub-checks, Laya diagnostics;
+  - temporal classes, duplicates, coverage, out-of-scope units;
+  - breakdowns by company, event type, status, horizon, model version, input provenance, error class and temporal
+    class.
 
-  These are **not accuracy**. There are no G5 rates.
-- **Label-based** (only with `human_labels`): company-ID precision, sentiment accuracy, per-class P/R/F1, macro-F1, event-type accuracy, ECE.
+  These are **not accuracy**.
+- **Label-based** (only with `--labels`): company-ID precision, sentiment accuracy, per-class P/R/F1, macro-F1,
+  event-type accuracy, ECE.
 
 ## Tests
 
@@ -205,12 +334,17 @@ supplies its own schema profile with `testing_only: true` as a `load_config` ove
 pytest -q tests/nlp/evaluation_layer
 ```
 
-Fixtures are built in code or in `tmp_path`, with no external files. The tests cover:
+Fixtures are built in code or in `tmp_path`. The only file fixture is `fixtures/g2_mention_reference_TEST.csv`, a
+small test copy of the alias reference.
 
-- the official contract, origin assignment and the G2 Direct and Indirect paths
-- G3 matching levels, Laya validation and diagnostics
-- G5 disabled (cannot influence decisions), decisions and metrics denominators
-- the unified Level-2 file, JSON Schema validation, the trading calendar and company identifiers
-- the preserved financial-logic rules (unit and metamorphic, with the engine run only through an explicit research override)
+The tests cover:
+- the Direct contract and the scope boundary;
+- input-provenance rejection;
+- G2 grounding, the mention matcher and its missing-reference behaviour;
+- G3 matching, Laya validation and the Laya policy switch;
+- G4 sub-checks, G5 disabled, the G6 threshold;
+- G7 routing, look-ahead, holidays, session hours and the cutoff configuration;
+- duplicates, evaluation IDs, missing-input records, run-directory isolation;
+- decisions, metrics denominators, Level-2 output and the JSON Schemas.
 
-Synthetic tests check the rules as specified; they do not establish real-world accuracy.
+They check the rules as specified. They do not establish real-world NLP accuracy.

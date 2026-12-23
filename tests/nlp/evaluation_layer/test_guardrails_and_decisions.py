@@ -2,7 +2,8 @@ import math
 
 import pytest
 
-from el_helpers import CID, EVIDENCE, make_article, make_company, make_event, make_laya, packets_for
+from el_helpers import (CID, EVIDENCE, make_article, make_company, make_event, make_laya, packets_for,
+                        without_mention_check)
 from egx_mi.nlp.evaluation_layer.contracts import Decision
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
 
@@ -49,13 +50,22 @@ def test_invalid_category(cfg, ctx, field, value):
     assert "invalid_category" in codes(rep) and rep.decision == Decision.REVIEW
 
 
-def test_model_supplied_impact_scope_and_metadata_are_ignored_not_trusted(cfg, ctx):
-    # Python assigns impact_scope, article_id and news_type; values the model writes are flagged and ignored
-    out = {"article_id": "17407", "news_type": "indirect", "events": [make_event(impact_scope="galaxy")]}
+def test_normalized_record_and_extra_metadata_are_accepted_but_recorded(cfg, ctx):
+    # normalized record {article_id, events[impact_scope firm_level]}; a legacy news_type "direct" is no longer part
+    # of the schema: recorded, never trusted. Unknown top-level fields are flagged.
+    out = {"article_id": "17407", "news_type": "direct", "note": "x", "events": [make_event(impact_scope="firm_level")]}
     [rep] = run(cfg, ctx, packets_for(output=out))
-    assert rep.news_origin == "direct" and rep.decision == Decision.PASS
-    assert {"model_supplied_impact_scope_ignored", "model_supplied_news_type_ignored"} <= set(rep.conflict_flags)
-    assert any(f.startswith("raw_output_extra_top_level_fields") for f in rep.conflict_flags)
+    assert rep.decision == Decision.PASS and rep.event["impact_scope"] == "firm_level"
+    assert "legacy_news_type_field_ignored:model output" in rep.conflict_flags
+    assert any(f.startswith("output_extra_top_level_fields:note") for f in rep.conflict_flags)
+
+
+def test_python_normalization_sets_firm_level_without_a_news_origin(cfg, ctx):
+    from egx_mi.nlp.evaluation_layer.adapters import normalized_record
+    [p] = packets_for()
+    assert p.normalized_event["impact_scope"] == "firm_level" and "impact_scope" not in p.event
+    rec = normalized_record("17407", {"events": [make_event()]})
+    assert set(rec) == {"article_id", "events"} and rec["events"][0]["impact_scope"] == "firm_level"
 
 
 def test_invalid_model_json_is_recoverable(cfg, ctx):
@@ -78,10 +88,11 @@ def test_duplicate_article_rejected_first_kept(cfg, ctx):
 
 
 def test_same_company_twice_in_event(cfg, ctx):
+    # v0.7 policy: an identical repeat is rejected, the first occurrence is evaluated normally
     ev = make_event(affected_companies=[make_company(), make_company()])
     reps = run(cfg, ctx, packets_for(ev))
-    assert "duplicate_company_in_event" in codes(reps[0]) and reps[0].decision == Decision.REVIEW
-    assert reps[1].decision == Decision.REJECT
+    assert reps[0].decision == Decision.PASS and not codes(reps[0])
+    assert codes(reps[1]) == {"duplicate_company_record"} and reps[1].decision == Decision.REJECT
 
 
 @pytest.mark.parametrize("pol,inten", [("neutral", 0.4), ("positive", 0.0), ("negative", 0)])
@@ -94,15 +105,6 @@ def test_polarity_intensity_contradiction(cfg, ctx, pol, inten):
 def test_intensity_range_official_contract(cfg, ctx, inten):
     [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_intensity=inten)))
     assert "invalid_range" in codes(rep) and rep.decision == Decision.REVIEW
-
-
-@pytest.mark.parametrize("pol,inten", [("neutral", "weak"), ("positive", "not_applicable")])
-def test_polarity_intensity_contradiction_pilot_profile(cfg, ctx, pol, inten):
-    cfg["active_schema_profile"] = "qwen35_9b_pilot"       # older categorical schema, kept for replays
-    ev = make_event(event_type="dividend", event_description="d", impact_subject=[], event_status=None)
-    [rep] = run(cfg, ctx, packets_for(ev, company=make_company(sentiment_polarity=pol, sentiment_intensity=inten,
-                                                                relation="direct")))
-    assert "polarity_intensity_mismatch" in codes(rep)
 
 
 def test_numeric_intensity_profile(cfg, ctx):
@@ -146,6 +148,7 @@ def test_evidence_not_in_article(cfg, ctx):
 
 
 def test_previous_g5_contradiction_case_no_longer_affects_the_decision(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name the target company
     # v0.2 rejected "profit fell" + positive polarity as a hard contradiction (REVIEW). G5 is deferred:
     # the engine is not executed and cannot influence the decision; G1/G3 stay active.
     ev_text = "تراجع صافي أرباح الشركة خلال الربع الأول"
@@ -159,6 +162,7 @@ def test_previous_g5_contradiction_case_no_longer_affects_the_decision(cfg, ctx)
 
 
 def test_previous_g5_ambiguity_case_is_not_flagged(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name the target company
     ev_text = "لم ترتفع خسائر الشركة خلال الربع الأول من العام"
     art = make_article(article_text="خبر\n" + ev_text)
     [rep] = run(cfg, ctx, packets_for(make_event(evidence_text=ev_text), article=art))
@@ -213,6 +217,7 @@ def make_dt(s):
 
 
 def test_missing_mandatory_input_is_not_a_pass(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name the target company
     [rep] = run(cfg, ctx, packets_for(article=make_article(company_ids=[])))
     assert status(rep, "G2") == "not_evaluated" and rep.decision == Decision.REVIEW
     assert rep.reason_type == "incomplete_evaluation"
@@ -223,16 +228,11 @@ def test_empty_events_with_laya_gives_sentiment_packet(cfg, ctx):
     assert len(pk) == 1 and pk[0].record_kind == "article_sentiment"
     [rep] = run(cfg, ctx, pk)
     assert rep.decision == Decision.PASS and status(rep, "G3") == "not_applicable"
-    assert packets_for(output={"events": []}, laya=None) == []
-
-
-def test_external_impact_may_have_no_company_in_pilot_profile(cfg, ctx):
-    cfg["active_schema_profile"] = "qwen35_9b_pilot"
-    ev = make_event(event_type="external_impact", affected_companies=[])
-    [rep] = run(cfg, ctx, packets_for(ev))
-    assert "missing_affected_companies" not in codes(rep)
-    [rep] = run(cfg, ctx, packets_for(make_event(affected_companies=[])))
-    assert "missing_affected_companies" in codes(rep)
+    # v0.7 (G4-06): without Laya the article still yields one auditable REVIEW record, nothing fabricated
+    [p] = packets_for(output={"events": []}, laya=None)
+    [rep] = run(cfg, ctx, [p])
+    assert p.record_kind == "article_sentiment" and codes(rep) == {"missing_laya_record"}
+    assert rep.decision == Decision.REVIEW and not rep.enters_level2 and rep.vector_9d is None
 
 
 def test_direct_event_without_company_is_an_error_in_official_profile(cfg, ctx):

@@ -208,7 +208,11 @@ def validate_laya_record(rec: Any, sum_tol: float = 1e-3, match_tol: float = 1e-
             out.append(("aggregation_label_mismatch", f"aggregation_results.{m}",
                         f"predicted {mp!r} is not the argmax of its probabilities"))
     if method is not None:
-        if method not in res:
+        if method not in METHODS:
+            # v0.7 (G1-25): a selected method outside the known methods is reported as such, not only as missing
+            out.append(("unknown_aggregation_method", "aggregation_method",
+                        f"aggregation_method={method!r} is not one of {list(METHODS)}"))
+        elif method not in res:
             out.append(("selected_method_missing", "aggregation_method",
                         f"aggregation_method={method!r} has no entry in aggregation_results"))
         else:

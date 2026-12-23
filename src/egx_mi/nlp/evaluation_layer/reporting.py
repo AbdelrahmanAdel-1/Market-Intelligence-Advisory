@@ -16,46 +16,47 @@ from egx_mi.nlp.evaluation_layer.contracts import GuardrailEvaluationReport
 
 log = logging.getLogger("egx_mi.nlp.evaluation_layer")
 
-CSV_COLUMNS = ["packet_id", "article_id", "news_origin", "record_kind", "target_type", "company_id",
-               "canonical_company_id", "financial_scope", "event_index", "event_type", "event_status",
-               "evidence_match_level", "decision", "reason_type", "decision_reason", "enters_level2", "severity",
-               "correctable", "attempt_count", "raw_confidence", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8",
-               "error_codes", "flags", "llm_laya_comparison", "laya_methods_agree", "laya_top2_margin",
-               "laya_normalized_entropy", "upstream_relevance_score", "upstream_scope",
+CSV_COLUMNS = ["packet_id", "article_id", "record_kind", "company_id", "canonical_company_id", "event_index",
+               "event_type", "event_status", "time_horizon", "impact_scope", "evidence_match_level", "decision",
+               "reason_type", "decision_reason", "enters_level2", "severity", "correctable", "attempt_count",
+               "raw_confidence", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "g4_cross_model_agreement",
+               "g4_laya_aggregation_agreement", "temporal_classification", "error_codes", "flags",
+               "llm_laya_comparison", "laya_methods_agree", "laya_top2_margin", "laya_normalized_entropy",
+               "input_provenance", "model_name", "model_version", "prompt_version", "processing_ms",
                "D1_sentiment_polarity", "D2_sentiment_intensity", "D3_event_type", "D4_impact_subject",
                "D5_time_horizon", "D6_confidence", "D7_positive_probability", "D8_negative_probability",
                "D9_neutral_probability"]
 
 GUARDRAIL_DOC = [
-    ("G1 Schema", "raw LLM JSON (events), Laya record, news_origin, upstream classification",
-     "official contract: required fields, enums, numeric ranges, polarity-intensity, duplicates, truncation, "
-     "Laya probabilities/aggregation/methods_agree", "both", "mandatory: errors -> REVIEW / REJECT"),
+    ("G1 Schema + scope boundary", "LLM JSON (events), Laya record, article/extraction metadata",
+     "official Direct contract: required fields, enums, numeric ranges, polarity-intensity, truncation, Laya "
+     "probabilities/aggregation; non-Direct records rejected (unsupported_news_scope)",
+     "mandatory: errors -> REVIEW / REJECT"),
     ("G2 Company/entity grounding", "company_id, Entity Layer candidates, Company Master, resolver, aliases",
-     "canonical EGXCO_<ISIN>, resolution (never guessed), candidates, master, name in article; any supplied "
-     "company in Indirect news is validated the same way. Company-independent Indirect: company checks "
-     "not_applicable; scope grounding disabled (not an approved requirement)", "both",
-     "mandatory for company targets; not_applicable never blocks and never passes"),
+     "canonical EGXCO_<ISIN>, resolution as of publication for tickers/aliases (never guessed), candidates, "
+     "master, name in article", "mandatory: REVIEW"),
     ("G3 Evidence", "evidence_text, article text", "exact / normalized pass; loose, segmented, approximate, "
-     "not found -> recoverable error", "both", "mandatory: REVIEW"),
-    ("G4 Independent signals", "LLM company polarity, Laya record", "Laya aggregation stability; LLM vs Laya "
-     "only where comparable", "both (comparison only for company targets)", "never blocks (flags)"),
-    ("G5 Financial logic", "-", "DISABLED (deferred): not executed", "neither", "none"),
+     "not found -> recoverable error", "mandatory: REVIEW"),
+    ("G4 Independent signals", "LLM company polarity, Laya record", "cross-model agreement where comparable; "
+     "Laya aggregation agreement (reported separately)", "never blocks (flags)"),
+    ("G5 Financial logic", "-", "DISABLED (deferred): not executed", "none"),
     ("G6 Confidence", "LLM event confidence, Laya diagnostics", "provisional threshold 0.5 on raw confidence; "
-     "diagnostics informational; calibration deferred", "both", "mandatory threshold: REVIEW"),
-    ("G7 Temporal & duplicates", "published_at, effective_trade_date, trading calendar, packet keys",
-     "look-ahead, cutoff, session validity, duplicates, cross-origin processing", "both",
-     "mandatory: temporal errors -> REJECT"),
-    ("G8 Audit", "every result", "JSON Lines audit log", "both", "logging only"),
+     "diagnostics informational; calibration deferred", "mandatory threshold: REVIEW"),
+    ("G7 Temporal & duplicates", "published_at, effective_trade_date, trading calendar, decision cutoff",
+     "routing, look-ahead, availability, session validity, duplicate article / event / event-company",
+     "mandatory: temporal and duplicate errors -> REJECT"),
+    ("G8 Audit", "every result", "JSON Lines audit log", "logging only"),
 ]
 
 
 def flat_row(r: GuardrailEvaluationReport) -> dict:
     diag = r.diagnostics or {}
     laya = diag.get("laya") or {}
-    row = {"packet_id": r.packet_id, "article_id": r.article_id, "news_origin": r.news_origin,
-           "record_kind": r.record_kind, "target_type": r.target_type, "company_id": r.company_id,
-           "canonical_company_id": r.canonical_company_id, "financial_scope": r.financial_scope,
-           "event_index": r.event_index, "decision": r.decision.value,
+    by = {g.guardrail: g for g in r.results}
+    g4sub = (by["G4"].details.get("subchecks") or {}) if "G4" in by else {}
+    prov = (r.versions or {}).get("input_provenance")
+    row = {"packet_id": r.packet_id, "article_id": r.article_id, "record_kind": r.record_kind,
+           "company_id": r.company_id, "canonical_company_id": r.canonical_company_id, "event_index": r.event_index, "decision": r.decision.value,
            "reason_type": r.reason_type, "decision_reason": r.decision_reason, "enters_level2": r.enters_level2,
            "severity": r.severity, "correctable": r.correctable, "attempt_count": r.attempt_count,
            "raw_confidence": r.raw_confidence,
@@ -63,9 +64,14 @@ def flat_row(r: GuardrailEvaluationReport) -> dict:
            "llm_laya_comparison": diag.get("llm_laya_comparison"),
            "laya_methods_agree": laya.get("methods_agree_recomputed"), "laya_top2_margin": laya.get("top2_margin"),
            "laya_normalized_entropy": laya.get("normalized_entropy"),
-           "upstream_relevance_score": (r.upstream or {}).get("relevance_score"),
-           "upstream_scope": (r.upstream or {}).get("scope")}
-    for k in ("event_type", "event_status", "evidence_match_level"):
+           "g4_cross_model_agreement": g4sub.get("cross_model_agreement"),
+           "g4_laya_aggregation_agreement": g4sub.get("laya_aggregation_agreement"),
+           "temporal_classification": by["G7"].details.get("temporal_classification") if "G7" in by else None,
+           "input_provenance": prov.get("kind") if isinstance(prov, dict) else "real",
+           "processing_ms": r.processing_ms}
+    for k in ("model_name", "model_version", "prompt_version"):
+        row[k] = (r.versions or {}).get(k)
+    for k in ("event_type", "event_status", "time_horizon", "impact_scope", "evidence_match_level"):
         row[k] = (r.event or {}).get(k)
     for g in r.results:
         row[g.guardrail] = g.status.value
@@ -92,12 +98,13 @@ def _table(title, d):
 
 def markdown_summary(metrics: dict, run_meta: dict) -> str:
     lf = metrics["label_free"]
-    lines = ["# Evaluation Layer run report (unified Direct + Indirect)", "",
+    lines = ["# Evaluation Layer run report (Direct-only PoC)", "",
              f"- Run id: `{run_meta.get('run_id')}`",
              f"- Config: `{run_meta.get('config_version')}` (hash `{run_meta.get('config_hash')}`), "
              f"schema profile `{run_meta.get('schema_profile')}`",
              f"- Input articles: {_fmt(lf.get('n_input_articles'))}; evaluation units: {lf['n_packets']} "
-             f"({lf['packets_by_kind']}); by origin {lf['packets_by_origin']}",
+             f"({lf['packets_by_kind']}); events {lf['n_events']}; by input provenance "
+             f"{lf['units_by_input_provenance']}; outside the Direct-only scope {lf['out_of_scope_units']}",
              "", "**G5 Financial Logic is DISABLED (deferred).** Financial semantic correctness (direction and "
              "intensity of sentiment) is NOT verified by this layer. G6 confidence is raw and uncalibrated "
              "(P08 deferred). Label-free results describe guardrail outcomes; they are not accuracy.", "",
@@ -106,9 +113,10 @@ def markdown_summary(metrics: dict, run_meta: dict) -> str:
         lines.append(f"| {d} | {lf['decisions'][d]} | {_fmt(lf[d.lower() + '_rate'])} |")
     lo = lf["llm_outputs"]
     ev = lf["evidence_grounding"]
-    eg, ci, pg = lf["direct_entity_grounding"], lf["indirect_company_independent"], lf["per_guardrail"]
-    tv, cr = lf["direct_target_validation"], lf["direct_company_id_resolution"]
-    ll, ld = lf["llm_laya_agreement"], lf["laya_diagnostics"]
+    eg, pg = lf["entity_grounding"], lf["per_guardrail"]
+    tv, cr = lf["company_target_validation"], lf["company_id_resolution"]
+    g4s = lf["g4_subchecks"]
+    ld = lf["laya_diagnostics"]
 
     def ne(d):
         return f"{d['evaluated']} evaluated (not evaluated: {d['not_evaluated']})"
@@ -120,17 +128,19 @@ def markdown_summary(metrics: dict, run_meta: dict) -> str:
             ("Record integration success", lf["record_integration_success_rate"],
              f"{lf['n_articles_with_packets']} articles"),
             ("Company ID resolution", cr["rate"], f"{cr['attempted']} resolver attempts"),
-            ("Direct target validation (G2 overall)", tv["rate"], ne(tv)),
+            ("Company target validation (G2 overall)", tv["rate"], ne(tv)),
             ("Canonical company-ID format", eg["company_id_format"]["rate"],
              f"{eg['company_id_format']['evaluated']} evaluated"),
             ("Company among Entity-Layer candidates", eg["entity_layer_candidates"]["rate"],
              ne(eg["entity_layer_candidates"])),
             ("Company named in article", eg["entity_mention"]["rate"], ne(eg["entity_mention"])),
-            ("Company-independent Indirect units", ci["units"],
-             "G2 company checks not applicable; scope grounding disabled (deferred)"),
             ("Evidence grounding (G3)", ev["grounding_rate"], f"{ev['evaluated']} evaluated; levels {ev['levels']}"),
-            ("LLM-Laya agreement", ll["agreement_rate"], f"{ll['comparable']} comparable pairs"),
-            ("Laya aggregation agreement", ld["aggregation_agreement_rate"], f"{ld['articles']} articles"),
+            ("G4 cross-model agreement", g4s["cross_model_agreement"]["agreement_rate"],
+             f"{g4s['cross_model_agreement']['executed']} executed; not applicable "
+             f"{g4s['cross_model_agreement']['not_applicable']}, not evaluated "
+             f"{g4s['cross_model_agreement']['not_evaluated']}"),
+            ("G4 Laya aggregation agreement", g4s["laya_aggregation_agreement"]["agreement_rate"],
+             f"{g4s['laya_aggregation_agreement']['executed']} executed units; {ld['articles']} articles"),
             ("Temporal violation rate", lf["temporal_violation_rate"], f"{pg['G7']['evaluated']} G7-evaluated"),
             ("Event coverage (>= 1 PASS)", lf["coverage"]["event_coverage"], f"{lf['n_events']} events")]
     lines += ["", "| Metric | Value | Denominator |", "|---|---:|---|"]
@@ -142,12 +152,14 @@ def markdown_summary(metrics: dict, run_meta: dict) -> str:
     for g, v in lf["per_guardrail"].items():
         lines.append(f"| {g} | {v['eligible']} | {v['evaluated']} | {v['passed']} | {v['failed']} | "
                      f"{v['not_evaluated']} | {v['not_applicable']} | {v['disabled']} |")
-    lines += ["", "| Guardrail | Inputs | Rules | Direct / Indirect | Effect on decision |", "|---|---|---|---|---|"]
-    lines += [f"| {a} | {b} | {c} | {d} | {e} |" for a, b, c, d, e in GUARDRAIL_DOC]
+    lines += ["", "| Guardrail | Inputs | Rules | Effect on decision |", "|---|---|---|---|"]
+    lines += [f"| {a} | {b} | {c} | {d} |" for a, b, c, d in GUARDRAIL_DOC]
     lines += ["", "## Breakdowns"]
-    for title, key in (("By news origin", "by_origin"), ("By record kind", "by_record_kind"),
+    for title, key in (("By record kind", "by_record_kind"), ("By company", "by_company"),
                        ("By event type", "by_event_type"), ("By event status", "by_event_status"),
-                       ("By financial scope", "by_financial_scope"), ("By model version", "by_model_version")):
+                       ("By time horizon", "by_time_horizon"), ("By model version", "by_model_version"),
+                       ("By input provenance (real vs simulated)", "by_input_provenance"),
+                       ("By temporal classification", "by_temporal_classification")):
         lines += _table(title, lf["breakdowns"][key])
     lines += ["", "## Most common errors", ""]
     lines += [f"- `{c}`: {n}" for c, n in list(lf["error_codes"].items())[:20]] or ["- none"]

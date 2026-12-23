@@ -9,6 +9,8 @@ from typing import Any
 
 import yaml
 
+from egx_mi.nlp.evaluation_layer.contracts import LEGACY_INDIRECT_EVENT_TYPES
+
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[4] / "config" / "nlp" / "evaluation_layer.yaml"
 
 GUARDRAIL_KEYS = (
@@ -17,7 +19,15 @@ GUARDRAIL_KEYS = (
 )
 NEVER_MANDATORY = ("G4_independent_signals", "G8_monitoring")
 GUARDRAIL_NAMES = tuple(k.split("_")[0] for k in GUARDRAIL_KEYS)
-RECORD_KINDS = ("event_company", "event_scope", "article_sentiment")
+RECORD_KINDS = ("event_company", "article_sentiment")
+# Configuration of the removed Indirect News path (v0.3-v0.5). Direct-only PoC: refused, never ignored.
+REMOVED_TOP_LEVEL_KEYS = ("news_origins", "indirect_upstream")
+# The temporary simulation-testing mode (v0.4-v0.7) was removed: such settings are refused, never ignored.
+REMOVED_SIMULATION_KEYS = ("simulation_testing",)
+REMOVED_PROFILE_KEYS = ("origin_values", "news_types", "require_empty_companies", "relations", "impact_subjects",
+                        "sentiment_intensity_kind", "sentiment_intensities", "intensity_numeric_map",
+                        "empty_companies_allowed_for", "normalized_input", "required_top_level_fields",
+                        "testing_only")
 
 
 class ConfigError(ValueError):
@@ -27,6 +37,11 @@ class ConfigError(ValueError):
 def _require(cond: bool, msg: str) -> None:
     if not cond:
         raise ConfigError(msg)
+
+
+def _is_hhmm(v: Any) -> bool:
+    parts = str(v or "").split(":")
+    return len(parts) == 2 and all(p.isdigit() for p in parts) and int(parts[0]) < 24 and int(parts[1]) < 60
 
 
 def _is_number(x: Any) -> bool:
@@ -41,42 +56,27 @@ def validate_config(cfg: Any) -> dict:
     _require(isinstance(profiles, dict) and profiles, "schema_profiles must be a non-empty mapping")
     _require(cfg["active_schema_profile"] in profiles,
              f"active_schema_profile '{cfg['active_schema_profile']}' is not defined")
+    for key in REMOVED_TOP_LEVEL_KEYS:
+        _require(key not in cfg, f"'{key}' belongs to the removed Indirect News path: the Evaluation Layer is "
+                                 "Direct-only (v0.6)")
+    for key in REMOVED_SIMULATION_KEYS:
+        _require(key not in cfg, f"'{key}' belonged to the removed simulation-testing mode: simulated or transformed "
+                                 "inputs are always rejected (input_provenance)")
+    prov = cfg.get("input_provenance") or {}
+    markers = prov.get("rejected_model_markers")
+    _require(isinstance(markers, list) and markers and all(isinstance(m, str) and m.strip() for m in markers),
+             "input_provenance.rejected_model_markers must be a non-empty list of strings")
     for name, prof in profiles.items():
         _require(isinstance(prof, dict), f"profile {name} must be a mapping")
-        for k in ("event_types", "time_horizons", "sentiment_polarities", "sentiment_intensity_kind",
+        for k in ("event_types", "event_statuses", "time_horizons", "impact_scopes", "sentiment_polarities",
                   "required_event_fields", "required_company_fields"):
             _require(k in prof, f"profile {name} is missing '{k}'")
-        _require(prof["sentiment_intensity_kind"] in ("categorical", "numeric"),
-                 f"profile {name}: sentiment_intensity_kind must be categorical or numeric")
-        if prof["sentiment_intensity_kind"] == "categorical":
-            _require(isinstance(prof.get("sentiment_intensities"), list),
-                     f"profile {name}: categorical intensity needs sentiment_intensities")
-    sim = cfg.get("simulation_testing") or {}
-    _require(isinstance(sim.get("enabled", False), bool), "simulation_testing.enabled must be true/false")
-    act = profiles[cfg["active_schema_profile"]]
-    if act.get("testing_only"):
-        _require(sim.get("enabled") is True,
-                 f"schema profile '{cfg['active_schema_profile']}' is testing_only: it can be activated only "
-                 "together with simulation_testing.enabled: true")
-    reserved = sim.get("reserved_temporary_values") or {}
-    _require(isinstance(reserved, dict), "simulation_testing.reserved_temporary_values must be a mapping")
-    for name, prof in profiles.items():
-        if prof.get("testing_only"):
-            continue
-        for k, vals in reserved.items():
-            used = set(prof.get(k) or []) | {v for ov in (prof.get("origin_values") or {}).values()
-                                             if isinstance(ov, dict) for v in ov.get(k) or []}
-            bad = sorted(used & set(vals or []))
-            _require(not bad, f"profile {name} is not testing_only but uses the reserved temporary {k} {bad}: "
-                              "temporary testing values cannot become production values")
-    for name, prof in profiles.items():
-        for o, vals in (prof.get("origin_values") or {}).items():
-            _require(o in (cfg.get("news_origins") or {}), f"profile {name}: origin_values.{o} is not a news origin")
-            _require(isinstance(vals, dict), f"profile {name}: origin_values.{o} must be a mapping")
-            for k in ("event_types", "impact_scopes"):
-                if k in vals:
-                    _require(set(vals[k]) <= set(prof.get(k) or []),
-                             f"profile {name}: origin_values.{o}.{k} must be a subset of {k}")
+        bad = [k for k in REMOVED_PROFILE_KEYS if k in prof]
+        _require(not bad, f"profile {name} uses removed schema options {bad}: one Direct-only contract (v0.6)")
+        legacy = sorted(set(prof["event_types"]) & set(LEGACY_INDIRECT_EVENT_TYPES))
+        _require(not legacy, f"profile {name}: event types {legacy} belong to the removed Indirect News path")
+        _require(list(prof["impact_scopes"]) == ["firm_level"],
+                 f"profile {name}: impact_scopes must be [firm_level] (Direct-only PoC)")
     g = cfg["guardrails"]
     _require(isinstance(g, dict), "guardrails must be a mapping")
     for key in GUARDRAIL_KEYS:
@@ -87,6 +87,7 @@ def validate_config(cfg: Any) -> dict:
         _require(not g[key]["mandatory"],
                  f"guardrails.{key} cannot be mandatory (architecture: flag/logging only)")
     _require(g["G8_monitoring"]["enabled"], "G8_monitoring must stay enabled (traceability)")
+    _require(isinstance(g["G1_schema"].get("laya_required", False), bool), "G1 laya_required must be true/false")
     tol = g["G1_schema"].get("probability_sum_tolerance")
     _require(_is_number(tol) and 0 <= tol < 1, "G1 probability_sum_tolerance must be in [0, 1)")
     mc = g["G6_confidence"].get("min_confidence")
@@ -99,27 +100,13 @@ def validate_config(cfg: Any) -> dict:
     if g5.get("status") == "deferred":
         _require(not g5["enabled"] and not g5["mandatory"] and not g5.get("affects_decision", False),
                  "G5 is deferred: enabled, mandatory and affects_decision must all be false")
-    origins = cfg.get("news_origins")
-    _require(isinstance(origins, dict) and origins, "news_origins must be a non-empty mapping")
-    for o, rules in origins.items():
-        _require(isinstance(rules, dict), f"news_origins.{o} must be a mapping")
-    if any((r or {}).get("requires_upstream") for r in origins.values()):
-        up = cfg.get("indirect_upstream") or {}
-        _require(isinstance(up.get("scopes"), list) and up["scopes"], "indirect_upstream.scopes is required")
-    sg = g["G2_target_grounding"].get("scope_grounding") or {}
-    _require(sg.get("unverified_policy", "review") in ("review", "flag"),
-             "G2 scope_grounding.unverified_policy must be review or flag")
-    _require(sg.get("status", "deferred") in ("deferred", "research"),
-             "G2 scope_grounding.status must be deferred or research")
-    _require(not (sg.get("status", "deferred") == "deferred" and sg.get("enabled", False)),
-             "G2 scope_grounding is deferred (not an approved requirement): enabled must be false")
+    _require("scope_grounding" not in g["G2_target_grounding"],
+             "G2 scope_grounding belonged to the removed Indirect News path: G2 is company/entity grounding only")
     mec = g["G3_evidence_grounding"].get("min_evidence_chars")
     _require(isinstance(mec, int) and not isinstance(mec, bool) and mec >= 0,
              "G3 min_evidence_chars must be a non-negative integer")
     cutoff = str(g["G7_temporal_and_duplicates"].get("session_cutoff_local", ""))
-    parts = cutoff.split(":")
-    _require(len(parts) == 2 and all(p.isdigit() for p in parts) and int(parts[0]) < 24 and int(parts[1]) < 60,
-             "G7 session_cutoff_local must look like HH:MM")
+    _require(_is_hhmm(cutoff), "G7 session_cutoff_local must look like HH:MM")
     _require(g["G7_temporal_and_duplicates"].get("date_only_policy", "next_session") in ("next_session", "flag"),
              "G7 date_only_policy must be next_session or flag")
     app = cfg.get("guardrail_applicability") or {}
@@ -135,6 +122,13 @@ def validate_config(cfg: Any) -> dict:
         _require((rules or {}).get("G8") != "not_applicable", f"guardrail_applicability.{kind}: G8 must stay")
     cal = cfg.get("trading_calendar") or {}
     _require(cal.get("source", "none") in ("none", "csv"), "trading_calendar.source must be none or csv")
+    rc = cal.get("ranking_cutoff")
+    _require(rc is None or str(rc) == cutoff,
+             f"trading_calendar.ranking_cutoff {rc!r} must equal G7 session_cutoff_local {cutoff!r} (one decision "
+             "cutoff)")
+    for h in cal.get("session_hours") or []:
+        _require(isinstance(h, dict) and all(_is_hhmm(h.get(k)) for k in ("open", "close")),
+                 f"trading_calendar.session_hours entry {h!r} needs open and close as HH:MM")
     if cal.get("source") == "csv":
         _require(bool(cal.get("csv_path")), "trading_calendar.csv_path is required when source is csv")
     d = cfg["decision"]
@@ -181,13 +175,3 @@ def _deep_merge(base: dict, extra: dict) -> None:
 def active_profile(cfg: dict) -> dict:
     return cfg["schema_profiles"][cfg["active_schema_profile"]]
 
-
-def origin_profile(cfg: dict, origin) -> dict:
-    """Active profile with its origin-specific values (origin_values[origin]) applied on top."""
-    prof = active_profile(cfg)
-    extra = (prof.get("origin_values") or {}).get(origin) or {}
-    return {**prof, **extra} if extra else prof
-
-
-def is_simulation_run(cfg: dict) -> bool:
-    return bool(active_profile(cfg).get("testing_only")) and bool((cfg.get("simulation_testing") or {}).get("enabled"))

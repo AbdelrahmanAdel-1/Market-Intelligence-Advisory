@@ -1,5 +1,5 @@
 """v0.5 policy corrections: duplicate articles and events, historical company IDs, G4 sub-check applicability,
-G7 temporal routing and look-ahead, upstream-architecture independence, and simulation isolation.
+G7 temporal routing and look-ahead, extraction-model independence, and input-provenance rejection (Direct-only).
 
 All fixtures are inline (no dependency on any research workspace)."""
 import json
@@ -7,7 +7,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from el_helpers import CID, TEXT, make_article, make_company, make_event, make_laya, packets_for
+from el_helpers import (ALIAS_CSV, CID, TEXT, make_article, make_company, make_event, make_laya, packets_for,
+                        without_mention_check)
 from egx_mi.nlp.evaluation_layer.company_identifiers import AliasRow, CompanyResolver
 from egx_mi.nlp.evaluation_layer.contracts import Decision
 from egx_mi.nlp.evaluation_layer.metrics import label_free_metrics
@@ -18,7 +19,6 @@ from egx_mi.nlp.evaluation_layer.trading_calendar import TradingCalendar
 GB = "EGXCO_EGS673T1C012"
 NEWCO = "EGXCO_EGS11111A011"
 EVIDENCE2 = "عن العام المالي 2020-2021 بواقع كوبون 1.2 جنيه للسهم"
-CBE = "قرر البنك المركزي المصري رفع سعر الفائدة بواقع 200 نقطة أساس في اجتماع لجنة السياسة النقدية"
 
 
 def codes(rep, g=None):
@@ -65,6 +65,7 @@ def test_multiple_distinct_events_of_one_article_are_not_duplicates(cfg, ctx):
 
 
 def test_one_event_with_several_companies_is_not_a_duplicate(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name every target company
     ev = make_event(affected_companies=[make_company(), make_company(company_id=GB)])
     reps = run(cfg, ctx, packets_for(ev, article=make_article(company_ids=[CID, GB])))
     assert [r.decision for r in reps] == [Decision.PASS, Decision.PASS]
@@ -78,6 +79,7 @@ def test_duplicate_event_inside_one_article_is_rejected_other_events_kept(cfg, c
 
 
 def test_same_evidence_split_by_company_is_not_a_duplicate_event(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name every target company
     out = {"events": [make_event(), make_event(affected_companies=[make_company(company_id=GB)])]}
     reps = run(cfg, ctx, packets_for(output=out, article=make_article(company_ids=[CID, GB])))
     assert "duplicate_event" not in codes(reps[1]) and reps[1].decision == Decision.PASS
@@ -95,7 +97,7 @@ def test_repeated_input_in_one_run_gives_one_level2_record_and_audited_rejection
                                       encoding="utf-8")
     (tmp_path / "e.jsonl").write_text(json.dumps({"article_id": "17407", "output": {"events": [make_event()]}},
                                                  ensure_ascii=False), encoding="utf-8")
-    r = evaluate_files(tmp_path / "a.jsonl", tmp_path / "e.jsonl", tmp_path / "out")
+    r = evaluate_files(tmp_path / "a.jsonl", tmp_path / "e.jsonl", tmp_path / "out", aliases_path=[ALIAS_CSV])
     assert [x.decision for x in r["reports"]] == [Decision.PASS, Decision.REJECT]
     l2 = (tmp_path / "out" / "level2_input.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(l2) == 1
@@ -130,6 +132,7 @@ def test_valid_canonical_id_needs_no_ticker_resolution(cfg, ctx, resolver):
 
 
 def test_canonical_id_is_not_subject_to_ticker_validity_windows(cfg, ctx, resolver):
+    without_mention_check(cfg)              # fixture text does not name every target company
     # NEWCO's only ticker is valid from 2023; the article is from 2021 and supplies the canonical ID.
     rep = g2_rep(cfg, ctx, resolver, NEWCO, [NEWCO])
     assert rep.decision == Decision.PASS and codes(rep, "G2") == set()
@@ -164,14 +167,6 @@ def test_company_id_unrelated_to_the_article(cfg, ctx, resolver):
     rep = g2_rep(cfg, ctx, resolver, GB, [CID], company_aliases={GB: ["جي بي اوتو"], CID: ["ابوقير للاسمدة"]})
     assert {"company_not_in_candidates", "company_not_mentioned"} <= codes(rep, "G2")
     assert rep.decision == Decision.REVIEW
-
-
-def test_company_independent_indirect_needs_no_company_id(cfg, ctx, resolver):
-    ev = make_event(event_type="other", event_status="announced", evidence_text=CBE, affected_companies=[])
-    art = make_article(article_text="خبر\n" + CBE, company_ids=[])
-    up = {"article_id": "17407", "relevance_score": 4, "scope": "market"}
-    rep = run(cfg, ctx, packets_for(ev, article=art, news_origin="indirect", upstream=up), company_resolver=resolver)[0]
-    assert res(rep, "G2").status.value == "not_applicable" and rep.decision == Decision.PASS
 
 
 # ============================================================== Issue 3: G4 sub-check applicability
@@ -213,19 +208,29 @@ def test_direct_comparable_disagreement_only_flags(cfg, ctx):
     assert "laya_llm_opposite_direction" in rep.conflict_flags
 
 
-def test_indirect_company_independent_cross_model_not_applicable(cfg, ctx):
-    ev = make_event(event_type="other", event_status="announced", evidence_text=CBE, affected_companies=[])
-    art = make_article(article_text="خبر\n" + CBE, company_ids=[])
-    up = {"article_id": "17407", "relevance_score": 4, "scope": "market"}
-    rep = run(cfg, ctx, packets_for(ev, article=art, laya=agreeing_laya(), news_origin="indirect", upstream=up))[0]
+def test_article_level_laya_record_has_no_cross_model_comparison(cfg, ctx):
+    # an article without extracted events: no company-level LLM sentiment to compare, aggregation still runs
+    rep = run(cfg, ctx, packets_for(output={"events": []}, laya=agreeing_laya()))[0]
+    assert rep.record_kind == "article_sentiment"
     assert sub(rep)["cross_model_agreement"].startswith("not_applicable")
-    assert sub(rep)["laya_aggregation_agreement"] == "pass"        # still executed
-    noLaya = run(cfg, ctx, packets_for(ev, article=art, laya=None, news_origin="indirect", upstream=up))[0]
-    assert sub(noLaya)["cross_model_agreement"].startswith("not_applicable")
-    assert sub(noLaya)["laya_aggregation_agreement"].startswith("not_evaluated")
+    assert sub(rep)["laya_aggregation_agreement"] == "pass" and rep.decision == Decision.PASS
+
+
+def test_missing_extraction_sentiment_is_not_evaluated(cfg, ctx):
+    rep = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity=None), laya=agreeing_laya()))[0]
+    assert sub(rep)["cross_model_agreement"].startswith("not_evaluated")
+    assert "missing_required_field" in codes(rep, "G1")
+
+
+def test_multiple_events_are_compared_per_unit(cfg, ctx):
+    ev2 = make_event(event_type="earnings", event_status="announced", evidence_text=EVIDENCE2,
+                     affected_companies=[make_company(sentiment_polarity="positive", sentiment_intensity=0.4)])
+    reps = run(cfg, ctx, packets_for(output={"events": [make_event(), ev2]}, laya=agreeing_laya()))
+    assert [sub(r)["cross_model_agreement"] for r in reps] == ["pass", "pass"]
 
 
 def test_mixed_target_article_is_not_comparable(cfg, ctx):
+    without_mention_check(cfg)              # fixture text does not name every target company
     ev = make_event(affected_companies=[make_company(), make_company(company_id=GB, sentiment_polarity="negative",
                                                                      sentiment_intensity=0.5)])
     reps = run(cfg, ctx, packets_for(ev, article=make_article(company_ids=[CID, GB]), laya=agreeing_laya()))
@@ -245,12 +250,9 @@ def test_laya_aggregation_disagreement_flags_without_affecting_the_decision(cfg,
 
 
 def test_g4_subcheck_metrics_never_count_not_applicable_as_agreement(cfg, ctx):
-    ev = make_event(event_type="other", event_status="announced", evidence_text=CBE, affected_companies=[])
-    art = make_article(article_id="X9", article_text="خبر\n" + CBE, company_ids=[])
-    up = {"article_id": "X9", "relevance_score": 4, "scope": "market"}
     reps = run(cfg, ctx, packets_for(laya=agreeing_laya()) +
-               packets_for(ev, article=art, laya=dict(agreeing_laya(), article_id="X9"), news_origin="indirect",
-                           upstream=up))
+               packets_for(output={"events": []}, article=make_article(article_id="X9"),
+                           laya=dict(agreeing_laya(), article_id="X9")))
     m = label_free_metrics(reps)["g4_subchecks"]
     assert m["cross_model_agreement"] == {"executed": 1, "pass": 1, "flag": 0, "not_applicable": 1,
                                           "not_evaluated": 0, "absent": 0, "agreement_rate": 1.0}
@@ -355,46 +357,45 @@ def test_collection_after_the_decision_is_recorded_not_rejected(cfg, ctx, cal):
     assert rep.decision == Decision.PASS and "collected_after_decision_cutoff" in r.flags
 
 
-# ============================================================== Issue 5: upstream-architecture independence
-def indirect_pk(upstream, article_id="17407"):
-    ev = make_event(event_type="other", event_status="announced", evidence_text=CBE, affected_companies=[])
-    art = make_article(article_id=article_id, article_text="خبر\n" + CBE, company_ids=[])
-    return packets_for(ev, article=art, laya=dict(make_laya(), article_id=article_id), news_origin="indirect",
-                       upstream=upstream)
-
-
-A2 = {"architecture_id": "qwen_independent_p7", "p7_applied": True, "model_name": "qwen3.5:9b-q4_K_M",
-      "prompt_version": "R_mix3+S_base"}
-H3 = {"architecture_id": "h3_hybrid_gemma_review", "review_triggered": True, "review_model_name": "gemma3:4b",
-      "model_name": "qwen3.5:9b-q4_K_M", "provenance": {"pipeline": "H3", "run": "phase4"}}
-OTHER = {"architecture_id": "any_future_classifier", "architecture_version": "9.9", "model_name": "other-model"}
+# ============================================================== Issue 5: extraction-model independence
+A2 = {"model_name": "qwen3.5:9b-q4_K_M", "architecture_id": "qwen_independent_p7", "prompt_version": "P7"}
+H3 = {"model_name": "qwen3.5:9b-q4_K_M", "architecture_id": "h3_hybrid_gemma_review", "architecture_version": "1"}
+OTHER = {"model_name": "other-llm", "architecture_id": "any_future_extractor", "architecture_version": "9.9"}
 
 
 @pytest.mark.parametrize("prov", [A2, H3, OTHER, {}])
-def test_same_normalized_upstream_gets_the_same_result_whatever_the_architecture(cfg, ctx, prov):
-    base = run(cfg, ctx, indirect_pk({"article_id": "17407", "relevance_score": 4, "scope": "sector"}))[0]
-    rep = run(cfg, ctx, indirect_pk({"article_id": "17407", "relevance_score": 4, "scope": "sector", **prov}))[0]
+def test_same_extraction_output_gets_the_same_result_whatever_the_model(cfg, ctx, prov):
+    base = run(cfg, ctx, packets_for(versions={"model_name": "qwen3.5:9b"}))[0]
+    rep = run(cfg, ctx, packets_for(versions=dict(prov)))[0]
     assert rep.decision == base.decision == Decision.PASS
     assert rep.guardrail_status == base.guardrail_status and codes(rep) == codes(base) == set()
-    if prov.get("architecture_id"):
-        assert rep.versions["upstream_architecture_id"] == prov["architecture_id"]
-    if "provenance" in prov:
-        assert rep.upstream["provenance"] == prov["provenance"]
+    for k, v in prov.items():
+        assert rep.versions[k] == v                          # provenance recorded, never validated
 
 
-@pytest.mark.parametrize("upstream,code", [
-    ({"article_id": "17407", "relevance_score": 6, "scope": "sector"}, "invalid_range"),
-    ({"article_id": "17407", "relevance_score": "4", "scope": "sector"}, "invalid_range"),
-    ({"article_id": "17407", "relevance_score": 4.0, "scope": "sector"}, "invalid_range"),
-    ({"article_id": "17407", "relevance_score": True, "scope": "sector"}, "invalid_range"),
-    ({"article_id": "17407", "scope": "sector"}, "missing_required_field"),
-    ({"article_id": "17407", "relevance_score": 4}, "missing_scope"),
-    ({"article_id": "17407", "relevance_score": 4, "scope": "regional"}, "invalid_scope"),
-    ({"article_id": "99999", "relevance_score": 4, "scope": "sector"}, "article_id_mismatch"),
+def test_extraction_provenance_is_carried_from_the_extraction_record(cfg, tmp_path):
+    (tmp_path / "a.jsonl").write_text(json.dumps(make_article(), ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "e.jsonl").write_text(json.dumps({"article_id": "17407", "output": {"events": [make_event()]},
+                                                  **H3}, ensure_ascii=False), encoding="utf-8")
+    rep = evaluate_files(tmp_path / "a.jsonl", tmp_path / "e.jsonl", tmp_path / "out",
+                         aliases_path=[ALIAS_CSV])["reports"][0]
+    assert rep.decision == Decision.PASS
+    assert rep.versions["architecture_id"] == "h3_hybrid_gemma_review" and rep.versions["architecture_version"] == "1"
+
+
+@pytest.mark.parametrize("event,code", [
+    (make_event(confidence=1.5), "invalid_range"),
+    (make_event(confidence="0.9"), "invalid_range"),
+    (make_event(confidence=True), "invalid_range"),
+    (make_event(event_type="dividend"), "invalid_category"),
+    (make_event(event_status="planned"), "invalid_category"),
+    (make_event(time_horizon="unclear"), "invalid_category"),
+    ({k: v for k, v in make_event().items() if k != "event_status"}, "missing_required_field"),
+    (make_event(affected_companies=[make_company(sentiment_polarity="up")]), "invalid_category"),
 ])
-def test_normalized_upstream_contract_is_validated(cfg, ctx, upstream, code):
-    rep = run(cfg, ctx, indirect_pk({**upstream, **H3}))[0]
-    assert code in codes(rep, "G1") and rep.decision == Decision.REJECT
+def test_direct_contract_is_validated_whatever_the_model(cfg, ctx, event, code):
+    rep = run(cfg, ctx, packets_for(event, versions=dict(H3)))[0]
+    assert code in codes(rep, "G1") and rep.decision == Decision.REVIEW
 
 
 # ============================================================== isolation (transformed pilot outputs)
@@ -407,4 +408,3 @@ def test_transformed_pilot_output_cannot_enter_production_level2(cfg, tmp_path):
     assert r["reports"][0].decision == Decision.REJECT
     assert "simulated_input_in_production" in codes(r["reports"][0], "G1")
     assert (tmp_path / "out" / "level2_input.jsonl").read_text(encoding="utf-8") == ""
-    assert not (tmp_path / "out" / "level2_input.SIMULATION_TEST_ONLY.jsonl").exists()

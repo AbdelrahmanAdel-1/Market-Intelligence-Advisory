@@ -19,7 +19,6 @@
     "config_version",
     "config_hash",
     "schema_version",
-    "news_origin",
     "guardrail_status",
     "skipped_checks"
   ],
@@ -139,6 +138,18 @@
     "packet_id": {
       "type": "string"
     },
+    "evaluation_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Unique id of this evaluation record within the run: <run_id>-<6-digit sequence>. Use it, not packet_id, to key audit/evaluation records; packet_id is shared by repeated occurrences."
+    },
+    "packet_occurrence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based occurrence of packet_id in this run (2+ = a duplicate occurrence, never in Level 2)."
+    },
     "article_id": {
       "type": [
         "string",
@@ -160,7 +171,6 @@
     "record_kind": {
       "enum": [
         "event_company",
-        "event_scope",
         "article_sentiment"
       ]
     },
@@ -351,7 +361,7 @@
       "type": "string"
     },
     "schema_version": {
-      "const": "evaluation-layer-contract-v0.3.0"
+      "const": "evaluation-layer-contract-v0.7.0"
     },
     "evaluated_at": {
       "type": [
@@ -365,35 +375,6 @@
         "null"
       ],
       "description": "Company Master ID resolved by G2; null without a resolver or when unknown/ambiguous (never guessed)"
-    },
-    "news_origin": {
-      "enum": [
-        "direct",
-        "indirect",
-        null
-      ]
-    },
-    "target_type": {
-      "enum": [
-        "company",
-        "scope",
-        "article",
-        null
-      ]
-    },
-    "financial_scope": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "firm_level for Direct company targets; the upstream scope for Indirect records"
-    },
-    "upstream": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "description": "Indirect upstream classification, unchanged"
     },
     "event": {
       "type": [

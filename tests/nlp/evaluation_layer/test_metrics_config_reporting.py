@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from el_helpers import make_event, packets_for
+from el_helpers import ALIASES, make_event, packets_for
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger, redact
 from egx_mi.nlp.evaluation_layer.config import ConfigError, load_config
 from egx_mi.nlp.evaluation_layer.metrics import (classification_report, expected_calibration_error,
@@ -39,7 +39,8 @@ def test_ece_by_hand():
 
 
 def test_label_free_metrics_by_hand(cfg):
-    ctx = {"now": __import__("datetime").datetime(2026, 12, 22, tzinfo=__import__("datetime").timezone.utc)}
+    ctx = {"now": __import__("datetime").datetime(2026, 12, 22, tzinfo=__import__("datetime").timezone.utc),
+           "company_aliases": ALIASES}
     reps = evaluate_packets(packets_for() + packets_for(make_event(confidence=0.2)) + packets_for(), cfg, ctx)
     # PASS, then the low-confidence packet has the same packet_id as the first -> duplicate REJECT, then REJECT
     m = label_free_metrics(reps, n_input_articles=2, latencies_s=[1.0, 3.0])
@@ -62,7 +63,8 @@ def test_label_free_metrics_empty():
 
 
 def test_label_based_metrics(cfg):
-    ctx = {"now": __import__("datetime").datetime(2026, 12, 22, tzinfo=__import__("datetime").timezone.utc)}
+    ctx = {"now": __import__("datetime").datetime(2026, 12, 22, tzinfo=__import__("datetime").timezone.utc),
+           "company_aliases": ALIASES}
     reps = evaluate_packets(packets_for(), cfg, ctx)
     assert label_based_metrics(reps, None)["available"] is False
     lb = label_based_metrics(reps, [{"article_id": "17407", "company_id": "EGXCO_EGS38191C010",
@@ -104,7 +106,8 @@ def test_invalid_overrides_rejected(override):
 
 # ------------------------------------------------------------------ reporting + audit
 def _reports(cfg):
-    ctx = {"now": __import__("datetime").datetime(2026, 12, 22, tzinfo=__import__("datetime").timezone.utc)}
+    ctx = {"now": __import__("datetime").datetime(2026, 12, 22, tzinfo=__import__("datetime").timezone.utc),
+           "company_aliases": ALIASES}
     reps = evaluate_packets(packets_for(), cfg, ctx)
     return reps, {"label_free": label_free_metrics(reps, 1), "label_based": label_based_metrics(reps, None)}
 

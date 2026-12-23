@@ -1,5 +1,6 @@
 import copy
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +11,9 @@ EVIDENCE = "اقترح مجلس إدارة شركة ابوقير للاسمدة 
 TEXT = "ابوقير للاسمدة\n\n" + EVIDENCE + " عن العام المالي 2020-2021 بواقع كوبون 1.2 جنيه للسهم."
 CID = "EGXCO_EGS38191C010"
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+# G2 company-mention reference (a required dependency since v0.7): in-memory for library calls, CSV for file runs.
+ALIASES = {CID: ["ابوقير للاسمدة"]}
+ALIAS_CSV = Path(__file__).parent / "fixtures" / "g2_mention_reference_TEST.csv"
 
 
 @pytest.fixture(scope="session")
@@ -53,17 +57,24 @@ def make_laya(pos=0.7, neg=0.1, neu=0.2, **kw):
     return r
 
 
-def packets_for(event=None, company=None, article=None, laya="default", output=None, attempt=0,
-                news_origin="direct", upstream=None):
+def packets_for(event=None, company=None, article=None, laya="default", output=None, attempt=0, envelope=None,
+                versions=None):
     ev = event if event is not None else make_event()
     if company is not None:
         ev = dict(ev, affected_companies=[company])
     out = output if output is not None else {"events": [ev]}
     lay = make_laya() if laya == "default" else laya
-    return build_packets(article or make_article(), out, lay, {"model_name": "qwen3.5:9b"}, attempt,
-                         news_origin=news_origin, upstream=upstream)
+    return build_packets(article or make_article(), out, lay, versions or {"model_name": "qwen3.5:9b"}, attempt,
+                         envelope=envelope)
+
+
+def without_mention_check(cfg):
+    """Tests of other guardrails whose fixture text does not name every target company: the G2 mention check is
+    switched off explicitly (entity_mention not_applicable) instead of silently lacking a reference."""
+    cfg["guardrails"]["G2_target_grounding"]["require_alias_in_text"] = False
+    return cfg
 
 
 @pytest.fixture
 def ctx():
-    return {"now": NOW}
+    return {"now": NOW, "company_aliases": ALIASES}

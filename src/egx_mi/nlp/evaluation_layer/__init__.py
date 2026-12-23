@@ -1,7 +1,7 @@
 """
 Evaluation & Guardrail Layer (EGX Insight architecture, Figure 3).
 
-Quality gate between NLP Level 1 (Laya sentiment + Qwen event extraction) and NLP Level 2
+Direct-only PoC quality gate between NLP Level 1 (Laya sentiment + financial event extraction) and NLP Level 2
 (company-date feature engineering). For every Prediction Packet it runs guardrails G1-G8,
 builds a Guardrail Evaluation Report and gives exactly one decision: PASS, REVIEW or REJECT.
 
@@ -21,4 +21,4 @@ from egx_mi.nlp.evaluation_layer.contracts import (  # noqa: F401
 from egx_mi.nlp.evaluation_layer.config import load_config  # noqa: F401
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets  # noqa: F401
 
-LAYER_VERSION = "0.3.0"
+LAYER_VERSION = "0.7.0"

@@ -204,7 +204,9 @@ class TradingCalendar:
                 return EffectiveDate(d, "resolved", False, "timestamp_before_cutoff")
             basis = "timestamp_after_cutoff" if st.is_trading_day else "non_trading_day"
             nxt, skipped = self._step(d, 1)
-            if st.uncertain:
+            if st.uncertain and before:
+                # v0.7: an unverified publication day matters only before the cutoff (it would be that day's session
+                # if it were one). At/after the cutoff the next session is the same either way: no uncertainty.
                 skipped = [d.isoformat()] + skipped
         elif published_date is not None:
             d, basis = published_date, "date_only"
