@@ -1,7 +1,9 @@
-"""v0.4 isolated testing profile (approved temporary Unified Output Schema) and simulation isolation.
+"""Generic testing-profile mechanism and simulation isolation.
 
-The profile validates the NORMALIZED record {article_id, news_type, events[..impact_scope..]} for both origins,
-accepts the temporary placeholder indirect_event_1 for Indirect news only, and can never be active by accident.
+No simulation profile is defined in the official config (v0.5): a controlled test harness supplies its own
+testing_only profile as an override. This file defines an inline profile with the shape of the approved temporary
+Unified Output Schema (normalized record {article_id, news_type, events[..impact_scope..]}, the temporary
+Indirect placeholder indirect_event_1) and checks that it can never be active, or leak, by accident.
 """
 import copy
 import json
@@ -15,7 +17,27 @@ from egx_mi.nlp.evaluation_layer.contracts import Decision
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
 from egx_mi.nlp.evaluation_layer.run import evaluate_files
 
-SIM = {"active_schema_profile": "unified_v04_simulation_testing", "simulation_testing": {"enabled": True}}
+OFFICIAL_TYPES = ["earnings", "capital_increase", "capital_decrease", "dividends", "acquisition", "sale_of_stake",
+                  "financing", "project", "board_decision", "regulatory_approval", "analysis_financial",
+                  "stock_exchange_decision", "other"]
+TESTING_PROFILE = {
+    "testing_only": True, "normalized_input": True, "required_top_level_fields": ["article_id", "news_type", "events"],
+    "event_types": OFFICIAL_TYPES + ["indirect_event_1"],
+    "event_statuses": ["proposed", "announced", "approved", "completed", "cancelled", "rejected", "unclear"],
+    "time_horizons": ["short", "medium", "long"], "impact_scopes": ["firm_level", "market_level"],
+    "impact_subjects": None, "news_types": ["direct", "indirect"], "relations": None,
+    "sentiment_polarities": ["positive", "negative", "neutral"], "sentiment_intensity_kind": "numeric",
+    "sentiment_intensities": None, "neutral_intensity": 0.0,
+    "required_event_fields": ["event_type", "event_status", "evidence_text", "impact_scope", "time_horizon",
+                              "confidence", "affected_companies"],
+    "required_company_fields": ["company_id", "sentiment_polarity", "sentiment_intensity"],
+    "empty_companies_allowed_for": [], "intensity_numeric_map": None,
+    "origin_values": {"direct": {"event_types": OFFICIAL_TYPES, "impact_scopes": ["firm_level"]},
+                      "indirect": {"event_types": ["indirect_event_1"], "impact_scopes": ["market_level"],
+                                   "require_empty_companies": True}},
+}
+PROFILE = {"schema_profiles": {"inline_testing_profile": TESTING_PROFILE}}
+SIM = {**PROFILE, "active_schema_profile": "inline_testing_profile", "simulation_testing": {"enabled": True}}
 UP = {"article_id": "17407", "relevance_score": 3, "scope": "market"}
 
 
@@ -56,12 +78,36 @@ def codes(rep, g="G1"):
 # ---------------------------------------------------------------- isolation
 def test_testing_profile_refused_without_explicit_enable():
     with pytest.raises(ConfigError, match="testing_only"):
-        load_config(overrides={"active_schema_profile": "unified_v04_simulation_testing"})
+        load_config(overrides={**PROFILE, "active_schema_profile": "inline_testing_profile"})
 
 
 def test_default_config_stays_on_the_official_raw_contract(base_cfg):
     assert base_cfg["active_schema_profile"] == "llm_poc_numeric"
     assert base_cfg["simulation_testing"]["enabled"] is False
+
+
+def test_official_config_defines_no_testing_profile_and_no_temporary_value(base_cfg):
+    assert not [n for n, p in base_cfg["schema_profiles"].items() if p.get("testing_only")]
+    reserved = set(base_cfg["simulation_testing"]["reserved_temporary_values"]["event_types"])
+    assert "indirect_event_1" in reserved
+    for prof in base_cfg["schema_profiles"].values():
+        assert not reserved & set(prof["event_types"])
+
+
+@pytest.mark.parametrize("where", ["event_types", "origin_values"])
+def test_temporary_value_cannot_become_a_production_value(base_cfg, where):
+    prof = copy.deepcopy(base_cfg["schema_profiles"]["llm_poc_numeric"])
+    prof["event_types"] = prof["event_types"] + ["indirect_event_1"]
+    if where == "origin_values":
+        prof["origin_values"] = {"indirect": {"event_types": ["indirect_event_1"]}}
+    with pytest.raises(ConfigError, match="reserved temporary"):
+        load_config(overrides={"schema_profiles": {"llm_poc_numeric": prof}})
+
+
+def test_enabling_simulation_alone_does_not_activate_a_testing_profile():
+    cfg = load_config(overrides={"simulation_testing": {"enabled": True}})
+    from egx_mi.nlp.evaluation_layer.config import is_simulation_run
+    assert cfg["active_schema_profile"] == "llm_poc_numeric" and not is_simulation_run(cfg)
 
 
 def test_simulated_inputs_are_rejected_under_the_production_profile(base_cfg):

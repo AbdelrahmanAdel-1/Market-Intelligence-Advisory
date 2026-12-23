@@ -70,10 +70,11 @@ def test_missing_article_id_is_rejected_as_invalid_data(cfg, ctx):
     assert rep.decision == Decision.REJECT and rep.reason_type == "invalid_data"
 
 
-def test_duplicate_packet_rejected_first_kept(cfg, ctx):
+def test_duplicate_article_rejected_first_kept(cfg, ctx):
+    # v0.5 policy: a repeated article occurrence is rejected as duplicate_article (G7); the first is evaluated.
     reps = run(cfg, ctx, packets_for() + packets_for())
     assert [r.decision for r in reps] == [Decision.PASS, Decision.REJECT]
-    assert "duplicate_packet" in codes(reps[1])
+    assert codes(reps[1]) == {"duplicate_article"}
 
 
 def test_same_company_twice_in_event(cfg, ctx):

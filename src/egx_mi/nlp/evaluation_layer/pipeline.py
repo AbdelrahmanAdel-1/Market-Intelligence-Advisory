@@ -22,10 +22,46 @@ def _target(p: PredictionPacket) -> str:
     return str(p.company_id)
 
 
+def _article_signature(art: dict) -> tuple:
+    return (art.get("article_text"), art.get("title"), art.get("published_at"), art.get("url"),
+            art.get("effective_trade_date"))
+
+
+def find_article_duplicates(packets: list[PredictionPacket]) -> dict:
+    """
+    Repeated article occurrences in one evaluation run (one downstream decision context). Record Integration
+    builds the packets of one article occurrence from one shared article record, so a later occurrence of the
+    same (article_id, news_origin, attempt) is a different record object. Every unit of a later occurrence is
+    marked (the first occurrence is evaluated normally); content_conflict says whether its article content
+    differs from the first occurrence. Events, companies and units of ONE occurrence are never duplicates of
+    each other here, and separate runs never share this context.
+    index -> {"occurrence": n (2, 3, ...), "first_packet_id", "content_conflict"}
+    """
+    first: dict[tuple, tuple] = {}
+    occ_of: dict[tuple, dict] = {}
+    out = {}
+    for i, p in enumerate(packets):
+        if not isinstance(p.article, dict) or str(p.article_id) in ("", "<missing>", "None"):
+            continue
+        key = (str(p.article_id), p.news_origin, p.attempt_count)
+        if key not in first:
+            first[key] = (id(p.article), p.packet_id, _article_signature(p.article))
+            occ_of[key] = {id(p.article): 1}
+            continue
+        oid, fpid, sig = first[key]
+        if id(p.article) == oid:
+            continue
+        n = occ_of[key].setdefault(id(p.article), len(occ_of[key]) + 1)
+        out[i] = {"occurrence": n, "first_packet_id": fpid,
+                  "content_conflict": _article_signature(p.article) != sig}
+    return out
+
+
 def find_duplicates(packets: list[PredictionPacket]) -> tuple[dict, dict, dict]:
     """
     duplicate_of : index of a repeated integrated record (same packet_id: article, origin, event, target,
-                   attempt) -> packet_id of the first one. Only repeats are marked; the first is evaluated.
+                   attempt) within ONE article occurrence -> packet_id of the first one. Only repeats are
+                   marked; the first is evaluated. (Repeated article occurrences: find_article_duplicates.)
     cross_article: index -> earlier packet with the same story at another article_id (same normalised
                    evidence + target + event type, or same content_hash). Flag only.
     both_origins : index -> origins of an article processed through BOTH the Direct and Indirect paths.
@@ -76,7 +112,10 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
     context = dict(context or {})
     audit = audit or AuditLogger()
     dup, cross, both = find_duplicates(packets)
-    context["article_polarities"] = article_polarities(packets)
+    art_dup = find_article_duplicates(packets)
+    conflicting_ids = {str(packets[i].article_id) for i, d in art_dup.items() if d["content_conflict"]}
+    context["article_polarities"] = article_polarities(
+        [p for i, p in enumerate(packets) if i not in art_dup])     # later occurrences never shape G4 context
     g5 = cfg["guardrails"]["G5_financial_logic"]
     audit.log("run_start", n_packets=len(packets), config_version=cfg["config_version"],
               config_hash=cfg.get("_config_hash"), schema_profile=cfg["active_schema_profile"],
@@ -88,7 +127,9 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
     for i, p in enumerate(packets):
         t0 = _time.perf_counter()
         ctx = dict(context)
-        ctx["duplicate_of"] = {p.packet_id: dup[i]} if i in dup else {}
+        ctx["duplicate_of"] = {p.packet_id: dup[i]} if i in dup and i not in art_dup else {}
+        ctx["duplicate_article"] = art_dup.get(i)
+        ctx["article_id_reused_with_different_content"] = (i not in art_dup and str(p.article_id) in conflicting_ids)
         ctx["cross_article_duplicates"] = {p.packet_id: cross[i]} if i in cross else {}
         ctx["audit_log_path"] = str(audit.path) if audit.path else None
         results = run_guardrails(p, cfg, ctx)

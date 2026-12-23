@@ -337,6 +337,12 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
         res = resolver.resolve(cid, as_of)
         details["company_resolution"] = res.to_dict()
         evaluated = True
+        # A supplied canonical company_id needs no ticker/alias resolution: existence is checked directly and
+        # alias validity windows do not apply. A ticker or alias is resolved as of the publication date.
+        checks["historical_alias_resolution"] = (
+            "not_applicable: canonical company_id supplied" if res.matched_by == "company_id" else
+            ("not_evaluated: no publication date" if as_of is None and res.status == "resolved" else
+             ("pass" if res.status == "resolved" else res.status)))
         if res.status == "resolved":
             canon = res.canonical_id
             checks["company_resolution"] = "pass"
@@ -345,6 +351,14 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
                 errs.append(_err("company_id_not_canonical", "E2", "company_id",
                                  f"{cid} is a {res.matched_by} of {res.canonical_id}; the contract requires the "
                                  f"canonical company_id"))
+        elif res.status == "not_valid_as_of":
+            canon = None
+            checks["company_resolution"] = "not_valid_as_of"
+            details["historical_uncertainty"] = {"as_of": res.as_of, "current_candidates": res.candidates,
+                                                 "validity_windows": res.validity_windows}
+            errs.append(_err("company_id_not_valid_as_of", "E2", "company_id",
+                             f"{cid} maps to {res.candidates} today, but no alias record is valid on {res.as_of}: "
+                             "the mapping cannot be verified historically"))
         else:
             canon = None
             checks["company_resolution"] = res.status
@@ -360,14 +374,24 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
     if cands:
         evaluated = True
         cand_canon = cands
+        unverified = []
         if resolver is not None:
             cand_canon = []
             for c in cands:
                 r = resolver.resolve(c, as_of)
                 cand_canon.append(r.canonical_id if r.status == "resolved" else c)
+                if r.status == "not_valid_as_of":
+                    unverified.append(c)
         target = canon or cid
+        target_unverified = checks.get("company_resolution") == "not_valid_as_of"
         if target in cand_canon:
             checks["entity_layer_candidates"] = "pass"
+        elif target_unverified:
+            checks["entity_layer_candidates"] = (f"not_evaluated: {cid} cannot be resolved as of {as_of} "
+                                                 "(see company_id_not_valid_as_of)")
+        elif unverified:
+            checks["entity_layer_candidates"] = (f"not_evaluated: candidates {unverified} cannot be resolved as of "
+                                                 f"{as_of}")
         else:
             checks["entity_layer_candidates"] = "fail"
             errs.append(_err("company_not_in_candidates", "E2", "company_id",
@@ -551,24 +575,51 @@ def g3_evidence_grounding(packet, cfg: dict, ctx: dict) -> GuardrailResult:
 
 
 # ----------------------------------------------------------------------------- G4
+G4_SUBCHECKS = ("cross_model_agreement", "laya_aggregation_agreement")
+
+
+def _g4_overall(sub: dict) -> S:
+    """Overall G4 status from its two informational sub-checks (each is also reported on its own)."""
+    vals = [v.split(":")[0] for v in sub.values()]
+    for st in ("flag", "pass", "not_evaluated"):
+        if st in vals:
+            return S(st)
+    return S.NOT_APPLICABLE
+
+
 def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
-    """Informational: Laya stability, and LLM vs Laya direction only where the two are comparable."""
+    """Informational, two sub-checks reported separately:
+    cross_model_agreement      LLM company polarity vs Laya article sentiment, only where comparable:
+                               agree -> pass, disagree -> flag, not comparable -> not_applicable,
+                               a required signal missing or invalid -> not_evaluated. Company-independent
+                               (scope-level) events and article-only records have no LLM company sentiment:
+                               not_applicable (Indirect sentiment is never fabricated from Laya).
+    laya_aggregation_agreement equal-weight mean vs token-weighted mean vs majority vote of Laya (recomputed):
+                               agree -> pass, disagree -> flag, no Laya record -> not_evaluated.
+    Neither sub-check can cause REVIEW or REJECT (G4 is never mandatory)."""
     gc = _gcfg(cfg, "G4_independent_signals")
-    if packet.laya is None:
-        return _result("G4", "G4_independent_signals", cfg, [], status=S.NOT_EVALUATED,
-                       details={"reason": "no Laya output for this article", "llm_laya_comparison": "not_evaluated"})
-    diag = laya_diagnostics(packet.laya)
     flags, errs = [], []
-    details: dict[str, Any] = {"laya": diag, "levels": "Laya article-level vs LLM event/company-level"}
-    if diag.get("methods_agree_recomputed") is False:
-        flags.append("laya_aggregation_methods_disagree")
-    lay = laya_label(packet.laya)
-    comparison = "not_applicable"
-    if packet.record_kind == COMPANY and packet.company is not None:
+    details: dict[str, Any] = {"levels": "Laya article-level vs LLM event/company-level"}
+    sub: dict[str, str] = {}
+    diag = laya_diagnostics(packet.laya) if packet.laya is not None else None
+    if diag is None:
+        sub["laya_aggregation_agreement"] = "not_evaluated: no Laya output for this article"
+    else:
+        details["laya"] = diag
+        if diag.get("methods_agree_recomputed") is False:
+            flags.append("laya_aggregation_methods_disagree")
+            sub["laya_aggregation_agreement"] = "flag"
+        elif diag.get("methods_agree_recomputed") is True:
+            sub["laya_aggregation_agreement"] = "pass"
+        else:
+            sub["laya_aggregation_agreement"] = "not_evaluated: aggregation methods cannot be recomputed"
+    lay = laya_label(packet.laya) if packet.laya is not None else None
+    if packet.record_kind == COMPANY and packet.company is not None and "_raw" not in packet.company:
         pol = packet.company.get("sentiment_polarity")
-        key = (str(packet.article_id), packet.news_origin)
-        pols = (ctx.get("article_polarities") or {}).get(key)
-        if lay is None or pol not in LAYA_LABELS:
+        pols = (ctx.get("article_polarities") or {}).get((str(packet.article_id), packet.news_origin))
+        if packet.laya is None:
+            comparison = "not_evaluated: no Laya output for this article"
+        elif lay is None or pol not in LAYA_LABELS:
             comparison = "not_evaluated: a signal is invalid (see G1)"
         elif gc.get("compare_only_single_direction_articles", True) and pols is not None and len(pols) > 1:
             comparison = "not_comparable: the article has targets with different polarities (mixed news)"
@@ -584,10 +635,20 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             details.update({"laya_label": lay, "llm_polarity": pol})
             if comparison == "opposite" and gc.get("conflict_blocks_pass"):
                 errs.append(_err("independent_signal_conflict", "E3", "sentiment_polarity", f"Laya {lay} vs LLM {pol}"))
+    elif packet.record_kind == COMPANY:
+        comparison = "not_evaluated: no valid company target (see G1)"
     elif packet.record_kind == SCOPE:
-        comparison = "not_applicable: scope-level event has no company sentiment"
+        comparison = "not_applicable: company-independent event has no company-level financial sentiment"
+    else:
+        comparison = "not_applicable: article-level record has no LLM company sentiment"
+    sub["cross_model_agreement"] = {"agree": "pass", "opposite": "flag", "neutral_vs_directional": "flag"}.get(
+        comparison, "not_applicable" if comparison.startswith("not_comparable") else comparison)
+    if comparison.startswith("not_comparable"):
+        sub["cross_model_agreement"] = "not_applicable: " + comparison.split(": ", 1)[1]
     details["llm_laya_comparison"] = comparison
-    return _result("G4", "G4_independent_signals", cfg, errs, flags, details)
+    details["subchecks"] = {k: sub[k] for k in G4_SUBCHECKS}
+    st = None if errs else _g4_overall(sub)
+    return _result("G4", "G4_independent_signals", cfg, errs, flags, details, st)
 
 
 # ----------------------------------------------------------------------------- G5
@@ -719,6 +780,28 @@ def earliest_eligible_session(published: datetime, tz: str, cutoff: str) -> date
     return local.date() + timedelta(days=1) if local.time() >= time(hh, mm) else local.date()
 
 
+_LOOKAHEAD = ("effective_date_lookahead", "date_only_same_day_lookahead")
+
+
+def _temporal_class(errs, flags, details) -> str:
+    """One label for reporting: what G7 concluded about the timing of this record."""
+    codes = {e.code for e in errs}
+    if codes & {"invalid_published_at", "missing_effective_trade_date", "invalid_effective_trade_date"}:
+        return "missing_or_invalid_temporal_information"
+    if "published_in_future" in codes or "after_decision_cutoff" in codes:
+        return "published_after_decision"
+    if codes & set(_LOOKAHEAD):
+        return "lookahead_assignment"
+    if "effective_date_not_a_session" in codes:
+        return "invalid_session_assignment"
+    if {"calendar_uncertain", "effective_date_session_unverified", "calendar_cannot_verify"} & set(flags):
+        return "unverified_calendar_gap"
+    basis = (details.get("calendar") or {}).get("basis")
+    return {"timestamp_before_cutoff": "same_session", "timestamp_after_cutoff": "next_session_after_cutoff",
+            "non_trading_day": "next_session_after_non_trading_day",
+            "date_only": "next_session_date_only"}.get(basis, "no_calendar_lower_bound_only")
+
+
 def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     gc = _gcfg(cfg, "G7_temporal_and_duplicates")
     errs, flags, details = [], [], {}
@@ -749,6 +832,9 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
         avail = parse_timestamp(packet.article.get("available_at"), gc["assume_timezone_if_missing"])
         if avail is not None and pub is not None and avail < pub:
             flags.append("available_before_published")
+        if avail is not None and cutoff is not None and avail > cutoff:
+            # availability is taken as the publication time; a later collection time is recorded only
+            flags.append("collected_after_decision_cutoff")
         # expected effective session: trading calendar when supplied, else a calendar-free lower bound
         expected, cal = None, ctx.get("trading_calendar")
         if cal is not None:
@@ -800,9 +886,22 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
                                      f"effective_trade_date {etd} is a {st.status}", "major", False))
                 elif st.status == "no_session_observed":
                     flags.append("effective_date_session_unverified")
+    dup_art = ctx.get("duplicate_article")
+    if dup_art:
+        details["duplicate_article"] = dup_art
+        errs.append(_err("duplicate_article", "E5", "article_id",
+                         f"occurrence {dup_art['occurrence']} of article {packet.article_id} in this run (first "
+                         f"occurrence: {dup_art['first_packet_id']})"
+                         + ("; its content differs from the first occurrence" if dup_art["content_conflict"] else ""),
+                         "critical", False))
+        if dup_art["content_conflict"]:
+            flags.append("duplicate_article_content_conflict")
+    elif ctx.get("article_id_reused_with_different_content"):
+        flags.append("article_id_reused_with_different_content")
     dup_of = (ctx.get("duplicate_of") or {}).get(packet.packet_id)
     if dup_of:
         errs.append(_err("duplicate_packet", "E5", "packet_id", f"duplicate of {dup_of}", "critical", False))
+    details["temporal_classification"] = _temporal_class(errs, flags, details)
     if gc.get("flag_cross_article_duplicates") and packet.packet_id in (ctx.get("cross_article_duplicates") or {}):
         flags.append("same_story_other_article")
         details["same_story_as"] = ctx["cross_article_duplicates"][packet.packet_id]

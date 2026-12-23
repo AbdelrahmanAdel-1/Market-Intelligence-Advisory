@@ -33,8 +33,10 @@ def test_resolved(resolver, ident, expected, by):
 
 def test_validity_dates(resolver):
     assert resolver.resolve("AUTO", date(2022, 1, 5)).canonical_id == GB
-    assert resolver.resolve("AUTO", date(2023, 1, 5)).status == "unknown"   # not valid then; no guess
-    assert resolver.resolve("GBCO", date(2022, 1, 5)).status == "unknown"
+    r = resolver.resolve("AUTO", date(2023, 1, 5))       # alias known, not valid then: reported, no guess
+    assert r.status == "not_valid_as_of" and r.canonical_id is None and r.candidates == [GB]
+    assert resolver.resolve("GBCO", date(2022, 1, 5)).status == "not_valid_as_of"   # GBCO valid from 2022-10
+    assert resolver.resolve("NOSUCH", date(2022, 1, 5)).status == "unknown"
     assert resolver.resolve("GBCO").canonical_id == GB                       # no date -> all periods
 
 
@@ -95,7 +97,13 @@ def test_g2_unresolved_goes_to_review(cfg, ctx, resolver, ident, code):
 
 def test_g2_uses_publication_date_for_validity(cfg, ctx, resolver):
     rep = _rep(cfg, ctx, resolver, "GBCO", [GB])                  # article published 2021-09-01, GBCO from 2022-10
-    assert "company_id_unknown" in {e.code for e in rep.errors}
+    # v0.5: the alias exists today but cannot be verified historically -> reported with its windows, REVIEW,
+    # never resolved with today's mapping; the candidate check cannot be decided without the target.
+    assert {e.code for e in rep.errors} == {"company_id_not_valid_as_of"}
+    g2 = next(r for r in rep.results if r.guardrail == "G2")
+    assert g2.details["historical_uncertainty"]["current_candidates"] == [GB]
+    assert g2.details["checks"]["entity_layer_candidates"].startswith("not_evaluated")
+    assert rep.decision == Decision.REVIEW and rep.canonical_company_id is None
 
 
 def test_no_resolver_means_no_certified_canonical_id(cfg, ctx):

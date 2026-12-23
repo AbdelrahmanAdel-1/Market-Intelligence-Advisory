@@ -61,51 +61,20 @@ schema_profiles:
     empty_companies_allowed_for: []   # Direct: every event needs a company (see news_origins.indirect)
     intensity_numeric_map: null
 
-  # TESTING ONLY (v0.4 controlled simulation testing, approved temporary Unified Output Schema).
-  # Input is the NORMALIZED record {article_id, news_type, events[...impact_scope...]} for both origins;
-  # it never replaces the official raw contract above (llm_poc_numeric). It can only be activated
-  # together with simulation_testing.enabled: true (config validation), and runs write a separately
-  # named, test-marked Level-2 file. indirect_event_1 is an explicit temporary placeholder, not a taxonomy.
-  unified_v04_simulation_testing:
-    testing_only: true
-    normalized_input: true
-    required_top_level_fields: [article_id, news_type, events]
-    # union over origins (9D vector D3); G1 validates against origin_values[news_origin]
-    event_types: [earnings, capital_increase, capital_decrease, dividends, acquisition,
-                  sale_of_stake, financing, project, board_decision, regulatory_approval,
-                  analysis_financial, stock_exchange_decision, other, indirect_event_1]
-    event_statuses: [proposed, announced, approved, completed, cancelled, rejected, unclear]
-    time_horizons: [short, medium, long]
-    impact_scopes: [firm_level, market_level]
-    impact_subjects: null
-    news_types: [direct, indirect]
-    relations: null
-    sentiment_polarities: [positive, negative, neutral]
-    sentiment_intensity_kind: numeric
-    sentiment_intensities: null
-    neutral_intensity: 0.0
-    required_event_fields: [event_type, event_status, evidence_text, impact_scope, time_horizon, confidence,
-                            affected_companies]
-    required_company_fields: [company_id, sentiment_polarity, sentiment_intensity]
-    empty_companies_allowed_for: []
-    intensity_numeric_map: null
-    origin_values:
-      direct:
-        event_types: [earnings, capital_increase, capital_decrease, dividends, acquisition,
-                      sale_of_stake, financing, project, board_decision, regulatory_approval,
-                      analysis_financial, stock_exchange_decision, other]
-        impact_scopes: [firm_level]
-      indirect:
-        event_types: [indirect_event_1]
-        impact_scopes: [market_level]
-        require_empty_companies: true     # temporary profile: company-independent Indirect events only
 
-# Simulation isolation. A schema profile with testing_only: true is refused unless enabled here (by an
-# explicit override in a test harness, never in this file). Under a production profile any input whose
-# model id starts with a marker below is rejected (simulated_input_in_production, E5).
+# Simulation isolation (generic safety mechanism; no simulation profile is defined in this file).
+# A controlled test harness supplies its own schema profile with testing_only: true as a config override,
+# together with simulation_testing.enabled: true; validation refuses a testing_only profile otherwise.
+# Under a production profile any input whose model id starts with a marker below, or whose provenance kind is
+# not "real", is rejected (simulated_input_in_production, E5).
+# reserved_temporary_values: placeholder values of temporary testing schemas (e.g. the v0.4 Indirect placeholder
+# event type). Validation refuses them in any profile that is not testing_only, so they cannot become
+# production values by accident.
 simulation_testing:
   enabled: false
   simulated_model_markers: [simulated]
+  reserved_temporary_values:
+    event_types: [indirect_event_1]
 
 # ---------------------------------------------------------------------------
 # Guardrails. `mandatory: true` means a failure blocks PASS.

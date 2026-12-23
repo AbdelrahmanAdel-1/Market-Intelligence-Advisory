@@ -28,9 +28,11 @@ from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, PredictionPacket
 from egx_mi.nlp.evaluation_layer.evidence import normalize_orthographic
 
 NEWS_ORIGINS = ("direct", "indirect")
-UPSTREAM_KEYS = ("relevance_score", "scope", "raw_scope", "architecture_id", "p7_applied", "review_triggered",
-                 "model_name", "model_version", "prompt_version", "classifier_version", "review_model_name",
-                 "review_prompt_version", "source")
+# Validated: relevance_score, scope (the approved normalized upstream contract). Everything else is provenance,
+# carried unchanged and never required: no specific classifier architecture, model or post-rule is assumed.
+UPSTREAM_KEYS = ("relevance_score", "scope", "raw_scope", "architecture_id", "architecture_version", "p7_applied",
+                 "review_triggered", "model_name", "model_version", "prompt_version", "classifier_version",
+                 "review_model_name", "review_prompt_version", "source", "provenance")
 
 
 def article_text(article: dict) -> str:
@@ -72,9 +74,14 @@ def _pid(article_id: Any, origin: Any, event_index: Optional[int], target: Any, 
 
 
 def _event_key(ev: dict) -> tuple:
+    """Identity of an event inside one article. Two entries with the same type, status and evidence but
+    different affected companies are distinct (one event per company split) and are not duplicates."""
     evid = ev.get("evidence_text")
+    comps = ev.get("affected_companies")
+    cids = tuple(sorted(str(c.get("company_id")) for c in comps if isinstance(c, dict))) \
+        if isinstance(comps, list) else None
     return (ev.get("event_type"), ev.get("event_status"),
-            normalize_orthographic(evid) if isinstance(evid, str) else None)
+            normalize_orthographic(evid) if isinstance(evid, str) else None, cids)
 
 
 def normalize_event(ev: dict, origin: Optional[str], normalized_input: bool = False) -> dict:
@@ -110,7 +117,8 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
     up = None
     if upstream is not None:
         up = {k: upstream.get(k) for k in UPSTREAM_KEYS if isinstance(upstream, dict) and k in upstream}
-        for k in ("model_name", "model_version", "prompt_version", "classifier_version", "architecture_id"):
+        for k in ("model_name", "model_version", "prompt_version", "classifier_version", "architecture_id",
+                  "architecture_version"):
             if up.get(k) is not None:
                 versions.setdefault(f"upstream_{k}", up[k])
     art_errors: list[ErrorItem] = []
@@ -203,9 +211,11 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         errs = list(art_errors)
         key = _event_key(ev)
         if key in seen_events:
+            # A repeated identical event would produce a duplicate downstream signal: the repeat is rejected
+            # (not correctable); the first occurrence and the article's other events are unaffected.
             errs.append(_g1("duplicate_event", f"events[{i}]",
-                            f"event {i} repeats event {seen_events[key]} (same type, status and evidence)",
-                            severity="minor"))
+                            f"event {i} repeats event {seen_events[key]} (same type, status, evidence and "
+                            "companies)", severity="major", correctable=False))
         else:
             seen_events[key] = i
         norm = normalize_event(ev, origin, normalized_input)

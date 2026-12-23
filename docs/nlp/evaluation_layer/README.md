@@ -114,27 +114,55 @@ are vote shares (tie-break neutral > negative > positive), so JSD against them i
 
 Config validation forbids enabling G5 while its status is `deferred`.
 
-### Controlled simulation testing profile (v0.4, testing only)
+### Simulation testing mechanism (generic; no simulation profile in this repository)
 
-`schema_profiles.unified_v04_simulation_testing` validates the **normalized** record of the approved temporary
-Unified Output Schema (`{article_id, news_type, events[...]}`, `impact_scope` inside each event) for both origins.
-It does not replace the official raw contract (`llm_poc_numeric`).
+Since v0.5 the official config defines **no** simulation profile. A controlled test harness (outside this repository)
+supplies its own schema profile with `testing_only: true` as a `load_config` override, together with
+`simulation_testing.enabled: true`. The repository keeps only the generic mechanism:
 
-- Origin-aware G1 (`origin_values`): Direct uses the 13 official event types and `firm_level`. Indirect uses the
-  temporary placeholder `indirect_event_1`, `market_level`, and an empty `affected_companies` array
-  (`companies_not_allowed_for_origin` otherwise). `news_type` must equal the Record Integration origin
-  (`news_type_origin_mismatch`). The Qwen relevance/scope contract is unchanged, and the original scope stays in `upstream`.
-- `indirect_event_1` is a testing placeholder, not an Indirect taxonomy.
-- Isolation:
-  - The profile has `testing_only: true`, and config validation refuses it unless `simulation_testing.enabled: true`
-    is passed as an override. The file default is `false`.
-  - A simulation run writes `level2_input.SIMULATION_TEST_ONLY.jsonl`, never `level2_input.jsonl`, and marks every
-    record `simulation_test: true`.
-  - Under a production profile, any input whose model id starts with a `simulation_testing.simulated_model_markers`
-    entry (`simulated...`), or whose extraction envelope `provenance.kind` is not `real`, is rejected
-    (`simulated_input_in_production`, E5).
-- An extraction envelope may carry `provenance` (kind, seed, source), copied to `versions.input_provenance` and the
-  audit log. It is never part of the model-output schema.
+- `normalized_input: true` profiles validate the normalized record `{article_id, news_type, events[...]}` (with
+  `impact_scope` inside each event, validated and never reassigned). `origin_values` gives origin-specific allowed
+  values (`require_empty_companies` -> `companies_not_allowed_for_origin`); `news_type` must equal the Record
+  Integration origin (`news_type_origin_mismatch`).
+- A `testing_only` profile is refused unless `simulation_testing.enabled: true` is passed as an override (default `false`).
+  Enabling simulation alone does not activate a testing profile; the default stays `llm_poc_numeric`.
+- `simulation_testing.reserved_temporary_values` (currently the v0.4 Indirect placeholder `indirect_event_1`) is refused
+  in every profile that is not `testing_only`, so a temporary value cannot become a production value.
+- A simulation run writes `level2_input.SIMULATION_TEST_ONLY.jsonl` (every record `simulation_test: true`) in its output
+  directory, never `level2_input.jsonl`.
+- Under a production profile, any input whose model id starts with a `simulated_model_markers` entry, or whose extraction
+  envelope `provenance.kind` is not `real` (e.g. `simulated`, `transformed_pilot`), is rejected
+  (`simulated_input_in_production`, E5) and cannot reach Level 2.
+- An extraction envelope may carry `provenance` (kind, seed, source), copied to `versions.input_provenance` and the audit
+  log. It is never part of the model-output schema.
+
+### v0.5 policy corrections
+
+- **Duplicates (G7, G8).** Within one run (one downstream decision context), a later occurrence of the same
+  `(article_id, news_origin, attempt)` is rejected on every unit as `duplicate_article` (E5); the first occurrence is
+  evaluated normally. A later occurrence with different content also gets `duplicate_article_content_conflict`, and the
+  first occurrence is flagged `article_id_reused_with_different_content`. Distinct events, companies of one event and
+  units of one article are never duplicates; separate runs never share this context. A repeated identical event inside
+  one output (same type, status, evidence and companies) is rejected as `duplicate_event` (not correctable); the first
+  occurrence and the article's other events are unaffected.
+- **Company IDs (G2).** A supplied canonical `company_id` is checked for existence directly, and alias validity windows
+  do not apply (`historical_alias_resolution: not_applicable`). A ticker or alias is resolved as of the publication date.
+  If the alias exists but no record is valid on that date, the resolver returns `not_valid_as_of`: G2 reports
+  `company_id_not_valid_as_of` with today's candidates and the windows (REVIEW). It never resolves with today's mapping.
+  The canonical format, existence, historical alias resolution, Entity Layer candidates and name-in-article checks are
+  reported as separate sub-checks.
+- **G4 sub-checks.** `details.subchecks` reports `cross_model_agreement` (LLM company polarity vs Laya article sentiment)
+  and `laya_aggregation_agreement` on their own. For each: agree -> pass, disagree -> flag, not comparable (scope-level
+  Indirect events, article-only records, mixed-polarity articles) -> not_applicable, missing signal -> not_evaluated.
+  Metrics (`g4_subchecks`) never count not_applicable or not_evaluated as agreement. G4 never causes REVIEW/REJECT.
+- **G7 classification.** `details.temporal_classification`: `same_session`, `next_session_after_cutoff`,
+  `next_session_after_non_trading_day`, `next_session_date_only`, `lookahead_assignment`, `invalid_session_assignment`,
+  `published_after_decision`, `unverified_calendar_gap`, `missing_or_invalid_temporal_information`. The boundary is
+  inclusive: at or after the cutoff (14:30 Cairo, provisional) routes to the next session. A collection time after the
+  decision cutoff is flagged only (`collected_after_decision_cutoff`); availability is the publication time.
+- **Upstream independence.** Only the normalized upstream contract is validated: `article_id` consistency,
+  `relevance_score` (integer 0-5), `scope` (allowed values). Architecture, model, review and post-rule fields (e.g. A2
+  P7 or an H3 review) are optional provenance (`upstream`, `versions.upstream_*`) and never change a validation result.
 
 ## Integration
 
@@ -149,9 +177,12 @@ It does not replace the official raw contract (`llm_poc_numeric`).
 - Financial scope grounding is not an approved requirement. The v0.3 lexical check is kept for research only (`scope_grounding.enabled: false`); G1 validates the scope's allowed values. Possible future improvement.
 - G5 (financial semantic correctness) is deferred. `financial_logic.py` and its tests are preserved, so this layer does **not** establish financial correctness.
 - G6 calibration needs human labels (P08).
-- Company Master ticker aliases carry validity windows that start at the first observed market data (for example
-  a ticker valid only from 2022-08-01). Tickers in earlier articles therefore resolve as `unknown` under historical
-  validity. The resolver never guesses outside the window.
+- Company Master ticker aliases carry validity windows that start at the first observed market data (153 of 155
+  tickers: `valid_from` = first `stock_prices_daily` date; for example a ticker valid only from 2022-08-01). Tickers in
+  earlier articles therefore resolve as `not_valid_as_of` (REVIEW). The resolver never guesses outside the window; the
+  fix belongs in the reference data (historical validity start dates).
+- The trading calendar has no verified holiday list: weekdays without an observed session stay unverified gaps
+  (`calendar_uncertain`), never holidays. The 14:30 Cairo cutoff is provisional.
 
 ## Metrics (`metrics.py`)
 

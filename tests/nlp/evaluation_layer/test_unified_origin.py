@@ -265,7 +265,7 @@ def test_both_origins_are_flagged_not_merged(cfg, ctx):
 def test_scope_level_duplicates_without_company_ids(cfg, ctx):
     reps = run(cfg, ctx, indirect() + indirect())
     assert [r.decision for r in reps] == [Decision.PASS, Decision.REJECT]
-    assert "duplicate_packet" in codes(reps[1])
+    assert "duplicate_article" in codes(reps[1])
 
 
 def test_duplicate_event_inside_one_output(cfg, ctx):

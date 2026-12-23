@@ -41,16 +41,20 @@ class AliasRow:
 class Resolution:
     original: Any
     canonical_id: Optional[str]
-    status: str                       # resolved | ambiguous | unknown | invalid
+    status: str                       # resolved | ambiguous | unknown | invalid | not_valid_as_of
     matched_by: Optional[str] = None  # company_id | isin | ticker | reuters_ticker | ...
     candidates: list[str] = field(default_factory=list)
     source: str = ""
     as_of: Optional[str] = None
+    validity_windows: list[dict] = field(default_factory=list)   # set when status == not_valid_as_of
 
     def to_dict(self) -> dict:
-        return {"original": self.original, "canonical_id": self.canonical_id, "status": self.status,
-                "matched_by": self.matched_by, "candidates": self.candidates, "source": self.source,
-                "as_of": self.as_of}
+        d = {"original": self.original, "canonical_id": self.canonical_id, "status": self.status,
+             "matched_by": self.matched_by, "candidates": self.candidates, "source": self.source,
+             "as_of": self.as_of}
+        if self.validity_windows:
+            d["validity_windows"] = self.validity_windows
+        return d
 
 
 def _d(v) -> Optional[date]:
@@ -133,10 +137,19 @@ class CompanyResolver:
         hits = self._by_alias.get(_key(raw), [])
         if not hits and up.endswith(".CA"):        # Reuters style 'COMI.CA' when only 'COMI' is stored
             hits = self._by_alias.get(_key(raw[:-3]), [])
+        all_hits = hits
         if as_of is not None:
             hits = [h for h in hits if (h.valid_from is None or h.valid_from <= as_of)
                     and (h.valid_to is None or as_of <= h.valid_to)]
         ids = sorted({h.company_id for h in hits})
+        if not ids and all_hits:
+            # The alias exists, but no record is valid on as_of: the mapping cannot be verified historically.
+            # Never resolved silently with today's mapping; the candidates and windows are reported.
+            cands = sorted({h.company_id for h in all_hits})
+            return Resolution(identifier, None, "not_valid_as_of", None, cands, self.source, asof,
+                              [{"company_id": h.company_id, "alias_type": h.alias_type,
+                                "valid_from": h.valid_from.isoformat() if h.valid_from else None,
+                                "valid_to": h.valid_to.isoformat() if h.valid_to else None} for h in all_hits])
         if len(ids) == 1:
             kinds = sorted({h.alias_type for h in hits})
             return Resolution(identifier, ids[0], "resolved", "|".join(kinds), ids, self.source, asof)

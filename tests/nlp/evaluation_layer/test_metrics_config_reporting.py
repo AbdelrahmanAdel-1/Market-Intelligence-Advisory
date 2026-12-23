@@ -51,7 +51,7 @@ def test_label_free_metrics_by_hand(cfg):
     g5 = m["per_guardrail"]["G5"]
     assert g5["disabled"] == 3 and g5["evaluated"] == 0 and g5["eligible"] == 0 and g5["passed"] == 0
     assert "financial_logic_violation_rate" not in m       # no active G5 rates
-    assert m["duplicate_signals"]["duplicate_packet"] == 2
+    assert m["duplicate_signals"]["duplicate_article"] == 2
     assert m["coverage"]["event_coverage"] == 1.0           # one event (same key), it has a PASS packet
 
 

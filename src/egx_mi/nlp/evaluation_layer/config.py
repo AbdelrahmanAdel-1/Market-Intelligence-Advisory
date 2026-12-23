@@ -58,6 +58,17 @@ def validate_config(cfg: Any) -> dict:
         _require(sim.get("enabled") is True,
                  f"schema profile '{cfg['active_schema_profile']}' is testing_only: it can be activated only "
                  "together with simulation_testing.enabled: true")
+    reserved = sim.get("reserved_temporary_values") or {}
+    _require(isinstance(reserved, dict), "simulation_testing.reserved_temporary_values must be a mapping")
+    for name, prof in profiles.items():
+        if prof.get("testing_only"):
+            continue
+        for k, vals in reserved.items():
+            used = set(prof.get(k) or []) | {v for ov in (prof.get("origin_values") or {}).values()
+                                             if isinstance(ov, dict) for v in ov.get(k) or []}
+            bad = sorted(used & set(vals or []))
+            _require(not bad, f"profile {name} is not testing_only but uses the reserved temporary {k} {bad}: "
+                              "temporary testing values cannot become production values")
     for name, prof in profiles.items():
         for o, vals in (prof.get("origin_values") or {}).items():
             _require(o in (cfg.get("news_origins") or {}), f"profile {name}: origin_values.{o} is not a news origin")

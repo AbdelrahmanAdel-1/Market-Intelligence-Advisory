@@ -40,7 +40,8 @@ INTEGRATION_CODES = ("missing_news_origin", "invalid_news_origin", "missing_upst
 TEMPORAL_CODES = ("invalid_published_at", "published_in_future", "after_decision_cutoff", "effective_date_lookahead",
                   "date_only_same_day_lookahead", "effective_date_not_a_session", "missing_effective_trade_date",
                   "invalid_effective_trade_date")
-DUPLICATE_SIGNALS = ("duplicate_packet", "duplicate_event", "same_story_other_article", "processed_in_both_origins")
+DUPLICATE_SIGNALS = ("duplicate_article", "duplicate_article_content_conflict", "duplicate_packet",
+                     "duplicate_event", "same_story_other_article", "processed_in_both_origins")
 STATUSES = ("pass", "flag", "fail", "not_evaluated", "not_applicable", "disabled", "logged")
 
 
@@ -71,6 +72,19 @@ def _subcheck(reports, name):
     ev = c["pass"] + c["fail"]
     return {"eligible": len(reports) - c["not_applicable"] - c["absent"], "evaluated": ev, "passed": c["pass"],
             "failed": c["fail"], "not_evaluated": c["not_evaluated"], "rate": ratio(c["pass"], ev)}
+
+
+def _g4_subchecks(reports) -> dict:
+    """G4 sub-checks counted on their own: not_applicable / not_evaluated are never counted as agreement."""
+    out = {}
+    for name in ("cross_model_agreement", "laya_aggregation_agreement"):
+        c = Counter(str((_details(r, "G4").get("subchecks") or {}).get(name, "absent")).split(":")[0]
+                    for r in reports)
+        ev = c["pass"] + c["flag"]
+        out[name] = {"executed": ev, "pass": c["pass"], "flag": c["flag"], "not_applicable": c["not_applicable"],
+                     "not_evaluated": c["not_evaluated"], "absent": c["absent"],
+                     "agreement_rate": ratio(c["pass"], ev)}
+    return out
 
 
 def _details(rep, g):
@@ -161,7 +175,10 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
                                      "rate": ratio(g2_direct["passed"], g2_direct["evaluated"]),
                                      "note": "overall G2 company path: ID format + resolution + candidates + master + "
                                              "entity mention"},
-        "direct_entity_grounding": {"entity_mention": _subcheck(direct_company, "entity_mention"),
+        "direct_entity_grounding": {"historical_alias_resolution": _subcheck(direct_company,
+                                                                             "historical_alias_resolution"),
+                                    "company_master": _subcheck(direct_company, "company_master"),
+                                    "entity_mention": _subcheck(direct_company, "entity_mention"),
                                     "entity_layer_candidates": _subcheck(direct_company, "entity_layer_candidates"),
                                     "company_id_format": _subcheck(direct_company, "company_id_format")},
         "indirect_company_independent": {
@@ -191,6 +208,9 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
                              "jensen_shannon_max": _summary(d.get("jensen_shannon_max")
                                                             for d in laya_by_article.values()),
                              "note": "stability of three aggregations of one model; not independent evidence"},
+        "g4_subchecks": _g4_subchecks(reports),
+        "temporal_classification": dict(Counter(str(_details(r, "G7").get("temporal_classification"))
+                                                for r in reports)),
         "temporal_violation_rate": ratio(temporal, per_g["G7"]["evaluated"]),
         "duplicate_signals": dict(dup),
         "coverage": {
