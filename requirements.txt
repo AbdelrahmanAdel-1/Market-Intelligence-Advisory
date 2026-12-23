@@ -1,7 +1,9 @@
-# Exact package versions the project is tested with (Python 3.10, Windows).
+# Full-project pins for the team default, Python 3.10 (Windows).
 # Install:  pip install -r requirements.txt
 # The last line also installs this project (egx_mi) so `python -m egx_mi...` works.
-# Qlib + LightGBM (Model A/B) are pinned below; scraping / NLP extras are not pinned yet.
+# Qlib (feature generation) + LightGBM are pinned below; scraping / NLP extras are not pinned yet.
+# LambdaMART training/evaluation (Optuna, scikit-learn, pandas 3) needs Python 3.13:
+# use requirements-quant-training.txt and see docs/QUANT_TRAINING_HANDOFF.md.
 
 colorama==0.4.6
 exceptiongroup==1.3.2

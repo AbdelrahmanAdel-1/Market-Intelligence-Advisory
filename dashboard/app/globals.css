@@ -1,0 +1,335 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Dark is the default theme; next-themes puts `.dark` / `.light` on <html>. */
+@custom-variant dark (&:is(.dark *));
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Finaira brand tokens (see docs/design-spec.md §5)
+   Light values live on :root, dark values on .dark.
+   ──────────────────────────────────────────────────────────────────────────── */
+:root {
+  color-scheme: light;
+
+  /* surfaces */
+  --background: #f7f7fb;
+  --surface-1: #ffffff;
+  --surface-2: #f4f5ff;
+  --surface-3: #eceeff;
+  --tint-violet: #f1e9ff;
+  --border: #e6e6ee;
+  --border-strong: #d6d6e2;
+
+  /* ink */
+  --foreground: #2a2a35;
+  --text-2: #3f3f4d;
+  --muted-foreground: #6a6a7a;
+  --subtle: #6a6a7b; /* brand #8a8aa0 darkened to reach 4.6:1 on white (WCAG AA) */
+
+  /* brand */
+  --primary: #5e6bff;
+  --primary-hover: #4652e0;
+  --primary-pressed: #3f4bd8;
+  --primary-foreground: #ffffff;
+  --accent-light: #8e97ff;
+  --accent-ink: #4652e0; /* accent used as text: brand hover indigo, 5.3:1 on the violet tint */
+  --violet: #7a3fe0;
+  --link: #4652e0;
+  --glow-from: #b07cff;
+  --glow-to: #5e6bff;
+
+  /* semantic (always paired with an icon or +/− sign) */
+  --pos: #167a53; /* brand #1a8f62 darkened for AA text contrast on tinted surfaces */
+  --pos-bg: #e3f6ee;
+  --neg: #c92b44;
+  --neg-bg: #ffe8ec;
+  --warn: #975f10; /* brand #a86a12 darkened for AA text contrast on --warn-bg */
+  --warn-bg: #fff2dc;
+
+  /* chart roles — validated with the dataviz palette validator (light, #fff) */
+  --series-news: #4652e0;
+  --series-price: #b86a1c;
+  --series-bench: #8a8aa0;
+  --on-series: #ffffff; /* label ink inside a series fill */
+  --div-neg: #d4553f;
+  --div-mid: #efeff4;
+  --div-pos: #00918a;
+  --seq-1: #e4e6ff;
+  --seq-2: #c3c8ff;
+  --seq-3: #98a0ff;
+  --seq-4: #6b77f5;
+  --seq-5: #3f4bd8;
+  --grid: #eeeef4;
+  --axis: #8a8aa0;
+
+  /* shadcn semantic mapping */
+  --card: var(--surface-1);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface-1);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-2);
+  --accent: var(--surface-3);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--neg);
+  --input: var(--border);
+  --ring: var(--primary);
+  --chart-1: var(--series-news);
+  --chart-2: var(--series-price);
+  --chart-3: var(--series-bench);
+  --chart-4: var(--div-pos);
+  --chart-5: var(--div-neg);
+  --sidebar: var(--surface-1);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--surface-3);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--primary);
+
+  --radius: 0.75rem; /* panels 12px; controls 8, chips 6 via the scale below */
+  --shadow-pop: 0 12px 32px rgb(42 42 53 / 0.14);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #0e0e14;
+  --surface-1: #141414;
+  --surface-2: #1b1b24;
+  --surface-3: #22223a;
+  --tint-violet: #231a3a;
+  --border: #26263a;
+  --border-strong: #34344c;
+
+  --foreground: #ffffff;
+  --text-2: #e6e6ee;
+  --muted-foreground: #9a9ab0;
+  --subtle: #8b8b9d; /* lightened from #6e6e84 to reach 4.6:1 on dark surfaces */
+
+  --primary-foreground: #ffffff;
+  --link: #8e97ff;
+  --accent-ink: #8e97ff;
+
+  --pos: #3dbe8b;
+  --pos-bg: #11291f;
+  --neg: #f0627a;
+  --neg-bg: #2e1218;
+  --warn: #e0a040;
+  --warn-bg: #2c2110;
+
+  /* validated against #141414 */
+  --series-news: #7c86ff;
+  --series-price: #d9822b;
+  --series-bench: #8a8aa0;
+  --on-series: #0e0e14;
+  --div-neg: #e86a55;
+  --div-mid: #383842;
+  --div-pos: #2fa6a6;
+  --seq-1: #1f2250;
+  --seq-2: #2d3584;
+  --seq-3: #3f4bd8;
+  --seq-4: #6b77f5;
+  --seq-5: #a5adff;
+  --grid: #22222e;
+  --axis: #6e6e84;
+
+  --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-tint-violet: var(--tint-violet);
+  --color-border-strong: var(--border-strong);
+  --color-text-2: var(--text-2);
+  --color-subtle: var(--subtle);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-accent-light: var(--accent-light);
+  --color-accent-ink: var(--accent-ink);
+  --color-violet: var(--violet);
+  --color-link: var(--link);
+  --color-pos: var(--pos);
+  --color-pos-bg: var(--pos-bg);
+  --color-neg: var(--neg);
+  --color-neg-bg: var(--neg-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-series-news: var(--series-news);
+  --color-series-price: var(--series-price);
+  --color-series-bench: var(--series-bench);
+  --color-on-series: var(--on-series);
+  --color-div-neg: var(--div-neg);
+  --color-div-mid: var(--div-mid);
+  --color-div-pos: var(--div-pos);
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: var(--font-plex-arabic), "Noto Kufi Arabic", "Segoe UI", sans-serif;
+
+  /* type scale (design-spec §5) */
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-dense: 13px;
+  --text-dense--line-height: 20px;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-lead: 16px;
+  --text-lead--line-height: 24px;
+  --text-title-lg: 20px;
+  --text-title-lg--line-height: 28px;
+  --text-page: 24px;
+  --text-page--line-height: 32px;
+  --text-verdict: 32px;
+  --text-verdict--line-height: 40px;
+  --text-hero: 44px;
+  --text-hero--line-height: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --radius-4xl: 28px;
+
+  --shadow-pop: var(--shadow-pop);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 14px;
+    line-height: 22px;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 35%, transparent);
+  }
+}
+
+@layer utilities {
+  /* Every number in the app uses tabular figures. */
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+  /* Arabic runs: correct font, direction handled by the dir attribute. */
+  .ar {
+    font-family: var(--font-arabic);
+    font-size: 1.07em;
+    line-height: 1.75;
+    unicode-bidi: plaintext;
+  }
+  /* Signature glow — used only in hero areas, sign-in and empty states. */
+  .brand-glow {
+    position: relative;
+    isolation: isolate;
+  }
+  .brand-glow::before {
+    content: "";
+    position: absolute;
+    inset: -20% 10% auto auto;
+    width: min(520px, 70%);
+    aspect-ratio: 2 / 1;
+    background: radial-gradient(closest-side, var(--glow-from), transparent 70%),
+      radial-gradient(closest-side, var(--glow-to), transparent 70%) 40% 30% / 80% 80% no-repeat;
+    filter: blur(60px);
+    opacity: 0.18;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .dark .brand-glow::before {
+    opacity: 0.22;
+  }
+  /* Hatched fill marks "no data" cells (no news ≠ neutral). */
+  .hatch {
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 3px,
+      color-mix(in oklab, var(--subtle) 35%, transparent) 3px 4px
+    );
+  }
+}
+
+/* The one orchestrated reveal (design-spec §5): the verdict CI draws outward from the estimate. */
+@keyframes ci-reveal {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+.ci-reveal {
+  transform-box: view-box;
+  animation: ci-reveal 700ms cubic-bezier(0.2, 0.7, 0.2, 1) 150ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .ci-reveal {
+    animation: none;
+  }
+}

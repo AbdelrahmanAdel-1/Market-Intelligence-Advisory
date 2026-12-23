@@ -1,0 +1,17 @@
+# Exploratory experiment. It does not change the frozen US-04 model, features or target.
+experiment_version: volatility-features-v1
+# R5/R6 are the lockbox and must never be listed here.
+development_rounds: [1, 2, 3, 4]
+last_price_date: "2022-04-14"
+qlib_dir: data/qlib/egx_poc
+output_dir: data/processed/ranking/volatility_experiment
+# Model settings come from config/lambdamart.yaml, except the tree count, which is
+# fixed here: no early stopping and no tuning, so validation data selects nothing.
+primary_trees: 100
+sensitivity_trees: [50, 200]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+bootstrap: {block_dates: 8, samples: 5000, seed: 0}
+# One or two per Alpha158 family, 20-session window by default. Chosen by family,
+# not by score.
+small_features: [KMID, KLEN, ROC5, ROC20, ROC60, STD20, RSV20, RSQR20, CORR20, VMA20, VSTD20, WVMA20]
+volatility_features: [volatility_20d, rv5, rv10, rv5_lag5, rv5_to_20, volatility_20d_rank]

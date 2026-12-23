@@ -47,7 +47,7 @@ egx-market-intelligence/
 │   ├── evaluation/compare_models.py   Model A vs B vs EGX30 ⬜
 │   └── pipeline/daily.py              end-to-end daily run ⬜
 ├── qlib_workflows/                    model_a.yaml ✅ · model_b.yaml ✅ (fees TODO)
-├── dashboard/                         placeholder until the dashboard repo moves in
+├── dashboard/                         Next.js dashboard (moved in from its own repo; see dashboard/README.md)
 ├── docs/
 │   ├── architecture/                  system + data diagrams
 │   ├── srs/SRS.md                     SRS draft (IEEE 830 structure)
@@ -66,13 +66,18 @@ egx-market-intelligence/
 
 ## Setup (once per laptop)
 
-Python 3.10 is the safest choice for Qlib. Commands are for Windows PowerShell;
-on macOS/Linux use `source .venv/bin/activate` and `cp`.
+For quantitative LambdaMART on prepared ranking CSVs, the recorded successful environment is
+Windows Python 3.13.5; see `docs/QUANT_TRAINING_HANDOFF.md` and
+`requirements-quant-training.txt`. The general setup below installs the broader project,
+including Qlib for feature generation, and needs a Python version supported by that Qlib
+release. These commands are for Windows PowerShell; on macOS/Linux use
+`source .venv/bin/activate` and `cp`. Neither requirements file guarantees cross-platform
+compatibility.
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt   # exact versions everyone uses, including Qlib 0.9.7 + LightGBM
+pip install -r requirements.txt   # full project, including Qlib; not the quant-only Python 3.13 setup
 copy .env.example .env            # then edit the password if you want
 ```
 Or simply run `.\scripts\setup.ps1`.
@@ -139,6 +144,22 @@ If `pip install` fails with "No space left on device" while drive D has space, p
 temporary folder there first: `$env:TMP='D:\pip-tmp'; $env:TEMP='D:\pip-tmp'; pip install --no-cache-dir -r requirements.txt`.
 
 Before trusting the backtest, set real EGX trading costs and the price-limit rule in both yaml files (marked `TODO`).
+
+## Run the dashboard
+
+The web dashboard lives in `dashboard/` (Next.js; Node 20+). It has its own guide in
+`dashboard/README.md` and its own data rules in `dashboard/CLAUDE.md`.
+
+```powershell
+cd dashboard
+npm ci
+npm run prepare-data      # needs data/raw/EGX_News_100MB_Sample.json inside dashboard/ (never in git)
+npm run dev               # http://localhost:3000
+```
+
+Model results reach the dashboard through PostgreSQL (`model_runs` + `predictions`), never
+by reading files from `data/` directly. Until a page is wired to real results, it shows
+generated numbers tagged *Illustrative*.
 
 ## Reset the database
 

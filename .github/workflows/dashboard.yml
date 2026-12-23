@@ -1,0 +1,29 @@
+# Type-checks and lints the Next.js dashboard in dashboard/.
+# No build step: `next build` needs the processed news data, which is never in git.
+name: Dashboard
+on:
+  push:
+    branches: [main]
+    paths: ["dashboard/**", ".github/workflows/dashboard.yml"]
+  pull_request:
+    paths: ["dashboard/**", ".github/workflows/dashboard.yml"]
+
+jobs:
+  check:
+    name: dashboard (Node 24)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      # next-env.d.ts is git-ignored; it declares the image imports that tsc needs.
+      - run: npx next typegen
+      - run: npm run typecheck
+      - run: npm run lint

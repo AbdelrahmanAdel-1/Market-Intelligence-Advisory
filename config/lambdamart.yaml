@@ -1,0 +1,28 @@
+training_procedure_version: us04-lambdamart-v1
+objective: lambdarank
+metric: ndcg
+eval_at: [3]
+feature_file: data/processed/ranking/ranking_features.txt
+label_column: relevance_grade
+label_min: 0
+label_max: 4
+group_column: trade_date
+instrument_column: instrument
+expected_group_size: 15
+hyperparameters:
+  learning_rate: 0.03
+  num_leaves: 7
+  num_leaves_selection: "Conservative lower bound for small EGX dataset; fixed before inspecting lockbox"
+  min_child_samples: 50
+  colsample_bytree: 0.8
+  subsample: 0.8
+  subsample_freq: 1
+  reg_lambda: 1.0
+  n_estimators: 500
+  random_state: 42
+early_stopping_rounds: 50
+development_rounds: [1, 2, 3, 4]
+lockbox_rounds: [5, 6]
+lockbox_manifest: data/processed/ranking/lambdamart_artifacts/freeze_manifest.json
+lockbox_requires_approved_manifest: true
+output_dir: data/processed/ranking/lambdamart_artifacts
