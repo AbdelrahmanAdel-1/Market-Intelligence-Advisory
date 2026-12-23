@@ -67,7 +67,7 @@ and target `scope:<scope>`.
 | | Direct | Indirect | Fails on | Flags / never blocks |
 |---|---|---|---|---|
 | G1 schema | active | active | official contract: required fields, enums (event_type, event_status, time_horizon, polarity), confidence and intensity in [0,1], neutral ⇔ 0.0, duplicate events/companies, invalid or truncated JSON, article_id mismatch, missing/invalid `news_origin`, Indirect upstream score/scope; Laya probabilities, sum (±1e-3), argmax, aggregation results, selected method, chunk_count, vote counts, `methods_agree` | extra top-level fields, model-supplied metadata ignored |
-| G2 target | company path: canonical `EGXCO_<ISIN>` format, resolution (unknown/ambiguous never guessed), Entity-Layer candidates, Company Master, name in article | scope path when no company: company checks `not_applicable`; scope must be market/sector/exposure and lexically supported. A supplied company ID still takes the company path | invalid/unresolved/non-canonical ID, not a candidate, not mentioned, scope `none`, `company` scope without ID | unverified scope → `not_evaluated` (REVIEW) or flag, per `scope_grounding.unverified_policy` |
+| G2 company/entity grounding | canonical `EGXCO_<ISIN>` format, resolution (unknown/ambiguous never guessed), Entity-Layer candidates, Company Master, name in article | a supplied company ID is validated the same way; company-independent events (no ID): all company checks `not_applicable`, G2 never blocks and never passes | invalid/unresolved/non-canonical ID, not a candidate, not mentioned | informational: upstream scope `none` or `company` without an ID |
 | G3 evidence | active | active | levels `exact` / `normalized` pass; `loose`, `segmented`, `approximate` → `evidence_not_verbatim`; `not_found` → `evidence_not_in_article`; `cannot_evaluate` → not evaluated | non-exact pass level, headline evidence |
 | G4 independent signals | where comparable | aggregation diagnostics only | – | Laya methods disagree; LLM vs Laya opposite / neutral-vs-directional (single-direction articles only; mixed = not comparable) |
 | G5 financial logic | **disabled** | **disabled** | not executed (`status: deferred`, `affects_decision: false`) | – |
@@ -105,7 +105,7 @@ are vote shares (tie-break neutral > negative > positive), so JSD against them i
 
 - `active_schema_profile: llm_poc_numeric`, the official Loop LLM contract. `qwen35_9b_pilot` is kept only to replay older outputs.
 - `news_origins`, `indirect_upstream` (scores 0–5, scopes)
-- `guardrails.*`: G2 `scope_grounding` cue lists, G3 `pass_levels` / `approx_min_coverage`, G5 disabled
+- `guardrails.*`: G2 `scope_grounding` (disabled, deferred: not an approved requirement), G3 `pass_levels` / `approx_min_coverage`, G5 disabled
 - `guardrail_applicability` per record kind
 - `trading_calendar`
 - `upstream_generation`: Direct extraction `num_predict` 4096 / `num_ctx` 8192 (P06). The short Indirect relevance/scope classification keeps `num_predict` 24 / `num_ctx` 4096.
@@ -118,13 +118,13 @@ Config validation forbids enabling G5 while its status is `deferred`.
 
 - **Upstream:** Entity Layer canonical `company_ids` (`article_companies`), `published_at` and `effective_trade_date` (`R__views.sql` rule), LLM events, Laya records, Qwen Indirect relevance/scope.
 - **Trading calendar:** `TradingCalendar.from_database(conn)` or `--trading-calendar` CSV.
-- **Company IDs:** `CompanyResolver.from_database(conn)`, a CSV export, or `--resolver-from-settings` (15 PoC companies). Indirect scope-level records need no database.
+- **Company IDs:** `CompanyResolver.from_database(conn)`, a CSV export, or `--resolver-from-settings` (15 PoC companies). Company-independent Indirect records need no database.
 
 ## Known gaps (not invented here)
 
 - Loop defines the raw/normalized LLM output for **Direct** news only (`news_type: "direct"`, `impact_scope: "firm_level"`). It has no official representation of a company-independent (scope-level) event. `event_scope` is this layer's provisional representation, pending team confirmation.
 - No Loop page defines Indirect news, Record Integration, the Evaluation Layer, NLP L2 inputs or guardrail policies.
-- G2 scope grounding is lexical: it can confirm cue presence, not the economic correctness of the scope.
+- Financial scope grounding is not an approved requirement. The v0.3 lexical check is kept for research only (`scope_grounding.enabled: false`); G1 validates the scope's allowed values. Possible future improvement.
 - G5 (financial semantic correctness) is deferred. `financial_logic.py` and its tests are preserved, so this layer does **not** establish financial correctness.
 - G6 calibration needs human labels (P08).
 
@@ -134,7 +134,7 @@ Config validation forbids enabling G5 while its status is `deferred`.
   - per guardrail: eligible / evaluated / passed / failed / not evaluated / not applicable / disabled
   - JSON parse success and truncation rate
   - schema validity, Record Integration success
-  - Direct company-ID resolution and entity grounding, Indirect scope grounding
+  - Direct company-ID resolution and entity-grounding sub-checks, company-independent Indirect units (G2 not applicable)
   - evidence levels, LLM–Laya agreement on comparable pairs, Laya aggregation agreement and diagnostics
   - temporal violations, duplicates
   - article / event / company-event / scope-event coverage

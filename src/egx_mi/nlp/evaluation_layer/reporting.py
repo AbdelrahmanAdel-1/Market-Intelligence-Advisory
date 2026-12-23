@@ -30,10 +30,11 @@ GUARDRAIL_DOC = [
     ("G1 Schema", "raw LLM JSON (events), Laya record, news_origin, upstream classification",
      "official contract: required fields, enums, numeric ranges, polarity-intensity, duplicates, truncation, "
      "Laya probabilities/aggregation/methods_agree", "both", "mandatory: errors -> REVIEW / REJECT"),
-    ("G2 Target grounding", "company_id or upstream scope, Entity Layer candidates, Company Master, aliases",
-     "Direct: canonical EGXCO_<ISIN>, resolution, candidates, name in article. Indirect scope-level: company "
-     "checks not_applicable; scope supported by lexical cues", "both (origin-aware path)",
-     "mandatory; unverified scope -> not_evaluated -> REVIEW"),
+    ("G2 Company/entity grounding", "company_id, Entity Layer candidates, Company Master, resolver, aliases",
+     "canonical EGXCO_<ISIN>, resolution (never guessed), candidates, master, name in article; any supplied "
+     "company in Indirect news is validated the same way. Company-independent Indirect: company checks "
+     "not_applicable; scope grounding disabled (not an approved requirement)", "both",
+     "mandatory for company targets; not_applicable never blocks and never passes"),
     ("G3 Evidence", "evidence_text, article text", "exact / normalized pass; loose, segmented, approximate, "
      "not found -> recoverable error", "both", "mandatory: REVIEW"),
     ("G4 Independent signals", "LLM company polarity, Laya record", "Laya aggregation stability; LLM vs Laya "
@@ -105,7 +106,7 @@ def markdown_summary(metrics: dict, run_meta: dict) -> str:
         lines.append(f"| {d} | {lf['decisions'][d]} | {_fmt(lf[d.lower() + '_rate'])} |")
     lo = lf["llm_outputs"]
     ev = lf["evidence_grounding"]
-    eg, sg, pg = lf["direct_entity_grounding"], lf["indirect_scope_grounding"], lf["per_guardrail"]
+    eg, ci, pg = lf["direct_entity_grounding"], lf["indirect_company_independent"], lf["per_guardrail"]
     tv, cr = lf["direct_target_validation"], lf["direct_company_id_resolution"]
     ll, ld = lf["llm_laya_agreement"], lf["laya_diagnostics"]
 
@@ -125,7 +126,8 @@ def markdown_summary(metrics: dict, run_meta: dict) -> str:
             ("Company among Entity-Layer candidates", eg["entity_layer_candidates"]["rate"],
              ne(eg["entity_layer_candidates"])),
             ("Company named in article", eg["entity_mention"]["rate"], ne(eg["entity_mention"])),
-            ("Indirect scope grounding", sg["rate_over_evaluated"], ne(sg)),
+            ("Company-independent Indirect units", ci["units"],
+             "G2 company checks not applicable; scope grounding disabled (deferred)"),
             ("Evidence grounding (G3)", ev["grounding_rate"], f"{ev['evaluated']} evaluated; levels {ev['levels']}"),
             ("LLM-Laya agreement", ll["agreement_rate"], f"{ll['comparable']} comparable pairs"),
             ("Laya aggregation agreement", ld["aggregation_agreement_rate"], f"{ld['articles']} articles"),

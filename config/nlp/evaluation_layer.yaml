@@ -95,12 +95,13 @@ guardrails:
     # Company path (Direct, or any supplied company): canonical EGXCO_<ISIN> format, Company Master /
     # resolver, Entity Layer candidates, and the company name/ticker in the article (alias table).
     require_alias_in_text: true
-    # Scope path (Indirect event without a company): is the upstream scope supported by the text?
-    # Lexical cues only (label-free, provisional). A cue of the assigned scope in the evidence (or, if
-    # article_level_cues_count, anywhere in the article) supports it. No cue -> the scope is neither
-    # confirmed nor refuted: unverified_policy review -> G2 not_evaluated (mandatory -> REVIEW);
-    # flag -> G2 flag only. A word may be preceded by Arabic clitics (wa/bi/li/fa + al).
+    # Company-independent Indirect event (no company identifier supplied): all mandatory company checks
+    # are not_applicable (never pass) and G2 does not block. G1 validates relevance_score/scope values.
+    # Financial scope grounding is NOT an approved requirement (2026-12-23): the v0.3 lexical check below is
+    # kept for a possible future research phase only and has no decision effect while deferred.
     scope_grounding:
+      enabled: false
+      status: deferred          # deferred | research; config validation forbids enabled while deferred
       unverified_policy: review
       article_level_cues_count: true
       cues:
@@ -226,7 +227,6 @@ decision:
   allow_review_to_level2: false
 
 provisional_values:
-  - guardrails.G2_target_grounding.scope_grounding
   - guardrails.G3_evidence_grounding.min_evidence_chars
   - guardrails.G3_evidence_grounding.approx_min_coverage
   - news_origins.indirect

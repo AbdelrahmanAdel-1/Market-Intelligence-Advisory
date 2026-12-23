@@ -164,10 +164,12 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
         "direct_entity_grounding": {"entity_mention": _subcheck(direct_company, "entity_mention"),
                                     "entity_layer_candidates": _subcheck(direct_company, "entity_layer_candidates"),
                                     "company_id_format": _subcheck(direct_company, "company_id_format")},
-        "indirect_scope_grounding": {**{k: g2_scope[k] for k in ("eligible", "evaluated", "passed", "failed",
-                                                                "not_evaluated")},
-                                     "rate_over_evaluated": ratio(g2_scope["passed"], g2_scope["evaluated"]),
-                                     "rate_over_eligible": ratio(g2_scope["passed"], g2_scope["eligible"])},
+        "indirect_company_independent": {
+            "units": len(scope), "g2_status": g2_scope["counts"],
+            "by_upstream_scope": dict(Counter(str((r.upstream or {}).get("scope")) for r in scope)),
+            "decisions": dict(Counter(r.decision.value for r in scope)),
+            "note": "company checks not_applicable (never counted as pass); financial scope grounding is not an "
+                    "approved requirement and is disabled (deferred)"},
         "evidence_grounding": {"evaluated": g3["evaluated"], "not_evaluated": g3["not_evaluated"],
                                "levels": dict(levels), "grounding_rate": ratio(g3["passed"], g3["evaluated"]),
                                "exact_match_rate": ratio(levels.get("exact", 0), g3["evaluated"]),

@@ -134,58 +134,77 @@ def test_g2_grounding_information_unavailable_is_not_a_pass(cfg, ctx):
 
 
 def test_g2_database_unavailable_does_not_block_company_independent_indirect(cfg, ctx):
-    [rep] = run(cfg, ctx, indirect())          # no resolver / database at all: the scope path needs none
-    assert g(rep, "G2").status.value == "pass" and rep.decision == Decision.PASS
+    [rep] = run(cfg, ctx, indirect())          # no resolver / database at all: no company to resolve
+    assert g(rep, "G2").status.value == "not_applicable" and rep.decision == Decision.PASS
 
 
-# ----------------------------------------------------------------- G2 Indirect scope path
-@pytest.mark.parametrize("text,scope", [(CBE, "market"), (SECTOR, "sector"), (GAS, "exposure")])
-def test_g2_indirect_scope_without_company_passes(cfg, ctx, text, scope):
+# ----------------------------------------------------------------- G2 company-independent Indirect
+COMPANY_CHECKS = ("company_id_format", "company_resolution", "entity_layer_candidates", "company_master",
+                  "entity_mention")
+
+
+@pytest.mark.parametrize("text,scope", [(CBE, "market"), (SECTOR, "sector"), (GAS, "exposure"),
+                                        (NEUTRAL, "exposure"), (SECTOR, "market")])
+def test_g2_company_independent_indirect_is_not_applicable_never_pass(cfg, ctx, text, scope):
+    # Scope grounding is not an approved requirement: whether or not the text "supports" the scope,
+    # G2 only records that the company checks do not apply. Never pass, never blocking.
     [rep] = run(cfg, ctx, indirect(text, scope))
     g2 = g(rep, "G2")
-    assert rep.record_kind == "event_scope" and g2.details["path"] == "scope"
-    assert g2.status.value == "pass" and g2.details["checks"]["scope_grounding"] == "pass"
-    assert all(g2.details["checks"][k] == "not_applicable" for k in ("company_id_format", "company_resolution",
-                                                                        "entity_layer_candidates", "entity_mention"))
+    assert rep.record_kind == "event_scope" and g2.details["path"] == "company_independent"
+    assert g2.status.value == "not_applicable" and not g2.mandatory and not g2.errors
+    assert all(g2.details["checks"][k] == "not_applicable" for k in COMPANY_CHECKS)
+    assert g2.details["checks"]["scope_grounding"].startswith("disabled")
+    assert "scope_cues_in_evidence" not in g2.details              # the lexical check is not executed
     assert rep.decision == Decision.PASS and rep.enters_level2
-    assert not {c for c in codes(rep) if "company" in c}          # no company error from the missing ID
+    assert not {c for c in codes(rep) if "company" in c}
     skipped = {s["check"] for s in rep.skipped_checks if s.get("guardrail") == "G2" and "check" in s}
-    assert {"company_id_format", "entity_mention"} <= skipped       # recorded as skipped, not verified
+    assert set(COMPANY_CHECKS) <= skipped                            # recorded as skipped, not verified
+    for other in ("G1", "G3", "G6", "G7"):
+        assert g(rep, other).status.value in ("pass", "flag")        # other guardrails still run
 
 
-def test_g2_semantically_unsupported_scope_is_not_passed(cfg, ctx):
-    [rep] = run(cfg, ctx, indirect(NEUTRAL, "exposure"))
-    g2 = g(rep, "G2")
-    assert g2.status.value == "not_evaluated" and "scope_grounding_unverified" in g2.flags
-    assert rep.decision == Decision.REVIEW and rep.reason_type == "incomplete_evaluation"
-
-
-def test_g2_unverified_scope_policy_flag(cfg, ctx):
-    cfg["guardrails"]["G2_target_grounding"]["scope_grounding"]["unverified_policy"] = "flag"
-    [rep] = run(cfg, ctx, indirect(NEUTRAL, "sector"))
-    assert g(rep, "G2").status.value == "flag" and rep.decision == Decision.PASS
-
-
-def test_g2_other_scope_cues_are_recorded(cfg, ctx):
-    [rep] = run(cfg, ctx, indirect(SECTOR, "exposure"))     # sector text labelled exposure
-    g2 = g(rep, "G2")
-    assert g2.details["checks"]["scope_grounding"] == "not_evaluated" and rep.decision == Decision.REVIEW
-    assert "sector" in g2.details["other_scope_cues_in_evidence"]
-    assert "other_scope_cues_in_evidence" in g2.flags
-
-
-def test_g2_invalid_and_missing_scope(cfg, ctx):
+def test_invalid_and_missing_scope_are_g1_errors_not_g2(cfg, ctx):
     [rep] = run(cfg, ctx, indirect(upstream=up("galaxy")))
-    assert "invalid_scope" in codes(rep) and g(rep, "G2").status.value == "not_evaluated"
+    assert "invalid_scope" in codes(rep) and g(rep, "G1").status.value == "fail"
+    assert g(rep, "G2").status.value == "not_applicable" and not g(rep, "G2").errors
     [rep] = run(cfg, ctx, indirect(upstream={"relevance_score": 3}))
-    assert "missing_scope" in codes(rep)
+    assert "missing_scope" in codes(rep) and g(rep, "G1").status.value == "fail"
 
 
-def test_g2_scope_none_and_company_scope_without_company(cfg, ctx):
+def test_scope_none_and_company_scope_without_company_are_informational(cfg, ctx):
     [rep] = run(cfg, ctx, indirect(scope="none", upstream=up("none", 1)))
-    assert "no_financial_target" in codes(rep) and rep.decision == Decision.REVIEW
+    assert "upstream_scope_none_but_event_extracted" in rep.conflict_flags and rep.decision == Decision.PASS
     [rep] = run(cfg, ctx, indirect(scope="company", upstream=up("company")))
-    assert "company_scope_without_company_id" in codes(rep) and rep.decision == Decision.REVIEW
+    assert "upstream_scope_company_without_company_id" in rep.conflict_flags and rep.decision == Decision.PASS
+    assert "company_scope_without_company_id" not in codes(rep)
+
+
+def test_config_refuses_enabling_deferred_scope_grounding():
+    with pytest.raises(ConfigError):
+        load_config(overrides={"guardrails": {"G2_target_grounding": {"scope_grounding": {"enabled": True}}}})
+
+
+# preserved v0.3 lexical scope check: research mode only (no decision effect in the production config)
+RESEARCH_SCOPE = {"enabled": True, "status": "research"}
+
+
+def research(cfg, **kw):
+    cfg["guardrails"]["G2_target_grounding"]["scope_grounding"].update(RESEARCH_SCOPE, **kw)
+    return cfg
+
+
+@pytest.mark.parametrize("text,scope", [(CBE, "market"), (SECTOR, "sector"), (GAS, "exposure")])
+def test_research_mode_lexical_scope_check_preserved(cfg, ctx, text, scope):
+    [rep] = run(research(cfg), ctx, indirect(text, scope))
+    g2 = g(rep, "G2")
+    assert g2.details["path"] == "scope_research" and g2.details["checks"]["scope_grounding"] == "pass"
+
+
+def test_research_mode_unverified_scope_and_other_cues(cfg, ctx):
+    [rep] = run(research(cfg), ctx, indirect(NEUTRAL, "exposure"))
+    assert g(rep, "G2").status.value == "not_evaluated" and "scope_grounding_unverified" in g(rep, "G2").flags
+    [rep] = run(research(cfg, unverified_policy="flag"), ctx, indirect(SECTOR, "exposure"))
+    assert g(rep, "G2").status.value == "flag" and "sector" in g(rep, "G2").details["other_scope_cues_in_evidence"]
 
 
 def test_g2_indirect_with_valid_optional_company(cfg, ctx, resolver):
@@ -260,12 +279,12 @@ def test_metrics_use_applicable_denominators(cfg, ctx, resolver):
                company_resolver=resolver)
     m = label_free_metrics(reps, n_input_articles=3)
     assert m["direct_company_id_resolution"] == {"attempted": 1, "resolved": 1, "rate": 1.0}
-    sg = m["indirect_scope_grounding"]
-    assert sg["eligible"] == 2 and sg["evaluated"] == 1 and sg["not_evaluated"] == 1
-    assert sg["rate_over_evaluated"] == 1.0 and sg["rate_over_eligible"] == 0.5
+    ci = m["indirect_company_independent"]
+    assert ci["units"] == 2 and ci["g2_status"] == {"not_applicable": 2} and ci["decisions"] == {"PASS": 2}
+    assert m["per_guardrail"]["G2"]["passed"] == 1           # only the Direct company; NA never counted as pass
     assert m["llm_laya_agreement"]["comparable"] == 1           # only the Direct company target
     assert m["per_guardrail"]["G5"]["disabled"] == 3 and m["per_guardrail"]["G5"]["passed"] == 0
-    assert m["breakdowns"]["by_origin"]["indirect"] == {"PASS": 1, "REVIEW": 1}
+    assert m["breakdowns"]["by_origin"]["indirect"] == {"PASS": 2}
     eg = m["direct_entity_grounding"]
     assert eg["entity_layer_candidates"] == {"eligible": 1, "evaluated": 1, "passed": 1, "failed": 0,
                                              "not_evaluated": 0, "rate": 1.0}

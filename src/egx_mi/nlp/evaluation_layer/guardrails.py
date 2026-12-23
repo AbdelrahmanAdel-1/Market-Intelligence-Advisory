@@ -376,14 +376,30 @@ def _scope_cues(cfg: dict) -> dict[str, list[str]]:
 
 
 def _scope_path(packet, cfg: dict, gc: dict):
-    """Indirect scope-level event: no Company ID required; validate the financial scope instead."""
+    """Company-independent Indirect event (no company identifier supplied).
+
+    G2 is company/entity target grounding. With no company target, every mandatory company check is
+    NOT_APPLICABLE (never PASS) and G2 does not block the unit. The allowed values and types of
+    relevance_score and scope are G1's job. Financial scope grounding is NOT an approved requirement:
+    the v0.3 lexical check is kept for research only (scope_grounding.enabled: false, status deferred)."""
     up = packet.upstream or {}
     scope = up.get("scope")
     sg = gc.get("scope_grounding") or {}
     checks = {"company_id_format": "not_applicable", "company_resolution": "not_applicable",
-              "entity_layer_candidates": "not_applicable", "entity_mention": "not_applicable"}
-    details: dict[str, Any] = {"path": "scope", "financial_scope": scope, "checks": checks,
-                               "company_checks": "not_applicable: company-independent Indirect event"}
+              "entity_layer_candidates": "not_applicable", "company_master": "not_applicable",
+              "entity_mention": "not_applicable"}
+    details: dict[str, Any] = {"path": "company_independent", "financial_scope": scope, "checks": checks,
+                               "company_checks": "not_applicable: company-independent Indirect event, "
+                                                 "no company identifier supplied"}
+    if not sg.get("enabled", False):
+        checks["scope_grounding"] = f"disabled ({sg.get('status', 'deferred')}): not an approved requirement"
+        flags = []
+        if scope == "none":
+            flags.append("upstream_scope_none_but_event_extracted")
+        elif scope == "company":
+            flags.append("upstream_scope_company_without_company_id")
+        return [], flags, details, S.NOT_APPLICABLE
+    details["path"] = "scope_research"
     allowed = (cfg.get("indirect_upstream") or {}).get("scopes") or []
     if scope not in allowed:
         checks["scope_grounding"] = "not_evaluated"

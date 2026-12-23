@@ -83,6 +83,10 @@ def validate_config(cfg: Any) -> dict:
     sg = g["G2_target_grounding"].get("scope_grounding") or {}
     _require(sg.get("unverified_policy", "review") in ("review", "flag"),
              "G2 scope_grounding.unverified_policy must be review or flag")
+    _require(sg.get("status", "deferred") in ("deferred", "research"),
+             "G2 scope_grounding.status must be deferred or research")
+    _require(not (sg.get("status", "deferred") == "deferred" and sg.get("enabled", False)),
+             "G2 scope_grounding is deferred (not an approved requirement): enabled must be false")
     mec = g["G3_evidence_grounding"].get("min_evidence_chars")
     _require(isinstance(mec, int) and not isinstance(mec, bool) and mec >= 0,
              "G3 min_evidence_chars must be a non-negative integer")
