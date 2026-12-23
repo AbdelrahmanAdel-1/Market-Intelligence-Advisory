@@ -1,7 +1,7 @@
 """
 Data contracts of the Evaluation & Guardrail Layer.
 
-Direct-only PoC (v0.6): Direct Financial News -> Entity Layer (company IDs, candidates) -> NLP L1
+Direct-only PoC: Direct Financial News -> Entity Layer (company IDs, candidates) -> NLP L1
 (financial event LLM + Laya sentiment) -> Record Integration -> Evaluation G1-G8 -> decision -> Level 2.
 Indirect News is outside the PoC: such records are rejected by G1 (unsupported_news_scope).
 
@@ -32,7 +32,7 @@ ERROR_CLASSES = {
     "E6": "systematic",
 }
 SEVERITIES = ("minor", "major", "critical")
-# Placeholder event type of the removed v0.4 Indirect testing schema: refused in config, rejected in input.
+# Placeholder event type of the removed Indirect testing schema: refused in config, rejected in input.
 LEGACY_INDIRECT_EVENT_TYPES = ("indirect_event_1",)
 
 

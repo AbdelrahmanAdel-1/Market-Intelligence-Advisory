@@ -89,7 +89,7 @@ Every run records the reference data it used and the dependencies it lacked in `
 
 - **Non-genuine model output.** An input whose model id starts with an `input_provenance.rejected_model_markers` entry
   (`simulated`), or whose envelope `provenance.kind` is not `real`, is REJECT `simulated_input_in_production`. The
-  temporary simulation-testing mode of v0.4–v0.7 was removed; `simulation_testing` or `testing_only` settings are
+  temporary simulation-testing mode used during development was removed; `simulation_testing` or `testing_only` settings are
   refused at config load.
 - **Records that are not Direct news.** Such records are REJECT `unsupported_news_scope`. This covers:
   - a `news_type` / `news_origin` value other than `direct`;
@@ -334,17 +334,24 @@ and recomputed `methods_agree`. These are reliability diagnostics, not accuracy.
 pytest -q tests/nlp/evaluation_layer
 ```
 
-Fixtures are built in code or in `tmp_path`. The only file fixture is `fixtures/g2_mention_reference_TEST.csv`, a
-small test copy of the alias reference.
+All layer tests live in one file, `test_evaluation_layer.py`, with one class per area:
 
-The tests cover:
-- the Direct contract and the scope boundary;
-- input-provenance rejection;
-- G2 grounding, the mention matcher and its missing-reference behaviour;
-- G3 matching, Laya validation and the Laya policy switch;
-- G4 sub-checks, G5 disabled, the G6 threshold;
-- G7 routing, look-ahead, holidays, session hours and the cutoff configuration;
-- duplicates, evaluation IDs, missing-input records, run-directory isolation;
-- decisions, metrics denominators, Level-2 output and the JSON Schemas.
+| Class | Covers |
+|---|---|
+| `TestG1SchemaAndDataIntegrity` | Direct and Laya contracts, field types, truncation, duplicate articles / events / company records |
+| `TestG2CompanyGrounding` | company IDs, Company Master validity windows, candidates, mention matcher, missing-reference behaviour |
+| `TestG3EvidenceGrounding` | evidence matching levels |
+| `TestG4SentimentAgreement` | Laya validation, agreement sub-checks, the `laya_required` switch |
+| `TestG5FinancialLogicDisabled` | G5 never affects a decision; unit tests of the deferred engine |
+| `TestG6ConfidenceAndReliability` | configurable, uncalibrated threshold; Laya diagnostics |
+| `TestG7TemporalValidation` | calendar, cutoff, look-ahead, holidays, session hours, timezone |
+| `TestG8AuditAndTraceability` | metrics, reports, audit log, `evaluation_id`, report schema |
+| `TestDecisionEngine` | decision order; flags never change a decision |
+| `TestRecordIntegration` | units per article / event / company; missing inputs never dropped |
+| `TestLevel2Eligibility` | PASS-only, unique Level 2 output from file runs |
+| `TestProductionSafetyAndIsolation` | input provenance, Direct-only scope, config validation, CLI exit codes, run isolation |
+
+Shared builders are in `el_helpers.py` (fixtures in `conftest.py`). Inputs are built in code or in `tmp_path`; the
+only file fixture is `fixtures/g2_mention_reference_TEST.csv`, a small test copy of the alias reference.
 
 They check the rules as specified. They do not establish real-world NLP accuracy.

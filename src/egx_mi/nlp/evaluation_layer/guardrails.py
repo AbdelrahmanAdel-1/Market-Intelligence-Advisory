@@ -1,5 +1,5 @@
 """
-Guardrails G1-G8 (EGX Insight architecture, Figure 3) for the Direct-only PoC (v0.6).
+Guardrails G1-G8 (EGX Insight architecture, Figure 3) for the Direct-only PoC.
 
 A - Structural & Data      G1 schema/output + scope boundary, G2 company/entity target grounding,
                            G7 timestamps & duplicates
@@ -501,7 +501,7 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
 # ----------------------------------------------------------------------------- G5
 def g5_financial_logic(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     """DEFERRED in production config (enabled: false -> run_guardrails reports DISABLED, nothing executed).
-    The v0.2 context-aware rule engine is preserved for the future research phase and only runs when a
+    The context-aware rule engine is preserved for the future research phase and only runs when a
     research config explicitly enables it (status: research); config validation forbids that while deferred."""
     if not _gcfg(cfg, "G5_financial_logic")["enabled"]:
         return GuardrailResult("G5", S.DISABLED, False, details=_g5_disabled_details(cfg))

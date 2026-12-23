@@ -6,7 +6,7 @@
 # human-labelled data is available. Changing any value here = a new config_version.
 config_version: evaluation-layer-config-v0.7.0-direct-only-provisional
 
-# Direct-only Proof of Concept (v0.6): Indirect News is outside the PoC scope. The layer evaluates Direct
+# Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
 # Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
 # by G1 (unsupported_news_scope) and never reaches Level 2.
 #
@@ -33,7 +33,7 @@ schema_profiles:
 # Input provenance (permanent protection). Only genuine model outputs are evaluated. An input whose model id
 # (extraction model_name/model_version, Laya model_id/model_version) starts with a marker below, or whose envelope
 # provenance.kind is anything but "real", is rejected (simulated_input_in_production, E5) and never reaches Level 2.
-# The temporary simulation-testing mode (v0.4-v0.7) was removed: no configuration accepts such inputs.
+# The temporary simulation-testing mode was removed: no configuration accepts such inputs.
 input_provenance:
   rejected_model_markers: [simulated]
 
@@ -81,7 +81,7 @@ guardrails:
     compare_only_single_direction_articles: true
   G5_financial_logic:
     # DEFERRED (2026-12-22): the context-aware rule engine (financial_logic.py, FL-01..FL-16) applied to only
-    # 23/112 records (20.5%) in the v0.2 test. It is kept for a separate research phase but NOT executed:
+    # 23/112 records (20.5%) in the development test. It is kept for a separate research phase but NOT executed:
     # status "disabled" in every report, never counted as a passed check, never affects PASS/REVIEW/REJECT.
     enabled: false
     mandatory: false

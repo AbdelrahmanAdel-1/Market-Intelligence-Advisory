@@ -11,7 +11,7 @@ EVIDENCE = "اقترح مجلس إدارة شركة ابوقير للاسمدة 
 TEXT = "ابوقير للاسمدة\n\n" + EVIDENCE + " عن العام المالي 2020-2021 بواقع كوبون 1.2 جنيه للسهم."
 CID = "EGXCO_EGS38191C010"
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
-# G2 company-mention reference (a required dependency since v0.7): in-memory for library calls, CSV for file runs.
+# G2 company-mention reference (a required dependency): in-memory for library calls, CSV for file runs.
 ALIASES = {CID: ["ابوقير للاسمدة"]}
 ALIAS_CSV = Path(__file__).parent / "fixtures" / "g2_mention_reference_TEST.csv"
 

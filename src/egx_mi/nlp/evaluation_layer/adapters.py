@@ -1,6 +1,6 @@
 """
 Record Integration: build Prediction Packets (the evaluation units) from NLP Level 1 outputs.
-Direct-only PoC (v0.6): one Direct Financial News path; no news-origin routing.
+Direct-only PoC: one Direct Financial News path; no news-origin routing.
 
 Upstream contracts (docs/nlp/evaluation_layer/README.md and schemas/):
 - Article record (preprocessing / Entity Layer): article_id, article_text (or title + body),

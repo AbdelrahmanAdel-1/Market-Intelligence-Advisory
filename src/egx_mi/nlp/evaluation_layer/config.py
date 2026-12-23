@@ -20,9 +20,9 @@ GUARDRAIL_KEYS = (
 NEVER_MANDATORY = ("G4_independent_signals", "G8_monitoring")
 GUARDRAIL_NAMES = tuple(k.split("_")[0] for k in GUARDRAIL_KEYS)
 RECORD_KINDS = ("event_company", "article_sentiment")
-# Configuration of the removed Indirect News path (v0.3-v0.5). Direct-only PoC: refused, never ignored.
+# Configuration of the removed Indirect News path. Direct-only PoC: refused, never ignored.
 REMOVED_TOP_LEVEL_KEYS = ("news_origins", "indirect_upstream")
-# The temporary simulation-testing mode (v0.4-v0.7) was removed: such settings are refused, never ignored.
+# The temporary simulation-testing mode was removed: such settings are refused, never ignored.
 REMOVED_SIMULATION_KEYS = ("simulation_testing",)
 REMOVED_PROFILE_KEYS = ("origin_values", "news_types", "require_empty_companies", "relations", "impact_subjects",
                         "sentiment_intensity_kind", "sentiment_intensities", "intensity_numeric_map",
