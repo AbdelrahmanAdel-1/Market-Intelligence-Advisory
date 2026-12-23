@@ -132,6 +132,15 @@ def test_g7_date_only_publication_is_conservative(cfg, ctx, cal):
     assert rep.decision == Decision.PASS and "date_only_publication" in g7.flags
 
 
+def test_g7_date_only_effective_date_before_the_publication_day_is_definite_lookahead(cfg, ctx, cal):
+    # v0.4 controlled test B61: an effective date BEFORE a date-only publication is not the ambiguous same-day case
+    rep, g7 = _g7(cfg, ctx, cal, published_at="2022-06-06", effective_trade_date="2022-06-05")
+    assert "effective_date_lookahead" in {e.code for e in g7.errors} and rep.decision == Decision.REJECT
+    cfg["guardrails"]["G7_temporal_and_duplicates"]["date_only_policy"] = "flag"
+    rep, g7 = _g7(cfg, ctx, cal, published_at="2022-06-06", effective_trade_date="2022-06-05")
+    assert "effective_date_lookahead" in {e.code for e in g7.errors} and rep.decision == Decision.REJECT
+
+
 def test_g7_date_only_flag_policy(cfg, ctx, cal):
     cfg["guardrails"]["G7_temporal_and_duplicates"]["date_only_policy"] = "flag"
     rep, g7 = _g7(cfg, ctx, cal, published_at="2022-06-06", effective_trade_date="2022-06-06")

@@ -26,7 +26,7 @@ from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from egx_mi.nlp.entity_linking import normalize as normalize_arabic
-from egx_mi.nlp.evaluation_layer.config import active_profile
+from egx_mi.nlp.evaluation_layer.config import is_simulation_run, origin_profile
 from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, GuardrailResult, GuardrailStatus as S
 from egx_mi.nlp.evaluation_layer.financial_logic import CONTRADICTION, HARD, NOT_APPLICABLE, \
     evaluate_financial_logic
@@ -90,7 +90,7 @@ def build_vector_9d(packet, cfg: dict) -> Optional[dict]:
     Scope-level events have no company sentiment: D1/D2 are None (not fabricated)."""
     if packet.record_kind not in EVENT_KINDS and packet.laya is None:
         return None
-    prof = active_profile(cfg)
+    prof = origin_profile(cfg, packet.news_origin)
     ev, comp, laya = packet.event or {}, packet.company or {}, packet.laya or {}
     pol = comp.get("sentiment_polarity")
     raw_int = comp.get("sentiment_intensity")
@@ -163,11 +163,52 @@ def _laya_errors(laya: dict, cfg: dict) -> list[ErrorItem]:
     return out
 
 
+def _simulation_inputs(packet, cfg: dict) -> list[str]:
+    """Model ids of this record that carry a simulation marker (simulation_testing.simulated_model_markers)."""
+    marks = [str(m).lower() for m in (cfg.get("simulation_testing") or {}).get("simulated_model_markers") or []]
+    vals = [packet.versions.get(k) for k in ("model_name", "model_version", "laya_model_id", "laya_model_version")]
+    prov = packet.versions.get("input_provenance")
+    if isinstance(prov, dict) and prov.get("kind") not in (None, "real"):
+        vals.append(f"simulated:{prov.get('kind')}")
+    return [str(v) for v in vals if isinstance(v, str) and any(str(v).lower().startswith(m) for m in marks)]
+
+
+def _normalized_header_errors(packet, prof: dict) -> list[ErrorItem]:
+    """Testing profile with normalized input: top-level article_id / news_type of the unified record."""
+    hdr = packet.article.get("normalized_header")
+    if hdr is None:
+        return []
+    errs = []
+    for f in prof.get("required_top_level_fields") or []:
+        if f != "events" and hdr.get(f) in (None, ""):
+            errs.append(_err("missing_required_field", "E1", f, f"top-level field '{f}' is missing", "critical"))
+    nt = hdr.get("news_type")
+    if nt not in (None, ""):
+        if nt not in (prof.get("news_types") or []):
+            errs.append(_err("invalid_category", "E1", "news_type", f"news_type={nt!r} is not an allowed value",
+                             "critical"))
+        elif packet.news_origin in (prof.get("news_types") or []) and nt != packet.news_origin:
+            errs.append(_err("news_type_origin_mismatch", "E1", "news_type",
+                             f"news_type={nt!r} but Record Integration assigned news_origin={packet.news_origin!r}",
+                             "critical"))
+    return errs
+
+
 def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
-    prof = active_profile(cfg)
+    prof = origin_profile(cfg, packet.news_origin)
     errs = [e for e in packet.input_errors if e.guardrail in (None, "G1")]
     errs += _check_origin(packet, cfg)
     flags = list(packet.article.get("integration_flags") or [])
+    sim = _simulation_inputs(packet, cfg)
+    if sim:
+        if is_simulation_run(cfg):
+            flags.append("simulated_upstream_output")
+        else:
+            errs.append(_err("simulated_input_in_production", "E5", "versions",
+                             f"simulated model output {sim} outside an enabled simulation testing profile",
+                             "critical", False))
+    if prof.get("normalized_input"):
+        errs += _normalized_header_errors(packet, prof)
     if packet.laya is not None:
         errs += _laya_errors(packet.laya, cfg)
     if packet.record_kind == SENTIMENT:
@@ -187,7 +228,9 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     enum("event_type", prof["event_types"])
     enum("event_status", prof.get("event_statuses"))
     enum("time_horizon", prof["time_horizons"])
-    if "impact_scope" in ev and ev["impact_scope"] is not None and prof.get("impact_scopes") \
+    if prof.get("normalized_input"):
+        enum("impact_scope", prof.get("impact_scopes"))        # normalized record: impact_scope is validated
+    elif "impact_scope" in ev and ev["impact_scope"] is not None and prof.get("impact_scopes") \
             and ev["impact_scope"] not in prof["impact_scopes"]:
         flags.append("model_supplied_impact_scope_ignored")      # Python assigns impact_scope, not the model
     for fld in ("evidence_text", "event_description"):
@@ -215,6 +258,10 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
         if dup and packet.company_id is not None and str(packet.company_id) in dup:
             errs.append(_err("duplicate_company_in_event", "E1", "affected_companies.company_id",
                              f"company {packet.company_id} listed more than once in the event"))
+    if prof.get("require_empty_companies") and isinstance(comps, list) and comps:
+        errs.append(_err("companies_not_allowed_for_origin", "E1", "affected_companies",
+                         f"{packet.news_origin} events must have an empty affected_companies array in profile "
+                         f"{cfg['active_schema_profile']}"))
     comp = packet.company
     if comp is None:
         allowed_empty = ev.get("event_type") in (prof.get("empty_companies_allowed_for") or [])
@@ -733,10 +780,13 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
                              f"effective_trade_date {etd_raw!r} is not a date", "major", False))
         else:
             if etd < bound:
-                if date_only and gc.get("date_only_policy", "next_session") == "flag":
+                # A date-only publication is ambiguous only for the same calendar day (time unknown). An effective
+                # date before the publication day is a definite look-ahead under every date_only_policy.
+                same_day = date_only and pub_date is not None and etd >= pub_date
+                if same_day and gc.get("date_only_policy", "next_session") == "flag":
                     flags.append("date_only_possible_lookahead")
                 else:
-                    code = "date_only_same_day_lookahead" if date_only else "effective_date_lookahead"
+                    code = "date_only_same_day_lookahead" if same_day else "effective_date_lookahead"
                     errs.append(_err(code, "E5", "effective_trade_date",
                                      f"effective_trade_date {etd} is before the earliest eligible session {bound}",
                                      "critical", False))

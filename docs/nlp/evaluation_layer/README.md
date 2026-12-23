@@ -114,6 +114,28 @@ are vote shares (tie-break neutral > negative > positive), so JSD against them i
 
 Config validation forbids enabling G5 while its status is `deferred`.
 
+### Controlled simulation testing profile (v0.4, testing only)
+
+`schema_profiles.unified_v04_simulation_testing` validates the **normalized** record of the approved temporary
+Unified Output Schema (`{article_id, news_type, events[...]}`, `impact_scope` inside each event) for both origins.
+It does not replace the official raw contract (`llm_poc_numeric`).
+
+- Origin-aware G1 (`origin_values`): Direct uses the 13 official event types and `firm_level`. Indirect uses the
+  temporary placeholder `indirect_event_1`, `market_level`, and an empty `affected_companies` array
+  (`companies_not_allowed_for_origin` otherwise). `news_type` must equal the Record Integration origin
+  (`news_type_origin_mismatch`). The Qwen relevance/scope contract is unchanged, and the original scope stays in `upstream`.
+- `indirect_event_1` is a testing placeholder, not an Indirect taxonomy.
+- Isolation:
+  - The profile has `testing_only: true`, and config validation refuses it unless `simulation_testing.enabled: true`
+    is passed as an override. The file default is `false`.
+  - A simulation run writes `level2_input.SIMULATION_TEST_ONLY.jsonl`, never `level2_input.jsonl`, and marks every
+    record `simulation_test: true`.
+  - Under a production profile, any input whose model id starts with a `simulation_testing.simulated_model_markers`
+    entry (`simulated...`), or whose extraction envelope `provenance.kind` is not `real`, is rejected
+    (`simulated_input_in_production`, E5).
+- An extraction envelope may carry `provenance` (kind, seed, source), copied to `versions.input_provenance` and the
+  audit log. It is never part of the model-output schema.
+
 ## Integration
 
 - **Upstream:** Entity Layer canonical `company_ids` (`article_companies`), `published_at` and `effective_trade_date` (`R__views.sql` rule), LLM events, Laya records, Qwen Indirect relevance/scope.
@@ -127,6 +149,9 @@ Config validation forbids enabling G5 while its status is `deferred`.
 - Financial scope grounding is not an approved requirement. The v0.3 lexical check is kept for research only (`scope_grounding.enabled: false`); G1 validates the scope's allowed values. Possible future improvement.
 - G5 (financial semantic correctness) is deferred. `financial_logic.py` and its tests are preserved, so this layer does **not** establish financial correctness.
 - G6 calibration needs human labels (P08).
+- Company Master ticker aliases carry validity windows that start at the first observed market data (for example
+  a ticker valid only from 2022-08-01). Tickers in earlier articles therefore resolve as `unknown` under historical
+  validity. The resolver never guesses outside the window.
 
 ## Metrics (`metrics.py`)
 

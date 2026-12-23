@@ -51,6 +51,21 @@ def validate_config(cfg: Any) -> dict:
         if prof["sentiment_intensity_kind"] == "categorical":
             _require(isinstance(prof.get("sentiment_intensities"), list),
                      f"profile {name}: categorical intensity needs sentiment_intensities")
+    sim = cfg.get("simulation_testing") or {}
+    _require(isinstance(sim.get("enabled", False), bool), "simulation_testing.enabled must be true/false")
+    act = profiles[cfg["active_schema_profile"]]
+    if act.get("testing_only"):
+        _require(sim.get("enabled") is True,
+                 f"schema profile '{cfg['active_schema_profile']}' is testing_only: it can be activated only "
+                 "together with simulation_testing.enabled: true")
+    for name, prof in profiles.items():
+        for o, vals in (prof.get("origin_values") or {}).items():
+            _require(o in (cfg.get("news_origins") or {}), f"profile {name}: origin_values.{o} is not a news origin")
+            _require(isinstance(vals, dict), f"profile {name}: origin_values.{o} must be a mapping")
+            for k in ("event_types", "impact_scopes"):
+                if k in vals:
+                    _require(set(vals[k]) <= set(prof.get(k) or []),
+                             f"profile {name}: origin_values.{o}.{k} must be a subset of {k}")
     g = cfg["guardrails"]
     _require(isinstance(g, dict), "guardrails must be a mapping")
     for key in GUARDRAIL_KEYS:
@@ -154,3 +169,14 @@ def _deep_merge(base: dict, extra: dict) -> None:
 
 def active_profile(cfg: dict) -> dict:
     return cfg["schema_profiles"][cfg["active_schema_profile"]]
+
+
+def origin_profile(cfg: dict, origin) -> dict:
+    """Active profile with its origin-specific values (origin_values[origin]) applied on top."""
+    prof = active_profile(cfg)
+    extra = (prof.get("origin_values") or {}).get(origin) or {}
+    return {**prof, **extra} if extra else prof
+
+
+def is_simulation_run(cfg: dict) -> bool:
+    return bool(active_profile(cfg).get("testing_only")) and bool((cfg.get("simulation_testing") or {}).get("enabled"))

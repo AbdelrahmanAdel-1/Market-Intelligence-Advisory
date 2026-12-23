@@ -45,7 +45,7 @@ from egx_mi.nlp.entity_linking import normalize as normalize_arabic
 from egx_mi.nlp.evaluation_layer.adapters import NEWS_ORIGINS, build_packets, index_by_article, read_json_records
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
 from egx_mi.nlp.evaluation_layer.company_identifiers import CompanyResolver
-from egx_mi.nlp.evaluation_layer.config import ConfigError, load_config
+from egx_mi.nlp.evaluation_layer.config import ConfigError, active_profile, is_simulation_run, load_config
 from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.metrics import label_based_metrics, label_free_metrics
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
@@ -124,12 +124,16 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
             raise ValueError(f"--decision-cutoff {decision_cutoff!r} is not ISO-8601")
         ctx["decision_cutoff"] = cut
     packets, latencies, no_event = [], [], 0
+    normalized_input = bool(active_profile(cfg).get("normalized_input"))
+    simulation = is_simulation_run(cfg)
     for art in articles:
         aid = str(art.get("article_id")) if isinstance(art, dict) else None
         origin = art.get("news_origin") if isinstance(art, dict) and art.get("news_origin") else (
             "indirect" if aid in upstream else default_news_origin)
         ext = (extractions.get((aid, origin)) or extractions.get((aid, None))) if aid else None
         versions = {k: ext.get(k) for k in VERSION_KEYS if ext and ext.get(k) is not None}
+        if ext and isinstance(ext.get("provenance"), dict):      # envelope metadata, never the model output
+            versions["input_provenance"] = ext["provenance"]
         if ext and isinstance(ext.get("latency_s"), (int, float)):
             latencies.append(float(ext["latency_s"]))
         attempt = ext.get("attempt_count", 0) if ext else 0
@@ -137,8 +141,8 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
         gen = {k: ext.get(k) for k in ("done_reason", "eval_count", "num_predict") if ext and k in ext}
         ps = build_packets(art, ext.get("output") if ext else None, laya.get(aid) if aid else None, versions,
                            attempt, has_llm_output=bool(extractions_path), generation=gen,
-                           news_origin=origin, upstream=upstream.get(aid) if origin == "indirect" else None
-                           ) if (extractions_path or laya_path) else []
+                           news_origin=origin, upstream=upstream.get(aid) if origin == "indirect" else None,
+                           normalized_input=normalized_input) if (extractions_path or laya_path) else []
         if not ps:
             no_event += 1
         packets.extend(ps)
@@ -151,11 +155,14 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                 "schema_profile": cfg["active_schema_profile"], "inputs": {
                     "articles": str(articles_path), "extractions": str(extractions_path), "laya": str(laya_path),
                     "indirect_upstream": str(indirect_upstream_path), "labels": str(labels_path)},
+                "simulation_test": simulation,
                 "trading_calendar": trading_calendar.source if trading_calendar else None,
                 "company_resolver": resolver.source if resolver else None}
     # One unified Level-2 file. Direct and Indirect records keep news_origin and their target; the upstream
     # relevance score is metadata, never sentiment intensity or confidence.
-    with (out / "level2_input.jsonl").open("w", encoding="utf-8") as fh:
+    # A simulation testing run never writes the production file name, and marks every record.
+    l2_name = "level2_input.SIMULATION_TEST_ONLY.jsonl" if simulation else "level2_input.jsonl"
+    with (out / l2_name).open("w", encoding="utf-8") as fh:
         for r in reports:
             if r.enters_level2:
                 fh.write(json.dumps({"packet_id": r.packet_id, "article_id": r.article_id, "news_origin": r.news_origin,
@@ -163,7 +170,8 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                                      "company_id": r.company_id, "canonical_company_id": r.canonical_company_id,
                                      "financial_scope": r.financial_scope, "event": r.event,
                                      "upstream": r.upstream, "decision": r.decision.value, "vector_9d": r.vector_9d,
-                                     "evidence": r.evidence, "versions": r.versions},
+                                     "evidence": r.evidence, "versions": r.versions,
+                                     **({"simulation_test": True} if simulation else {})},
                                     ensure_ascii=False, default=str) + "\n")
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)

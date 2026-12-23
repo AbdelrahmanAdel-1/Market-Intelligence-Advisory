@@ -77,12 +77,12 @@ def _event_key(ev: dict) -> tuple:
             normalize_orthographic(evid) if isinstance(evid, str) else None)
 
 
-def normalize_event(ev: dict, origin: Optional[str]) -> dict:
+def normalize_event(ev: dict, origin: Optional[str], normalized_input: bool = False) -> dict:
     """Python normalization (Loop 2.2): copy the LLM fields unchanged and add impact_scope for Direct news.
     The official contract defines impact_scope only as firm_level for Direct news; Indirect events keep
     the upstream scope in the record envelope instead (no invented impact_scope value)."""
     out = {k: v for k, v in ev.items()}
-    if origin == "direct":
+    if origin == "direct" and not normalized_input:    # a normalized record keeps its impact_scope (G1 checks it)
         out["impact_scope"] = "firm_level"
     return out
 
@@ -90,11 +90,14 @@ def normalize_event(ev: dict, origin: Optional[str]) -> dict:
 def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[dict] = None,
                   versions: Optional[dict] = None, attempt_count: int = 0,
                   has_llm_output: bool = True, generation: Optional[dict] = None,
-                  news_origin: Optional[str] = "direct", upstream: Optional[dict] = None) -> list[PredictionPacket]:
+                  news_origin: Optional[str] = "direct", upstream: Optional[dict] = None,
+                  normalized_input: bool = False) -> list[PredictionPacket]:
     """Record Integration for one article.
 
     news_origin: "direct" | "indirect", assigned by the calling pipeline (None = unknown -> G1 error).
     upstream: Indirect-news classification record (relevance_score, scope, provenance), kept unchanged.
+    normalized_input: the output is the normalized unified record {article_id, news_type, events} of a
+        testing profile (not the raw contract): its header is kept for G1 and impact_scope is not reassigned.
     generation: extractor run metadata, e.g. Ollama done_reason / eval_count / num_predict.
     done_reason == "length" means the output hit the token budget: model_output_truncated (G1).
     """
@@ -163,13 +166,19 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         if parsed is not None and not any(e.code == "invalid_model_json" for e in out_errors):
             parsed = None      # a truncated object may parse but be incomplete: never evaluate it as complete
     flags_meta = []
-    if isinstance(parsed, dict):
+    if isinstance(parsed, dict) and normalized_input:
+        art["normalized_header"] = {k: parsed.get(k) for k in ("article_id", "news_type")}
+        extra = sorted(k for k in parsed if k not in ("events", "article_id", "news_type"))
+        if extra:
+            flags_meta.append(f"normalized_output_extra_top_level_fields:{','.join(extra)}")
+    elif isinstance(parsed, dict):
         extra = sorted(k for k in parsed if k != "events")
         if extra:
             flags_meta.append(f"raw_output_extra_top_level_fields:{','.join(extra)}")
         for k in ("news_type", "news_origin"):
             if parsed.get(k) not in (None, "") and origin is not None and parsed.get(k) != origin:
                 flags_meta.append(f"model_supplied_{k}_ignored")
+    if isinstance(parsed, dict):
         if parsed.get("article_id") not in (None, "") and article_id != "<missing>" \
                 and str(parsed.get("article_id")) != str(article_id):
             art_errors.append(_g1("article_id_mismatch", "article_id",
@@ -199,7 +208,7 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
                             severity="minor"))
         else:
             seen_events[key] = i
-        norm = normalize_event(ev, origin)
+        norm = normalize_event(ev, origin, normalized_input)
         companies = ev.get("affected_companies")
         if not isinstance(companies, list) or not companies:
             if origin == "indirect":
