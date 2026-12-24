@@ -170,6 +170,9 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
             event=ev_summary, diagnostics=diagnostics, guardrail_status={r.guardrail: r.status.value for r in results},
             skipped_checks=skipped, processing_ms=round((_time.perf_counter() - t0) * 1000, 3),
             evaluation_id=f"{audit.run_id}-{i + 1:06d}", packet_occurrence=seen[p.packet_id],
+            confidence_scope=(p.article_confidence or {}).get("scope") if p.event is not None else None,
+            confidence_source=(p.article_confidence or {}).get("source") if p.event is not None else None,
+            intensity_transform=p.intensity_transform,
         )
         reports.append(rep)
         audit.log("packet_evaluated", evaluation_id=rep.evaluation_id, packet_id=p.packet_id,
@@ -178,7 +181,9 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
                   canonical_company_id=rep.canonical_company_id, event_index=p.event_index,
                   event_type=(p.event or {}).get("event_type") if isinstance(p.event, dict) else None,
                   input_provenance=p.versions.get("input_provenance"), attempt_count=p.attempt_count,
-                  raw_event=p.event, raw_company=p.company, normalized_event=p.normalized_event,
+                  raw_event=p.event, raw_company=p.raw_company if p.raw_company is not None else p.company,
+                  normalized_company=p.company, normalized_event=p.normalized_event,
+                  article_confidence=p.article_confidence, intensity_transform=p.intensity_transform,
                   integration_flags=p.article.get("integration_flags") or [],
                   guardrails={r.guardrail: {"status": r.status.value, "mandatory": r.mandatory,
                                             "flags": r.flags, "details": r.details} for r in results},

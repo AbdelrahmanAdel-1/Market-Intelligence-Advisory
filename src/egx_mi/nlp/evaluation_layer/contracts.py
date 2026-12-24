@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-SCHEMA_VERSION = "evaluation-layer-contract-v0.7.0"
+SCHEMA_VERSION = "evaluation-layer-contract-v0.8.0"
 
 # Error taxonomy from the architecture (Figure 3).
 ERROR_CLASSES = {
@@ -99,6 +99,10 @@ class PredictionPacket:
     attempt_count: int = 0
     input_errors: list[ErrorItem] = field(default_factory=list)
     normalized_event: Optional[dict[str, Any]] = None        # event after Python normalization (audit)
+    # v0.8: one confidence per article (value, scope, source, inputs), shared by every packet of the article
+    article_confidence: dict[str, Any] | None = None
+    raw_company: dict[str, Any] | None = None             # affected company as received (before normalization)
+    intensity_transform: dict[str, Any] | None = None     # original / normalized intensity and convention
 
 
 @dataclass
@@ -141,6 +145,11 @@ class GuardrailEvaluationReport:
     # or packet shares the packet_id with its first occurrence; evaluation_id tells the records apart.
     evaluation_id: Optional[str] = None
     packet_occurrence: int = 1
+    # v0.8: confidence is article-level (scope "article", source article_field | event_mean | None) and the
+    # sentiment intensity transformation of Record Integration (original signed value, normalized unsigned value)
+    confidence_scope: str | None = None
+    confidence_source: str | None = None
+    intensity_transform: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

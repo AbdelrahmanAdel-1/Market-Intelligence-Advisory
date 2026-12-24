@@ -4,7 +4,7 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v0.7.0-direct-only-provisional
+config_version: evaluation-layer-config-v0.8.0-direct-only-provisional
 
 # Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
 # Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
@@ -13,6 +13,14 @@ config_version: evaluation-layer-config-v0.7.0-direct-only-provisional
 # LLM output schema. Official contract: Loop page "Expected Output from the LLM" (read 2026-12-22).
 # Raw output = {"events": [...]}; Python normalization adds article_id (string) and impact_scope = firm_level.
 # The normalized record carries no news-origin field (removed 2026-12-23, Direct-only PoC).
+# v0.8 contract alignment (approved design decisions, 2026-12-24):
+# * confidence is ARTICLE-level: one value per article (top-level "confidence"). When only event-level values are
+#   given, the article value is their arithmetic mean over distinct events, computed only when every distinct event
+#   carries a valid value; otherwise no value is derived (G1). The threshold of G6 is unchanged.
+# * time_horizon "unclear" is a supported value (never converted to short/medium/long or a duration).
+# * sentiment_intensity is UNSIGNED in [0, 1] inside the layer and at Level 2; direction is carried by
+#   sentiment_polarity only. Inputs following the signed convention (JAIS: negative polarity -> negative intensity)
+#   are normalized with abs() in Record Integration before G1, after validating the original value.
 active_schema_profile: llm_poc_numeric
 
 schema_profiles:
@@ -21,12 +29,15 @@ schema_profiles:
                   sale_of_stake, financing, project, board_decision, regulatory_approval,
                   analysis_financial, stock_exchange_decision, other]
     event_statuses: [proposed, announced, approved, completed, cancelled, rejected, unclear]
-    time_horizons: [short, medium, long]
+    time_horizons: [short, medium, long, unclear]
     impact_scopes: [firm_level]
     sentiment_polarities: [positive, negative, neutral]
     neutral_intensity: 0.0
-    required_event_fields: [event_type, event_status, evidence_text, time_horizon, confidence,
-                            affected_companies]
+    required_event_fields: [event_type, event_status, evidence_text, time_horizon, affected_companies]
+    confidence_scope: article            # one confidence per article (v0.8); see adapters.article_confidence
+    # Convention of the incoming sentiment_intensity: signed (JAIS: sign follows polarity; normalized with abs()
+    # after validation) or unsigned (already in [0, 1]; no transformation).
+    input_intensity_convention: signed
     required_company_fields: [company_id, sentiment_polarity, sentiment_intensity]
 
 

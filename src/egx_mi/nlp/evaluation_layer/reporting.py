@@ -40,7 +40,7 @@ GUARDRAIL_DOC = [
     ("G4 Independent signals", "LLM company polarity, Laya record", "cross-model agreement where comparable; "
      "Laya aggregation agreement (reported separately)", "never blocks (flags)"),
     ("G5 Financial logic", "-", "DISABLED (deferred): not executed", "none"),
-    ("G6 Confidence", "LLM event confidence, Laya diagnostics", "provisional threshold 0.5 on raw confidence; "
+    ("G6 Confidence", "article-level LLM confidence, Laya diagnostics", "provisional threshold 0.5 on raw confidence; "
      "diagnostics informational; calibration deferred", "mandatory threshold: REVIEW"),
     ("G7 Temporal & duplicates", "published_at, effective_trade_date, trading calendar, decision cutoff",
      "routing, look-ahead, availability, session validity, duplicate article / event / event-company",

@@ -99,14 +99,14 @@
         "object",
         "null"
       ],
-      "description": "Raw event from the LLM. Official profile llm_poc_numeric (Loop 'Expected Output from the LLM'): event_type, event_status, evidence_text, time_horizon, confidence, affected_companies[]. The raw output's sole top-level field is events."
+      "description": "Raw event from the LLM. Official profile llm_poc_numeric (v0.8): event_type, event_status, evidence_text, time_horizon (short | medium | long | unclear), affected_companies[]. Confidence is article-level (top-level 'confidence' of the output), not an event field; an event-level confidence is accepted only as input to the article mean."
     },
     "company": {
       "type": [
         "object",
         "null"
       ],
-      "description": "Raw affected company: company_id, sentiment_polarity, sentiment_intensity (numeric 0-1)."
+      "description": "Affected company used by the guardrails: company_id, sentiment_polarity, sentiment_intensity (UNSIGNED 0-1 after Record Integration; a signed input is normalized with abs() only after validation, see intensity_transform)."
     },
     "laya": {
       "type": [
@@ -135,6 +135,27 @@
         "null"
       ],
       "description": "Event after Python normalization: impact_scope firm_level (official Loop contract); no news-origin field."
+    },
+    "article_confidence": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8: value, scope 'article', source (article_field | event_mean | null), article_field, event_values, n_distinct_events, n_event_values."
+    },
+    "raw_company": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8: affected company exactly as received (original signed intensity)."
+    },
+    "intensity_transform": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8: original and normalized intensity, convention, method and status."
     }
   }
 }

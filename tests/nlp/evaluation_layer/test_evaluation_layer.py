@@ -312,7 +312,7 @@ def _run(cfg, ctx, text, pol, relation="direct"):
     cfg["guardrails"]["G5_financial_logic"].update(RESEARCH_G5)    # official Direct contract
     art = make_article(article_text="خبر\n" + text)
     comp = {"company_id": "EGXCO_EGS38191C010", "relation": relation, "sentiment_polarity": pol,
-            "sentiment_intensity": 0.0 if pol == "neutral" else 0.6}
+            "sentiment_intensity": {"neutral": 0.0, "negative": -0.6}.get(pol, 0.6)}      # signed input convention
     ev = make_event(event_type="earnings", evidence_text=text, event_description="results",
                     event_status="announced", affected_companies=[comp])
     # the research engine uses target aliases to scope a contradiction to the company; these unit texts name no
@@ -435,10 +435,122 @@ class TestG1SchemaAndDataIntegrity:
         assert rep.vector_9d["D6_confidence"] is None
 
     @pytest.mark.parametrize("field,value", [("time_horizon", "forever"), ("event_status", "maybe"),
-                                             ("event_type", "lottery"), ("time_horizon", "unclear")])
+                                             ("event_type", "lottery"), ("time_horizon", "Unclear")])
     def test_invalid_category(self, cfg, ctx, field, value):
         [rep] = run(cfg, ctx, packets_for(make_event(**{field: value})))
         assert "invalid_category" in codes(rep) and rep.decision == Decision.REVIEW
+
+    # ---- v0.8 contract alignment: unclear time horizon, article-level confidence, signed -> unsigned intensity ----
+    def test_unclear_time_horizon_is_a_supported_value_and_is_preserved(self, cfg, ctx):
+        [rep] = run(cfg, ctx, packets_for(make_event(time_horizon="unclear")))
+        assert codes(rep) == set() and rep.decision == Decision.PASS
+        assert rep.event["time_horizon"] == "unclear" and rep.vector_9d["D5_time_horizon"] == "unclear"
+
+    def test_article_confidence_field_is_used_directly_and_is_not_an_extra_field(self, cfg, ctx):
+        ev = {k: v for k, v in make_event().items() if k != "confidence"}
+        [rep] = run(cfg, ctx, packets_for(output={"article_id": "17407", "events": [ev], "confidence": 0.875}))
+        assert rep.decision == Decision.PASS and rep.raw_confidence == 0.875
+        assert rep.confidence_scope == "article" and rep.confidence_source == "article_field"
+        assert not any(f.startswith("output_extra_top_level_fields") for f in rep.conflict_flags)
+
+    def test_article_confidence_wins_over_event_values_which_are_flagged(self, cfg, ctx):
+        [rep] = run(cfg, ctx, packets_for(output={"events": [make_event(confidence=0.2)], "confidence": 0.8}))
+        assert rep.raw_confidence == 0.8 and rep.decision == Decision.PASS
+        assert "event_confidence_ignored:article_confidence_used" in rep.conflict_flags
+
+    def test_event_confidence_mean_is_over_distinct_events_not_company_units(self, cfg, ctx):
+        without_mention_check(cfg)              # fixture text does not name every target company
+        two = make_event(confidence=0.9, affected_companies=[make_company(), make_company(company_id=GB)])
+        one = make_event(event_type="earnings", event_status="announced", evidence_text=EVIDENCE, confidence=0.3)
+        reps = run(cfg, ctx, packets_for(output={"events": [two, one]}, article=make_article(company_ids=[CID, GB])))
+        assert len(reps) == 3
+        assert all(r.raw_confidence == pytest.approx(0.6) for r in reps)     # (0.9 + 0.3) / 2, not 2.1 / 3
+        assert {r.confidence_source for r in reps} == {"event_mean"}
+
+    def test_exact_duplicate_event_counts_once_in_the_mean(self, cfg, ctx):
+        ev, other = make_event(confidence=0.9), make_event(event_type="earnings", confidence=0.5)
+        reps = run(cfg, ctx, packets_for(output={"events": [ev, dict(ev), other]}))
+        assert all(r.raw_confidence == pytest.approx(0.7) for r in reps)
+
+    def test_incomplete_event_confidence_is_never_averaged(self, cfg, ctx):
+        ev2 = {k: v for k, v in make_event(event_type="earnings").items() if k != "confidence"}
+        reps = run(cfg, ctx, packets_for(output={"events": [make_event(confidence=0.9), ev2]}))
+        for r in reps:
+            assert "missing_required_field" in codes(r, "G1") and "confidence" in r.affected_fields
+            assert r.raw_confidence is None and r.confidence_source is None
+            assert status(r, "G6") == "not_evaluated" and r.vector_9d["D6_confidence"] is None
+            assert r.decision == Decision.REVIEW
+
+    def test_one_invalid_event_confidence_blocks_the_mean(self, cfg, ctx):
+        reps = run(cfg, ctx, packets_for(output={"events": [make_event(confidence=0.9),
+                                                            make_event(event_type="earnings", confidence=1.4)]}))
+        assert all("invalid_range" in codes(r, "G1") and r.raw_confidence is None for r in reps)
+
+    @pytest.mark.parametrize("bad", [1.5, -0.1, float("nan"), float("inf"), "0.7", True])
+    def test_invalid_article_confidence_never_falls_back_to_event_values(self, cfg, ctx, bad):
+        [rep] = run(cfg, ctx, packets_for(output={"events": [make_event(confidence=0.9)], "confidence": bad}))
+        assert "invalid_range" in codes(rep, "G1") and rep.raw_confidence is None and rep.decision == Decision.REVIEW
+
+    def test_missing_confidence_is_not_fabricated(self, cfg, ctx):
+        ev = {k: v for k, v in make_event().items() if k != "confidence"}
+        [rep] = run(cfg, ctx, packets_for(ev))
+        assert "missing_required_field" in codes(rep, "G1") and rep.raw_confidence is None
+        assert status(rep, "G6") == "not_evaluated" and rep.decision == Decision.REVIEW
+
+    def test_empty_events_need_no_llm_confidence(self, cfg, ctx):
+        [rep] = run(cfg, ctx, packets_for(output={"events": []}))
+        assert rep.record_kind == "article_sentiment" and rep.decision == Decision.PASS
+        [rep] = run(cfg, ctx, packets_for(output={"events": [], "confidence": 3}))
+        assert rep.decision == Decision.PASS and "article_confidence_invalid_without_events" in rep.conflict_flags
+
+    def test_signed_negative_intensity_is_normalized_and_polarity_kept(self, cfg, ctx):
+        [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity="negative", sentiment_intensity=-0.6)))
+        assert codes(rep, "G1") == set() and rep.vector_9d["D2_sentiment_intensity"] == 0.6
+        assert rep.vector_9d["D1_sentiment_polarity"] == "negative"
+        t = rep.intensity_transform
+        assert t["original_intensity"] == -0.6 and t["normalized_intensity"] == 0.6 and t["status"] == "normalized"
+        assert t["input_convention"] == "signed" and t["method"] == "abs"
+
+    @pytest.mark.parametrize("pol,inten", [("positive", 0.6), ("neutral", 0.0), ("neutral", -0.0)])
+    def test_consistent_unsigned_values_are_unchanged(self, cfg, ctx, pol, inten):
+        [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity=pol, sentiment_intensity=inten)))
+        assert codes(rep, "G1") == set() and rep.intensity_transform["status"] == "unchanged"
+
+    @pytest.mark.parametrize("pol,inten", [("positive", -0.6), ("negative", 0.6)])
+    def test_polarity_sign_contradiction_is_not_hidden_by_abs(self, cfg, ctx, pol, inten):
+        [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity=pol, sentiment_intensity=inten)))
+        assert codes(rep, "G1") == {"polarity_sign_mismatch"} and rep.decision == Decision.REVIEW
+        assert rep.intensity_transform["status"] == "not_normalized:sign_contradiction"
+        assert not rep.enters_level2 and rep.intensity_transform["normalized_intensity"] == inten   # never repaired
+
+    @pytest.mark.parametrize("inten", [0.3, -0.3])
+    def test_nonzero_neutral_intensity_is_not_normalized(self, cfg, ctx, inten):
+        [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity="neutral", sentiment_intensity=inten)))
+        assert "polarity_intensity_mismatch" in codes(rep, "G1") and "invalid_range" not in codes(rep, "G1")
+        assert rep.intensity_transform["status"] == "not_normalized:nonzero_neutral"
+
+    @pytest.mark.parametrize("inten,st", [(-1.5, "out_of_range"), (float("nan"), "invalid_value"),
+                                          (float("-inf"), "invalid_value"), ("-0.6", "invalid_value"),
+                                          (True, "invalid_value")])
+    def test_invalid_signed_values_are_never_normalized(self, cfg, ctx, inten, st):
+        [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity="negative", sentiment_intensity=inten)))
+        assert "invalid_range" in codes(rep, "G1") and rep.intensity_transform["status"] == f"not_normalized:{st}"
+        assert rep.vector_9d["D2_sentiment_intensity"] is None and rep.decision == Decision.REVIEW
+
+    def test_missing_intensity_is_reported_not_normalized(self, cfg, ctx):
+        comp = {k: v for k, v in make_company(sentiment_polarity="negative").items() if k != "sentiment_intensity"}
+        [rep] = run(cfg, ctx, packets_for(company=comp))
+        assert "missing_required_field" in codes(rep, "G1")
+        assert rep.intensity_transform["status"] == "not_normalized:missing"
+
+    def test_unsigned_input_convention_applies_no_transformation(self, cfg, ctx):
+        ev = make_event(affected_companies=[make_company(sentiment_polarity="negative", sentiment_intensity=0.6)])
+        [p] = build_packets(make_article(), {"events": [ev]}, make_laya(), {}, intensity_convention="unsigned")
+        [rep] = run(cfg, ctx, [p])
+        assert codes(rep, "G1") == set() and rep.intensity_transform["status"] == "not_applicable"
+        ev = make_event(affected_companies=[make_company(sentiment_polarity="negative", sentiment_intensity=-0.6)])
+        [p] = build_packets(make_article(), {"events": [ev]}, make_laya(), {}, intensity_convention="unsigned")
+        assert "invalid_range" in codes(run(cfg, ctx, [p])[0], "G1")
 
     def test_normalized_record_and_extra_metadata_are_accepted_but_recorded(self, cfg, ctx):
         # normalized record {article_id, events[impact_scope firm_level]}; a legacy news_type "direct" is not part
@@ -471,7 +583,7 @@ class TestG1SchemaAndDataIntegrity:
         [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_polarity=pol, sentiment_intensity=inten)))
         assert "polarity_intensity_mismatch" in codes(rep)
 
-    @pytest.mark.parametrize("inten", [1.2, -0.1, "strong", float("nan"), True])
+    @pytest.mark.parametrize("inten", [1.2, -1.2, "strong", float("nan"), float("-inf"), True])
     def test_intensity_range_official_contract(self, cfg, ctx, inten):
         [rep] = run(cfg, ctx, packets_for(company=make_company(sentiment_intensity=inten)))
         assert "invalid_range" in codes(rep) and rep.decision == Decision.REVIEW
@@ -562,7 +674,7 @@ class TestG1SchemaAndDataIntegrity:
         (make_event(confidence=True), "invalid_range"),
         (make_event(event_type="dividend"), "invalid_category"),
         (make_event(event_status="planned"), "invalid_category"),
-        (make_event(time_horizon="unclear"), "invalid_category"),
+        (make_event(time_horizon="soon"), "invalid_category"),
         ({k: v for k, v in make_event().items() if k != "event_status"}, "missing_required_field"),
         (make_event(affected_companies=[make_company(sentiment_polarity="up")]), "invalid_category"),
     ])
@@ -997,7 +1109,7 @@ class TestG4SentimentAgreement:
         without_mention_check(cfg)                      # the fixture text names only the first company
         ev = make_event(affected_companies=[make_company(), make_company(company_id="EGXCO_EGS00000X001",
                                                                          sentiment_polarity="negative",
-                                                                         sentiment_intensity=0.4)])
+                                                                         sentiment_intensity=-0.4)])
         reps = run(cfg, ctx, packets_for(ev, article=make_article(company_ids=[CID, "EGXCO_EGS00000X001"])))
         assert all(r.diagnostics["llm_laya_comparison"].startswith("not_comparable") for r in reps)
         assert all(r.decision == Decision.PASS for r in reps)
@@ -1028,7 +1140,7 @@ class TestG4SentimentAgreement:
     def test_mixed_target_article_is_not_comparable(self, cfg, ctx):
         without_mention_check(cfg)              # fixture text does not name every target company
         ev = make_event(affected_companies=[make_company(), make_company(company_id=GB, sentiment_polarity="negative",
-                                                                         sentiment_intensity=0.5)])
+                                                                         sentiment_intensity=-0.5)])
         reps = run(cfg, ctx, packets_for(ev, article=make_article(company_ids=[CID, GB]), laya=agreeing_laya()))
         assert all(sub(r)["cross_model_agreement"].startswith("not_applicable") for r in reps)
         assert all(r.decision == Decision.PASS for r in reps)
@@ -1274,7 +1386,7 @@ class TestG5FinancialLogicDisabled:
         rep = evaluate_packets(packets_for(make_event(evidence_text=PROFIT_UP),
                                            article=make_article(article_text="خبر\n" + PROFIT_UP),
                                            company={"company_id": "EGXCO_EGS38191C010", "sentiment_polarity": "negative",
-                                                    "sentiment_intensity": 0.5}), cfg, ctx)[0]
+                                                    "sentiment_intensity": -0.5}), cfg, ctx)[0]
         g5 = next(r for r in rep.results if r.guardrail == "G5")
         assert g5.status.value == "disabled" and "logic_outcome" not in g5.details and rep.decision == Decision.PASS
 
@@ -1308,6 +1420,22 @@ class TestG5FinancialLogicDisabled:
 # ===================================================================================================================
 class TestG6ConfidenceAndReliability:
     """G6: provisional, configurable confidence threshold; Laya diagnostics; no calibration claim."""
+
+    def test_threshold_applies_to_the_article_confidence(self, cfg, ctx):
+        reps = run(cfg, ctx, packets_for(output={"events": [make_event(confidence=0.3),
+                                                            make_event(event_type="earnings", confidence=0.6)]}))
+        # mean 0.45 < 0.5: every unit of the article is REVIEW (one article-level value, threshold unchanged)
+        assert all("low_confidence" in codes(r, "G6") and r.decision == Decision.REVIEW for r in reps)
+        g6 = res(reps[0], "G6")
+        assert g6.details["confidence_scope"] == "article" and g6.details["confidence_source"] == "event_mean"
+        assert g6.details["threshold"] == 0.5 and g6.details["calibrated"] is False
+        [rep] = run(cfg, ctx, packets_for(output={"events": [make_event(confidence=0.3)], "confidence": 0.5}))
+        assert "low_confidence" not in codes(rep) and rep.decision == Decision.PASS
+
+    def test_laya_only_record_has_no_llm_confidence(self, cfg, ctx):
+        [rep] = run(cfg, ctx, packets_for(output={"events": [], "confidence": 0.9}))
+        assert status(rep, "G6") == "not_applicable" and rep.raw_confidence is None
+        assert rep.confidence_scope is None and rep.vector_9d["D6_confidence"] is None
 
     def test_low_confidence_never_overridden_and_high_confidence_does_not_rescue(self, cfg, ctx):
         [rep] = run(cfg, ctx, packets_for(make_event(confidence=0.2)))
@@ -1693,6 +1821,33 @@ class TestG8AuditAndTraceability:
         saved = json.loads((tmp_path / "out" / "evaluation_reports.json").read_text(encoding="utf-8"))["reports"]
         assert [x["evaluation_id"] for x in saved] == ids and saved[0]["schema_version"] == SCHEMA_VERSION
 
+    def test_article_confidence_metric_counts_each_article_once(self, cfg, ctx):
+        without_mention_check(cfg)              # fixture text does not name every target company
+        ev = make_event(affected_companies=[make_company(),
+                                            make_company(company_id=GB, sentiment_polarity="negative",
+                                                         sentiment_intensity=-0.3)])
+        reps = run(cfg, ctx, packets_for(output={"events": [ev], "confidence": 0.75},
+                                         article=make_article(company_ids=[CID, GB])))
+        m = label_free_metrics(reps)
+        assert m["confidence"]["n"] == 2 and m["article_confidence"]["n_articles"] == 1
+        assert m["article_confidence"]["source_by_unit"] == {"article_field": 2}
+        assert m["intensity_transform_status"] == {"normalized": 1, "unchanged": 1}
+
+    def test_audit_keeps_original_signed_intensity_and_confidence_provenance(self, tmp_path):
+        ev = make_event(affected_companies=[make_company(sentiment_polarity="negative", sentiment_intensity=-0.6)])
+        ev.pop("confidence")
+        a = wj(tmp_path / "a.jsonl", [make_article()])
+        e = wj(tmp_path / "e.jsonl", [{"article_id": "17407", "output": {"events": [ev], "confidence": 0.75}}])
+        evaluate_files(a, e, tmp_path / "out", aliases_path=[ALIAS_CSV])
+        log = [json.loads(x) for x in (tmp_path / "out" / "audit_log.jsonl").read_text(encoding="utf-8").splitlines()]
+        [x] = [x for x in log if x.get("event") == "packet_evaluated"]
+        assert x["raw_company"]["sentiment_intensity"] == -0.6 and x["normalized_company"]["sentiment_intensity"] == 0.6
+        assert x["raw_event"]["affected_companies"][0]["sentiment_intensity"] == -0.6      # input never rewritten
+        assert x["intensity_transform"]["status"] == "normalized"
+        assert x["article_confidence"]["value"] == 0.75 and x["article_confidence"]["source"] == "article_field"
+        rep = json.loads((tmp_path / "out" / "evaluation_reports.json").read_text(encoding="utf-8"))["reports"][0]
+        assert rep["confidence_scope"] == "article" and rep["intensity_transform"]["original_intensity"] == -0.6
+
     def test_report_schema_documents_identifier_fields(self):
         from pathlib import Path
         root = Path(__file__).resolve().parents[3]
@@ -1790,6 +1945,9 @@ class TestG8AuditAndTraceability:
         schema = _schema("guardrail_evaluation_report.schema.json")
         packets = (packets_for()
                    + packets_for(make_event(confidence=7))
+                   + packets_for(company=make_company(sentiment_polarity="negative", sentiment_intensity=-0.4))
+                   + packets_for(company=make_company(sentiment_polarity="positive", sentiment_intensity=-0.4))
+                   + packets_for(output={"events": [make_event(time_horizon="unclear")], "confidence": 0.7})
                    + packets_for(output={"events": []})
                    + packets_for(output='{"events": [')
                    + packets_for(make_event(affected_companies=[]))
@@ -1936,6 +2094,30 @@ class TestLevel2Eligibility:
         md = (tmp_path / "out" / "evaluation_report.md").read_text(encoding="utf-8")
         assert "G5 Financial Logic is DISABLED" in md and "Direct-only" in md and "By news origin" not in md
 
+    def test_level2_receives_unsigned_intensity_article_confidence_and_unclear_horizon(self, tmp_path):
+        ev = make_event(time_horizon="unclear",
+                        affected_companies=[make_company(sentiment_polarity="negative", sentiment_intensity=-0.6)])
+        ev.pop("confidence")
+        a = wj(tmp_path / "a.jsonl", [make_article()])
+        e = wj(tmp_path / "e.jsonl", [{"article_id": "17407", "output": {"events": [ev], "confidence": 0.875}}])
+        res = evaluate_files(a, e, tmp_path / "out", aliases_path=[ALIAS_CSV])
+        assert [r.decision.value for r in res["reports"]] == ["PASS"]
+        [l2] = [json.loads(x) for x in (tmp_path / "out" / "level2_input.jsonl").read_text(encoding="utf-8").splitlines()]
+        v = l2["vector_9d"]
+        # the direction is applied once: D1 carries it, D2 is unsigned
+        assert v["D1_sentiment_polarity"] == "negative" and v["D2_sentiment_intensity"] == 0.6
+        assert l2["intensity_convention"] == "unsigned" and l2["confidence_scope"] == "article"
+        assert v["D6_confidence"] == 0.875 and v["D5_time_horizon"] == "unclear" == l2["event"]["time_horizon"]
+
+    def test_profile_input_convention_is_used_by_file_runs(self, tmp_path):
+        ev = make_event(affected_companies=[make_company(sentiment_polarity="negative", sentiment_intensity=0.6)])
+        a, e = inputs(tmp_path, events=[ev])
+        res = evaluate_files(a, e, tmp_path / "out", aliases_path=[ALIAS_CSV])
+        assert "polarity_sign_mismatch" in codes(res["reports"][0])          # production convention: signed
+        res = evaluate_files(a, e, tmp_path / "out2", aliases_path=[ALIAS_CSV],
+                             overrides={"schema_profiles": {"llm_poc_numeric": {"input_intensity_convention": "unsigned"}}})
+        assert res["reports"][0].decision == Decision.PASS
+
     def test_repeated_input_in_one_run_gives_one_level2_record_and_audited_rejection(self, cfg, tmp_path):
         art = make_article()
         (tmp_path / "a.jsonl").write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in (art, art)),
@@ -1977,6 +2159,17 @@ class TestLevel2Eligibility:
 # ===================================================================================================================
 class TestProductionSafetyAndIsolation:
     """Production safety: input provenance, Direct-only scope, config validation, CLI exit codes, run isolation."""
+
+    @pytest.mark.parametrize("prof", [{"confidence_scope": "event"}, {"input_intensity_convention": "auto"},
+                                      {"required_event_fields": ["event_type", "confidence"]}])
+    def test_config_keeps_the_v08_contract(self, prof):
+        with pytest.raises(ConfigError):
+            load_config(overrides={"schema_profiles": {"llm_poc_numeric": prof}})
+        cfg = load_config()
+        prof = cfg["schema_profiles"]["llm_poc_numeric"]
+        assert prof["time_horizons"] == ["short", "medium", "long", "unclear"]
+        assert prof["confidence_scope"] == "article" and prof["input_intensity_convention"] == "signed"
+        assert cfg["guardrails"]["G6_confidence"]["min_confidence"] == 0.5
 
     def test_config_validation(self):
         with pytest.raises(ConfigError):

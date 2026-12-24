@@ -77,6 +77,12 @@ def validate_config(cfg: Any) -> dict:
         _require(not legacy, f"profile {name}: event types {legacy} belong to the removed Indirect News path")
         _require(list(prof["impact_scopes"]) == ["firm_level"],
                  f"profile {name}: impact_scopes must be [firm_level] (Direct-only PoC)")
+        _require(prof.get("confidence_scope", "article") == "article",
+                 f"profile {name}: confidence_scope must be 'article' (one confidence per article, v0.8)")
+        _require("confidence" not in prof["required_event_fields"],
+                 f"profile {name}: confidence is article-level (v0.8), not a required event field")
+        _require(prof.get("input_intensity_convention", "signed") in ("signed", "unsigned"),
+                 f"profile {name}: input_intensity_convention must be signed or unsigned")
     g = cfg["guardrails"]
     _require(isinstance(g, dict), "guardrails must be a mapping")
     for key in GUARDRAIL_KEYS:

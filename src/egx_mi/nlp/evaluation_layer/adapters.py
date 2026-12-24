@@ -6,9 +6,13 @@ Upstream contracts (docs/nlp/evaluation_layer/README.md and schemas/):
 - Article record (preprocessing / Entity Layer): article_id, article_text (or title + body),
   published_at, effective_trade_date, collected_at, source, url, candidate company_ids.
 - Financial event-extraction output (Loop "Expected Output from the LLM"): raw {"events": [...]} or the
-  normalized record {"article_id", "events": [... impact_scope ...]}. Each event: event_type, event_status,
-  evidence_text, time_horizon, confidence, affected_companies[{company_id, sentiment_polarity,
-  sentiment_intensity}]. Python normalization sets impact_scope = firm_level; an empty events array is allowed.
+  normalized record {"article_id", "events": [... impact_scope ...]}, plus one article-level "confidence" (v0.8).
+  Each event: event_type, event_status, evidence_text, time_horizon (short | medium | long | unclear),
+  affected_companies[{company_id, sentiment_polarity, sentiment_intensity}]. Python normalization sets
+  impact_scope = firm_level; an empty events array is allowed.
+- v0.8 Record Integration transformations (audited, never silent): article_confidence() derives the one article
+  confidence; normalize_intensity() turns a validated signed intensity (JAIS convention) into the unsigned value
+  used inside the layer and at Level 2. Invalid values are never transformed: G1 reports them.
 - Laya (branch feat/laya-sentiment-pipeline, docs/nlp/laya/output_schema.md): one record per article.
 
 Scope boundary: Indirect News is outside the PoC. A record marked with another news type (news_type /
@@ -20,6 +24,7 @@ article_sentiment packet (with or without its Laya record). Nothing is corrected
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -35,6 +40,16 @@ NEWS_TYPE_KEYS = ("news_type", "news_origin")
 # Keys of the removed Indirect classification (Qwen relevance + scope). Their presence marks an Indirect record.
 INDIRECT_CLASSIFICATION_KEYS = ("relevance_score", "scope", "financial_scope")
 DIRECT_IMPACT_SCOPE = "firm_level"
+OFFICIAL_TOP_LEVEL_KEYS = ("events", "article_id", "confidence")
+CONFIDENCE_SCOPE = "article"
+
+
+def _finite(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _unit(x: Any) -> bool:
+    return _finite(x) and 0.0 <= float(x) <= 1.0
 
 
 def article_text(article: dict) -> str:
@@ -131,16 +146,107 @@ def normalize_event(ev: dict) -> dict:
     return out
 
 
+def article_confidence(parsed: Any, events: list) -> tuple[dict, list[ErrorItem], list[str]]:
+    """The one article-level confidence (v0.8 policy). -> (info, errors, flags).
+
+    * a top-level "confidence" is used directly when it is a finite number in [0, 1]; an invalid one is a G1 error
+      and is never replaced by event values;
+    * otherwise, when events carry confidence values, the article value is their arithmetic mean over DISTINCT events
+      (an event split over several companies counts once; an exact duplicate event counts once), computed only when
+      every distinct event has a valid value - incomplete or invalid event values are never averaged;
+    * otherwise no value exists: nothing is fabricated (G1 missing_required_field, G6 not evaluated).
+    Errors apply to the article's event packets only; an article with no events needs no LLM confidence."""
+    top = parsed.get("confidence") if isinstance(parsed, dict) else None
+    distinct, seen = [], set()
+    for i, ev in enumerate(events or []):
+        if isinstance(ev, dict):
+            k = _event_key(ev)
+            if k not in seen:
+                seen.add(k)
+                distinct.append((i, ev))
+    ev_vals = {i: ev.get("confidence") for i, ev in distinct if ev.get("confidence") is not None}
+    info = {"scope": CONFIDENCE_SCOPE, "value": None, "source": None, "article_field": top,
+            "event_values": {str(i): v for i, v in ev_vals.items()} or None, "n_distinct_events": len(distinct),
+            "n_event_values": len(ev_vals)}
+    errs: list[ErrorItem] = []
+    flags: list[str] = []
+    if top is not None:
+        if _unit(top):
+            info.update(value=float(top), source="article_field")
+            if ev_vals:
+                flags.append("event_confidence_ignored:article_confidence_used")
+        else:
+            errs.append(_g1("invalid_range", "confidence",
+                            f"article confidence={top!r} is not a finite number in [0, 1]"))
+    elif ev_vals:
+        bad = {i: v for i, v in ev_vals.items() if not _unit(v)}
+        if bad:
+            errs.append(_g1("invalid_range", "confidence",
+                            f"event confidence {bad} is not a finite number in [0, 1]: no article confidence is "
+                            "derived"))
+        elif len(ev_vals) < len(distinct):
+            missing = [i for i, _ in distinct if i not in ev_vals]
+            errs.append(_g1("missing_required_field", "confidence",
+                            f"article confidence is missing and events {missing} have no confidence: the mean of "
+                            f"{len(ev_vals)} of {len(distinct)} events is not computed"))
+        else:
+            info.update(value=sum(float(v) for v in ev_vals.values()) / len(ev_vals), source="event_mean")
+    elif distinct:
+        errs.append(_g1("missing_required_field", "confidence", "article-level confidence is missing"))
+    if not distinct:
+        if errs:               # no event to apply it to: reported as a flag only
+            flags.append("article_confidence_invalid_without_events")
+        errs = []
+    return info, errs, flags
+
+
+def normalize_intensity(comp: Any, convention: str = "signed") -> tuple[Any, dict | None, list[ErrorItem]]:
+    """Signed -> unsigned sentiment intensity (v0.8). -> (company used by the guardrails, transform record, errors).
+
+    Signed convention (JAIS): positive -> intensity in [0, 1], negative -> intensity in [-1, 0], neutral -> 0.
+    The original value is validated first; only a valid signed value consistent with its polarity is normalized
+    (abs). Missing, non-numeric, NaN / infinite, out-of-range (|x| > 1), polarity-sign contradictions and nonzero
+    neutral values are left unchanged, so that G1 reports them; a sign contradiction is G1 polarity_sign_mismatch.
+    The polarity is never changed. Unsigned convention: no transformation."""
+    if not isinstance(comp, dict) or "_raw" in comp:
+        return comp, None, []
+    x, pol = comp.get("sentiment_intensity"), comp.get("sentiment_polarity")
+    t = {"input_convention": convention, "method": "abs" if convention == "signed" else None,
+         "original_intensity": x, "normalized_intensity": x, "polarity": pol}
+    if convention != "signed":
+        return comp, {**t, "status": "not_applicable"}, []
+    if x is None:
+        return comp, {**t, "status": "not_normalized:missing"}, []
+    if not _finite(x):
+        return comp, {**t, "status": "not_normalized:invalid_value"}, []
+    if abs(float(x)) > 1.0:
+        return comp, {**t, "status": "not_normalized:out_of_range"}, []
+    if pol == "neutral":
+        if float(x) != 0.0:
+            return comp, {**t, "status": "not_normalized:nonzero_neutral"}, []
+        return dict(comp, sentiment_intensity=0.0), {**t, "normalized_intensity": 0.0, "status": "unchanged"}, []
+    if pol not in ("positive", "negative"):
+        return comp, {**t, "status": "not_normalized:invalid_polarity"}, []
+    if (pol == "positive" and x < 0) or (pol == "negative" and x > 0):
+        return comp, {**t, "status": "not_normalized:sign_contradiction"}, [_g1(
+            "polarity_sign_mismatch", "sentiment_intensity",
+            f"sentiment_intensity={x!r} contradicts polarity {pol!r} under the signed-intensity input convention")]
+    y = abs(float(x))
+    st = "normalized" if x < 0 else "unchanged"
+    return dict(comp, sentiment_intensity=y), {**t, "normalized_intensity": y, "status": st}, []
+
+
 def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[dict] = None,
                   versions: Optional[dict] = None, attempt_count: int = 0,
                   has_llm_output: bool = True, generation: Optional[dict] = None,
-                  envelope: Optional[dict] = None) -> list[PredictionPacket]:
+                  envelope: dict | None = None, intensity_convention: str = "signed") -> list[PredictionPacket]:
     """Record Integration for one Direct article.
 
     llm_output: raw {"events": [...]} or normalized {"article_id", "events"} (string or object).
     envelope: the extraction record around the output (metadata only; checked at the scope boundary).
     generation: extractor run metadata, e.g. Ollama done_reason / eval_count / num_predict.
     done_reason == "length" means the output hit the token budget: model_output_truncated (G1).
+    intensity_convention: convention of the incoming sentiment_intensity (profile input_intensity_convention).
     """
     versions = dict(versions or {})
     if laya_record:
@@ -176,11 +282,15 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         "integration_flags": flags_meta,
     }
 
-    def pk(kind, event_index=None, target=None, ev=None, comp=None, errors=None, cid=None, norm=None):
+    conf_info: dict | None = None
+
+    def pk(kind, event_index=None, target=None, ev=None, comp=None, errors=None, cid=None, norm=None, raw=None,
+           transform=None):
         return PredictionPacket(_pid(article_id, event_index, target, attempt_count), kind, article_id,
                                 company_id=cid, event_index=event_index, article=art, event=ev, company=comp,
                                 laya=laya_record, versions=versions, attempt_count=attempt_count,
-                                input_errors=list(errors or []), normalized_event=norm)
+                                input_errors=list(errors or []), normalized_event=norm,
+                                article_confidence=conf_info, raw_company=raw, intensity_transform=transform)
 
     if not has_llm_output:
         # Laya-only run: every article still yields one auditable record (missing Laya -> G1 missing_laya_record)
@@ -199,7 +309,7 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         e_, f_ = scope_boundary(parsed, "model output")
         art_errors += e_
         flags_meta += f_
-        extra = sorted(k for k in parsed if k not in ("events", "article_id") + NEWS_TYPE_KEYS
+        extra = sorted(k for k in parsed if k not in OFFICIAL_TOP_LEVEL_KEYS + NEWS_TYPE_KEYS
                        + INDIRECT_CLASSIFICATION_KEYS)
         if extra:
             flags_meta.append(f"output_extra_top_level_fields:{','.join(extra)}")
@@ -217,6 +327,9 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         return [pk("event_company", errors=art_errors + out_errors)]
 
     events = parsed["events"]
+    conf_info, conf_errors, conf_flags = article_confidence(parsed, events)
+    flags_meta += conf_flags
+    art_errors = art_errors + conf_errors
     packets: list[PredictionPacket] = []
     if not events:
         # An empty events array is allowed; the article-level record is always built so that a missing Laya output
@@ -248,8 +361,10 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         for comp, extra, occ in company_occurrences(companies, i):
             cid = comp.get("company_id") if isinstance(comp, dict) else None
             target = cid if occ == 1 else f"{cid}#{occ}"        # repeats get their own packet_id (audited apart)
-            packets.append(pk("event_company", i, target, ev, comp if isinstance(comp, dict) else {"_raw": comp},
-                              errs + extra, cid=cid, norm=norm))
+            raw = comp if isinstance(comp, dict) else {"_raw": comp}
+            used, transform, int_errs = normalize_intensity(raw, intensity_convention)
+            packets.append(pk("event_company", i, target, ev, used, errs + extra + int_errs, cid=cid, norm=norm,
+                              raw=raw, transform=transform))
     return packets
 
 

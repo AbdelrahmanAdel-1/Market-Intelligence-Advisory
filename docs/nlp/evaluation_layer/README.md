@@ -1,4 +1,4 @@
-# Evaluation & Guardrail Layer (v0.7, Direct-only PoC)
+# Evaluation & Guardrail Layer (v0.8, Direct-only PoC)
 
 The layer sits between NLP Level 1 and NLP Level 2. It evaluates **Direct Financial News only**; Indirect News is
 outside the current Proof of Concept.
@@ -18,8 +18,8 @@ Every evaluation unit gets exactly one decision: **PASS**, **REVIEW** or **REJEC
 | Item | Location |
 |---|---|
 | Code | `src/egx_mi/nlp/evaluation_layer/` |
-| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v0.7.0-direct-only-provisional`) |
-| Schemas | `schemas/` (contract `evaluation-layer-contract-v0.7.0`) |
+| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v0.8.0-direct-only-provisional`) |
+| Schemas | `schemas/` (contract `evaluation-layer-contract-v0.8.0`) |
 | Tests | `tests/nlp/evaluation_layer/` |
 
 ## Run
@@ -85,6 +85,43 @@ Every run records the reference data it used and the dependencies it lacked in `
 (`company_alias_reference` summary, `trading_calendar`, `official_holidays`, `company_resolver`, `company_master`,
 `missing_reference_data`). Reference paths come from the command line or the config, so no path is hard-coded.
 
+### Output contract (v0.8, approved)
+
+```json
+{"article_id": "21625", "confidence": 0.875,
+ "events": [{"event_type": "earnings", "event_status": "announced", "evidence_text": "...", "time_horizon": "unclear",
+             "affected_companies": [{"company_id": "EGXCO_...", "sentiment_polarity": "negative",
+                                     "sentiment_intensity": -0.6}]}]}
+```
+
+- **Confidence is article-level**: one top-level `confidence` per article.
+  - A valid top-level value (finite, in [0, 1]) is used directly. Event values, if also present, are ignored and the
+    unit is flagged `event_confidence_ignored:article_confidence_used`.
+  - Without it, the article value is the arithmetic mean of the event `confidence` values over **distinct events**
+    (an event with several companies counts once; an exact duplicate event counts once). The mean is computed only
+    when every distinct event has a valid value.
+  - Invalid (`invalid_range`) or incomplete / missing (`missing_required_field`) confidence is never averaged, replaced
+    or fabricated: every event unit of the article is REVIEW and G6 is `not_evaluated`.
+  - An article with no events needs no LLM confidence (an invalid one is only flagged).
+  - Reports carry `raw_confidence`, `confidence_scope: article` and `confidence_source` (`article_field` |
+    `event_mean` | null); `D6_confidence` is the article value. The G6 threshold is unchanged (0.5, provisional).
+- **`time_horizon`**: `short`, `medium`, `long` or `unclear`. `unclear` is a supported value, preserved as is in
+  reports and at Level 2 (`D5_time_horizon: "unclear"`); it is never converted into another horizon or a duration.
+  Level 2 consumers must handle it explicitly (for example, as "no horizon").
+- **`sentiment_intensity`** is **unsigned** in [0, 1] inside the layer and at Level 2; the direction is carried by
+  `sentiment_polarity` only. The input convention is `schema_profiles.<profile>.input_intensity_convention`:
+  - `signed` (production, JAIS): positive → [0, 1], negative → [-1, 0], neutral → 0. Record Integration validates the
+    original value and then normalizes it with `abs()`. Missing, non-numeric, NaN / infinite and out-of-range (|x| > 1)
+    values, nonzero neutral values and polarity-sign contradictions (`polarity_sign_mismatch`) are never normalized:
+    G1 reports them (REVIEW).
+  - `unsigned`: no transformation.
+  - The original signed value is kept in the audit log (`raw_company`, `intensity_transform`); reports carry
+    `intensity_transform`; `level2_input.jsonl` records state `intensity_convention: unsigned`, so Level 2 must not
+    apply the polarity sign a second time.
+- **`attempt_count`** in the extraction envelope means Loop-1 correction attempts already used for this prediction
+  (first pass: 0 or absent). It is **not** an upstream retry counter: with `attempt_count >= 2` a recoverable error is
+  REJECT `unresolved_prediction`.
+
 ### Rejected inputs (permanent protections)
 
 - **Non-genuine model output.** An input whose model id starts with an `input_provenance.rejected_model_markers` entry
@@ -104,8 +141,8 @@ Every run records the reference data it used and the dependencies it lacked in `
 | File | Content |
 |---|---|
 | `evaluation_reports.{json,csv,xlsx}` | one `GuardrailEvaluationReport` per unit (schema `schemas/guardrail_evaluation_report.schema.json`): `evaluation_id`, `packet_id`, `packet_occurrence`, per-guardrail status / errors / flags / details, `skipped_checks`, `decision`, `decision_reason`, `reason_type`, `enters_level2`, `vector_9d`, diagnostics, `versions`, config version and hash |
-| `level2_input.jsonl` | PASS units only, unique by `packet_id`: `run_id`, `packet_id`, `article_id`, `record_kind`, `company_id`, `canonical_company_id`, `event` (type, status, time horizon, `impact_scope: firm_level`, evidence level), `decision`, `vector_9d`, `evidence`, `versions` |
-| `audit_log.jsonl` | one line per event; `packet_evaluated` lines carry `evaluation_id`, `packet_id`, `packet_occurrence`, raw and normalized inputs, every guardrail result, errors, flags, decision and versions. Secrets are redacted and article text is omitted |
+| `level2_input.jsonl` | PASS units only, unique by `packet_id`: `run_id`, `packet_id`, `article_id`, `record_kind`, `company_id`, `canonical_company_id`, `event` (type, status, time horizon, `impact_scope: firm_level`, evidence level), `decision`, `vector_9d`, `confidence_scope`, `intensity_convention: unsigned`, `evidence`, `versions` |
+| `audit_log.jsonl` | one line per event; `packet_evaluated` lines carry `evaluation_id`, `packet_id`, `packet_occurrence`, raw and normalized inputs (`raw_company` with the original intensity, `normalized_company`, `intensity_transform`, `article_confidence`), every guardrail result, errors, flags, decision and versions. Secrets are redacted and article text is omitted |
 | `evaluation_metrics.json`, `evaluation_report.md` | label-free metrics with explicit denominators, plus label-based metrics when labels are given |
 | `run_manifest.json` | `run_id`, schema and config version and hash, inputs, `decision_cutoff`, `session_cutoff_local`, `market_timezone`, reference sources, `missing_reference_data`, `laya_required`, files written, the Level-2 file and its record count, decision counts |
 
@@ -114,11 +151,11 @@ Every run records the reference data it used and the dependencies it lacked in `
 | Dimension | Field |
 |---|---|
 | D1 | `D1_sentiment_polarity` |
-| D2 | `D2_sentiment_intensity` |
+| D2 | `D2_sentiment_intensity` (unsigned, [0, 1]; the direction is D1) |
 | D3 | `D3_event_type` |
 | D4 | `D4_impact_subject` |
-| D5 | `D5_time_horizon` |
-| D6 | `D6_confidence` (raw LLM confidence, **not calibrated**) |
+| D5 | `D5_time_horizon` (`short` / `medium` / `long` / `unclear`) |
+| D6 | `D6_confidence` (article-level raw LLM confidence, **not calibrated**) |
 | D7–D9 | `D7_positive_probability`, `D8_negative_probability`, `D9_neutral_probability` (Laya; empty when Laya is missing, never fabricated) |
 
 **Identifiers:**
@@ -135,12 +172,12 @@ Level 2 receives at most one record per `packet_id`.
 
 | | Responsibility | Fails on | Flags / never blocks |
 |---|---|---|---|
-| G1 schema + scope | official Direct contract, Laya contract, input provenance | required fields; event_type (13), event_status (7), time_horizon (3), polarity; confidence and intensity finite in [0,1]; neutral ⇔ 0.0; missing companies; invalid or truncated JSON; article_id mismatch; Laya probabilities / sum / argmax / aggregation / vote counts; `unsupported_news_scope`; `simulated_input_in_production`; `missing_laya_record` (empty events, or `laya_required`) | extra top-level fields |
+| G1 schema + scope | official Direct contract, Laya contract, input provenance | required fields; event_type (13), event_status (7), time_horizon (4, incl. `unclear`), polarity; article confidence and (normalized) intensity finite in [0,1]; `polarity_sign_mismatch`; neutral ⇔ 0.0; missing companies; invalid or truncated JSON; article_id mismatch; Laya probabilities / sum / argmax / aggregation / vote counts; `unsupported_news_scope`; `simulated_input_in_production`; `missing_laya_record` (empty events, or `laya_required`) | extra top-level fields |
 | G2 company/entity grounding | one company target | non-canonical or unresolved ID (`unknown`, `ambiguous`, `not_valid_as_of`), not in Company Master, not an Entity Layer candidate, not named in the article (`company_not_mentioned`), mention not verifiable (`company_mention_not_verifiable`) | company not named in the evidence |
 | G3 evidence | quotation from the original article | `exact` and `normalized` pass; `loose` / `segmented` / `approximate` fail with `evidence_not_verbatim`; `not_found` fails with `evidence_not_in_article` | non-exact pass level |
 | G4 independent signals | informational | — | `cross_model_agreement`, `laya_aggregation_agreement`, `laya_record_missing` |
 | G5 financial logic | **disabled** | not executed (`status: deferred`) | — |
-| G6 confidence | raw LLM confidence | confidence < `G6_confidence.min_confidence` (0.5, **provisional**, configurable) | Laya diagnostics. Raw confidence is self-reported, **not calibrated accuracy** (`calibration: none`) |
+| G6 confidence | raw article-level LLM confidence | article confidence < `G6_confidence.min_confidence` (0.5, **provisional**, configurable) | Laya diagnostics. Raw confidence is self-reported, **not calibrated accuracy** (`calibration: none`) |
 | G7 temporal & duplicates | timing, look-ahead, repeated signals | invalid or future `published_at`; after the decision cutoff; look-ahead or non-session `effective_trade_date`; `duplicate_article`; `duplicate_packet` | `calendar_uncertain`, `no_trading_calendar`, `published_after_session_close`, `date_only_publication`, `effective_date_session_unverified`, same story in another article |
 | G8 audit | logging | never | — |
 
@@ -306,7 +343,13 @@ G4 never affects the decision. Probabilities are never filled in.
    circulars before writing them to the database. Owner: Data team.
 4. **G6 threshold 0.5** is provisional. Calibration needs human labels.
 5. **Company Master validity windows.** Several historical names and tickers are unresolved (see the handoff).
-6. **Official schemas.** No Loop page defines Record Integration, the Evaluation Layer, NLP Level 2 inputs or the
+6. **Pipeline completeness (proposal, not implemented).** An empty `events` array cannot be told apart from events
+   dropped inside the extraction pipeline (v0.8 real-output evaluation: 41 of 124 empty JAIS outputs). Proposed
+   optional envelope metadata: `pipeline_completeness` = {`status`: complete | partial | events_dropped,
+   `candidate_events`, `emitted_events`, `dropped_events`, `drop_reasons` {reason: count}, `stage`}. If adopted it
+   would first be recorded and flagged only; any decision policy is a separate team decision. Owner: NLP lead + JAIS
+   owner.
+7. **Official schemas.** No Loop page defines Record Integration, the Evaluation Layer, NLP Level 2 inputs or the
    guardrail policies. The fields above are this layer's contract until the team publishes one.
 
 ## Laya diagnostics (`reliability.py`)

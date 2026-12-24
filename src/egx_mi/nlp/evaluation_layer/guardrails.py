@@ -95,8 +95,8 @@ def build_vector_9d(packet, cfg: dict) -> Optional[dict]:
     prof = active_profile(cfg)
     ev, comp, laya = packet.event or {}, packet.company or {}, packet.laya or {}
     pol = comp.get("sentiment_polarity")
-    raw_int = comp.get("sentiment_intensity")
-    conf = ev.get("confidence")
+    raw_int = comp.get("sentiment_intensity")          # normalized (unsigned) value of Record Integration
+    conf = (packet.article_confidence or {}).get("value") if packet.record_kind in EVENT_KINDS else None
     p = distribution(laya)
     return {
         "D1_sentiment_polarity": pol if pol in prof["sentiment_polarities"] else None,
@@ -169,9 +169,7 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     if "evidence_text" in ev and ev["evidence_text"] is not None and \
             (not isinstance(ev["evidence_text"], str) or not ev["evidence_text"].strip()):
         errs.append(_err("invalid_type", "E1", "evidence_text", "evidence_text must be a non-empty string"))
-    if "confidence" in ev and ev["confidence"] is not None and not in_unit_interval(ev["confidence"]):
-        errs.append(_err("invalid_range", "E1", "confidence",
-                         f"confidence={ev['confidence']!r} is not a finite number in [0, 1]", "critical"))
+    # confidence is article-level (v0.8): validated in Record Integration (adapters.article_confidence)
     comps = ev.get("affected_companies")
     if "affected_companies" in ev and comps is not None and not isinstance(comps, list):
         errs.append(_err("invalid_type", "E1", "affected_companies", "affected_companies must be an array", "critical"))
@@ -196,14 +194,17 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     pol = comp.get("sentiment_polarity")
     if pol is not None and pol not in prof["sentiment_polarities"]:
         errs.append(_err("invalid_category", "E1", "sentiment_polarity", f"sentiment_polarity={pol!r}"))
-    inten = comp.get("sentiment_intensity")
-    if inten is not None:
-        if not in_unit_interval(inten):
+    inten = comp.get("sentiment_intensity")       # after signed -> unsigned normalization (adapters)
+    sign_conflict = (packet.intensity_transform or {}).get("status") == "not_normalized:sign_contradiction"
+    if inten is not None and not sign_conflict:      # a sign contradiction is reported once (polarity_sign_mismatch)
+        if pol == "neutral" and is_finite_number(inten) and abs(float(inten)) <= 1.0 \
+                and float(inten) != prof.get("neutral_intensity", 0.0):
+            # a nonzero neutral value (also a negative one under the signed convention) is never normalized
+            errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
+                             f"neutral polarity requires intensity 0.0 (got {inten!r})"))
+        elif not in_unit_interval(inten):
             errs.append(_err("invalid_range", "E1", "sentiment_intensity",
                              f"sentiment_intensity={inten!r} is not a finite number in [0, 1]"))
-        elif pol == "neutral" and float(inten) != prof.get("neutral_intensity", 0.0):
-            errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
-                             "neutral polarity requires intensity 0.0"))
         elif pol in ("positive", "negative") and float(inten) == 0.0:
             errs.append(_err("polarity_intensity_mismatch", "E1", "sentiment_intensity",
                              "directional polarity requires intensity above 0.0"))
@@ -573,20 +574,22 @@ def g6_confidence(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             "threshold": gc["min_confidence"],
             "threshold_provisional": "guardrails.G6_confidence.min_confidence" in (cfg.get("provisional_values") or ()),
             "note": "raw LLM confidence is self-reported, not calibrated accuracy; diagnostics are informational"}
+    ci = packet.article_confidence or {}
+    diag.update(confidence_scope=ci.get("scope", "article"), confidence_source=ci.get("source"))
     if packet.record_kind not in EVENT_KINDS or packet.event is None:
         return _result("G6", "G6_confidence", cfg, [], status=S.NOT_APPLICABLE,
-                       details={**diag, "reason": "no LLM event confidence (Laya-only record)"})
-    conf = packet.event.get("confidence")
+                       details={**diag, "reason": "no LLM event prediction (Laya-only record)"})
+    conf = ci.get("value")       # one confidence per article (v0.8): given, or the mean over distinct events
     if not in_unit_interval(conf):
         return _result("G6", "G6_confidence", cfg, [], status=S.NOT_EVALUATED,
-                       details={**diag, "reason": "confidence invalid; see G1"})
+                       details={**diag, "reason": "no valid article-level confidence; see G1"})
     calibrated = float(conf)          # calibration: none -> identity; flagged as uncalibrated
     details = {**diag, "llm_confidence": float(conf), "raw_confidence": float(conf),
                "calibrated_confidence": calibrated, "calibrated": gc.get("calibration", "none") != "none"}
     errs = []
     if calibrated < gc["min_confidence"]:
         errs.append(_err("low_confidence", "E4", "confidence",
-                         f"confidence {calibrated:.3f} < provisional threshold {gc['min_confidence']}"))
+                         f"article confidence {calibrated:.3f} < provisional threshold {gc['min_confidence']}"))
     return _result("G6", "G6_confidence", cfg, errs, details=details)
 
 

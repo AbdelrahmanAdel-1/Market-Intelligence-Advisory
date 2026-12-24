@@ -146,6 +146,10 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
     temporal = sum(1 for r in reports for e in r.errors if e.code in TEMPORAL_CODES)
     dup = Counter(c for r in reports for c in [e.code for e in r.errors] + r.conflict_flags if c in DUPLICATE_SIGNALS)
     confs = [r.raw_confidence for r in reports if r.raw_confidence is not None]
+    # v0.8: confidence is article-level; one value per article (event units of an article share it)
+    art_conf = {str(r.article_id): r.raw_confidence for r in reports if r.raw_confidence is not None}
+    conf_src = Counter(r.confidence_source or "none" for r in reports if r.record_kind != "article_sentiment")
+    t_status = Counter((r.intensity_transform or {}).get("status") for r in reports if r.intensity_transform)
     lat = [x for x in (latencies_s or []) if isinstance(x, (int, float)) and math.isfinite(x)]
     passed = lambda rs: [r for r in rs if r.decision.value == "PASS"]  # noqa: E731
     return {
@@ -236,6 +240,9 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
         "error_classes": dict(sorted(classes.items())),
         "flags": dict(flags.most_common()),
         "confidence": _summary(confs),
+        "article_confidence": {**(_summary(list(art_conf.values())) or {}), "scope": "article",
+                               "n_articles": len(art_conf), "source_by_unit": dict(sorted(conf_src.items()))},
+        "intensity_transform_status": dict(sorted(t_status.items())),
         "latency_seconds": ({"n": len(lat), "mean": statistics.fmean(lat), "median": statistics.median(lat),
                              "max": max(lat)} if lat else None),
         "correction_success_rate": None,

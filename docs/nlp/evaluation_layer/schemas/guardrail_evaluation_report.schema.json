@@ -212,7 +212,8 @@
       "type": [
         "number",
         "null"
-      ]
+      ],
+      "description": "v0.8: the ONE article-level confidence (given, or the mean over distinct events); raw, uncalibrated."
     },
     "calibrated_confidence": {
       "type": [
@@ -288,7 +289,8 @@
             "null"
           ],
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1,
+          "description": "UNSIGNED intensity in [0, 1] (v0.8); the direction is D1 only."
         },
         "D2_sentiment_intensity_label": {
           "type": [
@@ -315,7 +317,15 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "enum": [
+            "short",
+            "medium",
+            "long",
+            "unclear",
+            null
+          ],
+          "description": "short | medium | long | unclear (v0.8: unclear is a supported value, never a duration)."
         },
         "D6_confidence": {
           "type": [
@@ -323,7 +333,8 @@
             "null"
           ],
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1,
+          "description": "v0.8: article-level LLM confidence (raw, not calibrated)."
         },
         "D7_positive_probability": {
           "type": [
@@ -361,7 +372,7 @@
       "type": "string"
     },
     "schema_version": {
-      "const": "evaluation-layer-contract-v0.7.0"
+      "const": "evaluation-layer-contract-v0.8.0"
     },
     "evaluated_at": {
       "type": [
@@ -404,6 +415,62 @@
       "type": [
         "number",
         "null"
+      ]
+    },
+    "confidence_scope": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "article",
+        null
+      ],
+      "description": "v0.8: scope of raw_confidence; always 'article' for event-company units, null for Laya-only records."
+    },
+    "confidence_source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "article_field",
+        "event_mean",
+        null
+      ],
+      "description": "v0.8: article_field (top-level confidence used directly), event_mean (arithmetic mean over distinct events, all valid) or null (no valid confidence; never fabricated)."
+    },
+    "intensity_transform": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8 Record Integration: input_convention (signed | unsigned), method (abs | null), original_intensity (as received), normalized_intensity (used by the layer and Level 2), polarity (unchanged), status (normalized | unchanged | not_applicable | not_normalized:<reason>).",
+      "properties": {
+        "input_convention": {
+          "enum": [
+            "signed",
+            "unsigned"
+          ]
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_intensity": {},
+        "normalized_intensity": {},
+        "polarity": {},
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "input_convention",
+        "original_intensity",
+        "normalized_intensity",
+        "status"
       ]
     }
   }

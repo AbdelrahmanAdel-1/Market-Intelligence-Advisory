@@ -52,7 +52,7 @@ from egx_mi.nlp.evaluation_layer.adapters import build_packets, index_by_article
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
 from egx_mi.nlp.evaluation_layer.company_identifiers import CompanyResolver
 from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher
-from egx_mi.nlp.evaluation_layer.config import ConfigError, load_config
+from egx_mi.nlp.evaluation_layer.config import ConfigError, active_profile, load_config
 from egx_mi.nlp.evaluation_layer.contracts import SCHEMA_VERSION
 from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.metrics import label_based_metrics, label_free_metrics
@@ -168,6 +168,7 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
             raise ValueError(f"--decision-cutoff {decision_cutoff!r} is not ISO-8601")
         ctx["decision_cutoff"] = cut
     packets, latencies, no_event = [], [], 0
+    convention = active_profile(cfg).get("input_intensity_convention", "signed")
     for art in articles:
         aid = str(art.get("article_id")) if isinstance(art, dict) else None
         ext = extractions.get(aid) if aid else None
@@ -181,7 +182,8 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
         gen = {k: ext.get(k) for k in ("done_reason", "eval_count", "num_predict") if ext and k in ext}
         ps = build_packets(art, ext.get("output") if ext else None, laya.get(aid) if aid else None, versions,
                            attempt, has_llm_output=bool(extractions_path), generation=gen,
-                           envelope={k: v for k, v in ext.items() if k != "output"} if ext else None) \
+                           envelope={k: v for k, v in ext.items() if k != "output"} if ext else None,
+                           intensity_convention=convention) \
             if (extractions_path or laya_path) else []
         if not ps:
             no_event += 1
@@ -227,6 +229,9 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                                      "record_kind": r.record_kind, "company_id": r.company_id,
                                      "canonical_company_id": r.canonical_company_id, "event": r.event,
                                      "decision": r.decision.value, "vector_9d": r.vector_9d,
+                                     # v0.8: D6 is the article confidence; D2 is UNSIGNED, the direction is D1 only
+                                     # (never apply the sign twice); D5 may be "unclear" (no duration).
+                                     "confidence_scope": r.confidence_scope, "intensity_convention": "unsigned",
                                      "evidence": r.evidence, "versions": r.versions},
                                     ensure_ascii=False, default=str) + "\n")
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
