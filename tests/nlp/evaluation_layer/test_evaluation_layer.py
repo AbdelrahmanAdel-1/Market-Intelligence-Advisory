@@ -18,15 +18,21 @@ from el_helpers import (
     ALIASES,
     CID,
     EVIDENCE,
+    JAIS,
+    TE,
     TEXT,
+    ScriptedProvider,
+    jais_envelope,
     make_article,
     make_company,
     make_event,
     make_laya,
     packets_for,
+    run_loop,
     without_mention_check,
 )
 
+from egx_mi.nlp.evaluation_layer import taxonomy as tx
 from egx_mi.nlp.evaluation_layer.adapters import build_packets
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger, redact
 from egx_mi.nlp.evaluation_layer.company_identifiers import AliasRow, CompanyResolver
@@ -37,7 +43,26 @@ from egx_mi.nlp.evaluation_layer.company_mentions import (
 )
 from egx_mi.nlp.evaluation_layer.config import ConfigError, load_config
 from egx_mi.nlp.evaluation_layer.contracts import SCHEMA_VERSION, Decision
+from egx_mi.nlp.evaluation_layer.correction import (
+    CorrectionResponse,
+    CrossModelCorrection,
+    ExternalQueueCorrectionProvider,
+    ProviderRegistry,
+    UnsupportedCorrectionProvider,
+)
+from egx_mi.nlp.evaluation_layer.error_analysis import (
+    analyze_article,
+    analyze_report,
+    correction_failure_patterns,
+    detect_patterns,
+)
 from egx_mi.nlp.evaluation_layer.evidence import match_evidence
+from egx_mi.nlp.evaluation_layer.feedback import validate_feedback_packet
+from egx_mi.nlp.evaluation_layer.feedback_repository import (
+    InMemoryFeedbackRepository,
+    JsonlFeedbackRepository,
+    SyntheticRecordRefused,
+)
 from egx_mi.nlp.evaluation_layer.financial_logic import (
     AMBIGUOUS,
     CONSISTENT,
@@ -63,6 +88,7 @@ from egx_mi.nlp.evaluation_layer.reliability import (
     validate_laya_record,
 )
 from egx_mi.nlp.evaluation_layer.reporting import write_reports
+from egx_mi.nlp.evaluation_layer.routing import route_article, route_batch, route_unit
 from egx_mi.nlp.evaluation_layer.run import (
     RUN_OUTPUT_FILES,
     OutputDirectoryInUse,
@@ -140,7 +166,7 @@ def agreeing_laya(label="positive"):
     p = {"positive": (0.7, 0.1, 0.2), "negative": (0.1, 0.7, 0.2), "neutral": (0.1, 0.2, 0.7)}[label]
     probs = dict(zip(("sentiment_positive_probability", "sentiment_negative_probability",
                       "sentiment_neutral_probability"), p))
-    m = lambda name: {**probs, "predicted_sentiment": label, "aggregation_method": name}  # noqa: E731
+    m = lambda name: {**probs, "predicted_sentiment": label, "aggregation_method": name}
     votes = {"positive": 0, "negative": 0, "neutral": 0}
     votes[label] = 1
     return make_laya(*p, predicted_sentiment=label, aggregation_method="token_count_weighted_mean", chunk_count=1,
@@ -2361,3 +2387,756 @@ class TestProductionSafetyAndIsolation:
         ev = [a for a in audit if a.get("event") == "packet_evaluated"]
         assert ev and any(e["code"] == "simulated_input_in_production" for e in ev[0]["errors"])
         assert ev[0]["input_provenance"]["kind"] == "simulated"
+
+
+# =============================================================================================== v0.9 Feedback Layer
+SRC = Path(__file__).resolve().parents[3] / "src" / "egx_mi" / "nlp" / "evaluation_layer"
+SCHEMAS = Path(__file__).resolve().parents[3] / "docs" / "nlp" / "evaluation_layer" / "schemas"
+GOOD = {"events": [make_event()], "confidence": 0.9}
+BAD_OUT = {"events": [make_event(event_status="maybe")], "confidence": 0.9}
+SHORT_EVIDENCE = "توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه"       # in TEXT, does not name the company
+
+
+def _out(**ev):
+    return {"events": [make_event(**ev)], "confidence": 0.9}
+
+
+def _fb_reports(cfg, ctx, output, article=None, envelope=None, laya="default"):
+    from egx_mi.nlp.evaluation_layer.loop1 import Loop1Orchestrator as L
+    orch = L(cfg, ctx, InMemoryFeedbackRepository(allow_synthetic=True), ProviderRegistry(), synthetic=True)
+    return orch.evaluate(article or make_article(), output, envelope or jais_envelope(output),
+                         make_laya() if laya == "default" else laya, 0)
+
+
+def _route(cfg, ctx, output, article=None, envelope=None, attempts_used=0, laya="default"):
+    reps = _fb_reports(cfg, ctx, output, article, envelope, laya)
+    aa = analyze_article(reps, output=output if isinstance(output, dict) else None, envelope=envelope, cfg=cfg)
+    return aa, route_article(aa, cfg=cfg, attempts_used=attempts_used)
+
+
+class TestErrorTaxonomy:
+    def test_every_emitted_error_code_is_catalogued(self):
+        import re
+        found = set()
+        for f in SRC.glob("*.py"):
+            s = f.read_text(encoding="utf-8")
+            found |= set(re.findall(r'_(?:err|g1)\(\s*"([a-z_]+)"', s))
+            found |= set(re.findall(r'out\.append\(\("([a-z_]+)"', s))
+            found |= set(re.findall(r'code = "([a-z_]+)" if', s)) | set(re.findall(r'else "([a-z_]+lookahead)"', s))
+        found |= {f"company_id_{s}" for s in ("ambiguous", "unknown", "invalid")}
+        assert len(found) > 50
+        missing = sorted(c for c in found if c not in tx.CATALOGUE)
+        assert not missing, missing
+
+    def test_six_categories_and_e6_is_secondary_only(self):
+        assert set(tx.CATEGORIES) == {"E1", "E2", "E3", "E4", "E5", "E6"}
+        cats = {e["category"] for e in tx.CATALOGUE.values()}
+        assert cats == {"E1", "E2", "E3", "E4", "E5"}           # E6 only from detect_patterns
+        assert all(e["default_route"] in tx.ROUTES for e in tx.CATALOGUE.values())
+        assert {r["code"] for r in tx.mapping_rows()} == set(tx.CATALOGUE)
+
+    def test_one_code_keeps_all_its_root_causes(self):
+        origins = {c["origin"] for c in tx.CATALOGUE["company_not_in_candidates"]["possible_root_causes"]}
+        assert origins == {"entity_layer", "originating_model", "reference_data", "attribution_policy"}
+
+    def test_unknown_code_and_flag_are_recorded_not_ignored(self):
+        e = tx.lookup("brand_new_guardrail_code")
+        assert e["unmapped"] and e["default_route"] == tx.HUMAN
+        assert tx.lookup_flag("brand_new_flag")["unmapped"]
+        assert tx.lookup_flag("legacy_news_type_field_ignored:model output")["route"] == tx.INFO
+
+    def test_e5_codes_are_terminal_and_infrastructure_is_upstream(self):
+        assert all(e["default_route"] == tx.TERMINAL for e in tx.CATALOGUE.values() if e["category"] == "E5")
+        assert tx.CATALOGUE["missing_model_output"]["default_route"] == tx.UPSTREAM
+
+
+class TestErrorAnalysisAndRouting:
+    def test_missing_model_output_is_infrastructure_routed_upstream(self, cfg, ctx):
+        env = jais_envelope(None, run_error="CUDA out of memory. Check the last stage")
+        aa, routes = _route(cfg, ctx, None, envelope=env)
+        e = aa["units"][0]["errors"][0]
+        assert (e["error_code"], e["suspected_origin"], e["root_cause_certainty"]) == \
+            ("missing_model_output", "generation_infrastructure", "confirmed")
+        assert routes[0]["primary_route"] == tx.UPSTREAM and not routes[0]["loop1_eligible"]
+        assert any("gpu_out_of_memory" in s for s in e["supporting_evidence"])
+
+    def test_model_contract_error_goes_to_loop1(self, cfg, ctx):
+        aa, routes = _route(cfg, ctx, _out(event_status="maybe"))
+        u = aa["units"][0]
+        assert u["categories"] == ["E1"] and u["errors"][0]["observed_value"] == "maybe"
+        assert routes[0]["primary_route"] == tx.LOOP1 and routes[0]["priority_rule"] == "P4"
+        assert routes[0]["decision"] == "REVIEW" and routes[0]["decision_unchanged"]
+
+    def test_model_without_correction_capability_goes_to_human(self, cfg, ctx):
+        env = jais_envelope(_out(event_status="maybe"), model_name="another-llm")
+        _, routes = _route(cfg, ctx, _out(event_status="maybe"), envelope=env)
+        assert routes[0]["primary_route"] == tx.HUMAN and routes[0]["priority_rule"] == "P4b"
+
+    def test_temporal_violation_is_terminal(self, cfg, ctx):
+        art = make_article(published_at="2030-01-01T10:00:00+02:00", effective_trade_date="2030-01-01")
+        aa, routes = _route(cfg, ctx, GOOD, article=art)
+        assert routes[0]["primary_route"] == tx.TERMINAL and "E5" in aa["units"][0]["categories"]
+
+    def test_candidate_omission_with_company_in_evidence_goes_upstream(self, cfg, ctx):
+        art = make_article(company_ids=[TE])
+        aa, routes = _route(cfg, {**ctx, "company_aliases": {**ALIASES, TE: ["المصرية للاتصالات"]}}, GOOD, article=art)
+        e = aa["units"][0]["errors"][0]
+        assert e["error_code"] == "company_not_in_candidates" and e["suspected_origin"] == "entity_layer"
+        assert routes[0]["primary_route"] == tx.UPSTREAM
+
+    def test_candidate_omission_without_evidence_support_goes_to_loop1(self, cfg, ctx):
+        art = make_article(company_ids=[TE])
+        out = _out(evidence_text=SHORT_EVIDENCE)
+        aa, routes = _route(cfg, {**ctx, "company_aliases": {**ALIASES, TE: ["المصرية للاتصالات"]}}, out, article=art)
+        e = aa["units"][0]["errors"][0]
+        assert e["suspected_origin"] == "originating_model" and e["root_cause_certainty"] == "probable"
+        assert "entity_layer" in e["alternative_origins"] and routes[0]["primary_route"] == tx.LOOP1
+
+    def test_ambiguous_mention_goes_to_human_verification(self, cfg, ctx):
+        amb = {CID: ["ابوقير"], TE: ["ابوقير"]}
+        aa, routes = _route(cfg, {**ctx, "company_aliases": amb}, GOOD)
+        e = aa["units"][0]["errors"][0]
+        assert e["error_code"] == "company_not_mentioned" and e["root_cause_certainty"] == "undetermined"
+        assert routes[0]["primary_route"] == tx.HUMAN
+
+    def test_low_confidence_is_e4_and_loop1(self, cfg, ctx):
+        aa, routes = _route(cfg, ctx, {"events": [make_event()], "confidence": 0.3})
+        assert aa["units"][0]["categories"] == ["E4"] and routes[0]["primary_route"] == tx.LOOP1
+
+    def test_invalid_confidence_is_e1_with_related_e4(self, cfg, ctx):
+        aa, _ = _route(cfg, ctx, {"events": [make_event()], "confidence": 1.7})
+        e = aa["units"][0]["errors"][0]
+        assert e["taxonomy_category"] == "E1" and e["related_categories"] == ["E4"]
+
+    def test_terminal_error_has_priority_over_correctable_errors(self, cfg, ctx):
+        out = {"events": [make_event(event_status="maybe")], "confidence": 0.9, "article_id": "other"}
+        _, routes = _route(cfg, ctx, out)
+        assert routes[0]["primary_route"] == tx.TERMINAL and routes[0]["decision"] == "REJECT"
+
+    def test_upstream_prerequisite_defers_loop1(self, cfg, ctx):
+        art = make_article(company_ids=[TE])
+        _, routes = _route(cfg, {**ctx, "company_aliases": {**ALIASES, TE: ["المصرية للاتصالات"]}},
+                           _out(event_status="maybe"), article=art)
+        assert routes[0]["primary_route"] == tx.UPSTREAM
+        assert any(s["route"] == tx.LOOP1 and "deferred" in s["reason"] for s in routes[0]["secondary_routes"])
+
+    def test_unknown_error_code_routes_to_human_and_is_recorded(self, cfg, ctx):
+        rep = _fb_reports(cfg, ctx, _out(event_status="maybe"))[0]
+        rep["errors"].append({"code": "brand_new_code", "error_class": "E3", "field": None, "message": "new",
+                              "severity": "major", "correctable": True, "guardrail": "G1"})
+        a = analyze_report(rep, cfg=cfg)
+        assert any(e["unmapped"] and e["taxonomy_category"] == "E3" for e in a["errors"])
+        assert route_unit(a, cfg=cfg)["primary_route"] == tx.HUMAN
+
+    def test_pass_routes_and_disagreement_stays_informational(self, cfg, ctx):
+        neg = _out(affected_companies=[make_company(sentiment_polarity="negative", sentiment_intensity=-0.6)])
+        aa, routes = _route(cfg, ctx, neg)          # Laya positive vs LLM negative
+        assert routes[0]["decision"] == "PASS" and routes[0]["primary_route"] == tx.DETERMINISTIC
+        assert any(o["flag"] == "laya_llm_opposite_direction" and not o["confirmed_error"]
+                   for o in aa["units"][0]["observations"])
+        _, r2 = _route(cfg, ctx, GOOD)
+        assert r2[0]["primary_route"] == tx.INFO
+
+    def test_budget_used_up_is_terminal(self, cfg, ctx):
+        _, routes = _route(cfg, ctx, _out(event_status="maybe"), attempts_used=2)
+        assert routes[0]["primary_route"] == tx.TERMINAL and "budget" in routes[0]["reason"]
+
+    def test_error_analysis_never_modifies_the_report(self, cfg, ctx):
+        rep = _fb_reports(cfg, ctx, _out(event_status="maybe"))[0]
+        before = json.dumps(rep, sort_keys=True, default=str)
+        a = analyze_report(rep, output=_out(event_status="maybe"), cfg=cfg)
+        assert json.dumps(rep, sort_keys=True, default=str) == before and a["modifies_prediction"] is False
+
+    def test_recurring_pattern_becomes_secondary_loop2_record(self, cfg, ctx):
+        def art_analysis(aid, n_needed):
+            env = jais_envelope(None, article_id=aid, run_error="CUDA out of memory")
+            reps = _fb_reports(cfg, ctx, None, article=make_article(article_id=aid), envelope=env)
+            return analyze_article(reps, envelope=env, cfg=cfg)
+        three = [art_analysis(a, 3) for a in ("1", "2", "3")]
+        routes, pats = route_batch(three, cfg=cfg)
+        assert len(pats) == 1 and pats[0]["category"] == "E6" and pats[0]["n_articles"] == 3
+        assert all(r["primary_route"] == tx.UPSTREAM and any(s["route"] == tx.LOOP2 for s in r["secondary_routes"])
+                   for r in routes)
+        assert detect_patterns(three[:2], 3) == []
+
+    def test_hidden_event_loss_needs_completeness_metadata(self, cfg, ctx):
+        empty = {"events": [], "confidence": 0.5}
+        pc = {"status": "events_dropped", "candidate_events": 1, "emitted_events": 0,
+              "dropped": [{"candidate_id": 1, "stage": "attribution", "reason": "attribution_validation_failed"}]}
+        aa, routes = _route(cfg, ctx, empty, envelope=jais_envelope(empty, pipeline_completeness=pc))
+        assert aa["completeness"]["hidden_event_loss"] and routes[0]["decision"] == "PASS"
+        assert any(s["route"] == tx.LOOP2 for s in routes[0]["secondary_routes"])
+        aa2, r2 = _route(cfg, ctx, empty)
+        assert aa2["completeness"]["available"] is False and not any(s["route"] == tx.LOOP2
+                                                                     for s in r2[0]["secondary_routes"])
+
+
+class TestFeedbackPacket:
+    def _packet(self, cfg, ctx, output, article=None):
+        _, repo, prov = run_loop(cfg, ctx, output, [GOOD], article=article)
+        return repo.records("feedback_packet")[0]["payload"]["packet"], prov
+
+    def test_packet_validates_against_schema_and_has_constraints(self, cfg, ctx):
+        js = pytest.importorskip("jsonschema")
+        two = {"events": [make_event(event_status="maybe"), make_event(event_type="earnings")], "confidence": 0.9}
+        p, prov = self._packet(cfg, ctx, two)
+        js.Draft202012Validator(json.loads((SCHEMAS / "feedback_packet.schema.json").read_text(encoding="utf-8"))
+                                ).validate(json.loads(json.dumps(p, default=str)))
+        assert validate_feedback_packet(p) == []
+        c = p["constraints"]
+        assert c["must_remain_unchanged"] == ["events[1]"] and c["allowed_company_candidates"] == [CID]
+        assert c["article_text_is_untrusted_data"] and not c["other_model_outputs_provided"]
+        assert c["temporal"]["published_at"] == make_article()["published_at"]
+        assert p["error_codes"] == ["invalid_category"] and p["correction_attempt_number"] == 1
+        assert "laya" not in json.dumps(p).lower().replace("laya-sentiment", "")
+        assert prov.calls[0].article_text == TEXT and TEXT not in json.dumps(p, ensure_ascii=False)
+
+    def test_attribution_instruction_does_not_dictate_a_company(self, cfg, ctx):
+        art = make_article(company_ids=[TE])
+        ctx2 = {**ctx, "company_aliases": {**ALIASES, TE: ["المصرية للاتصالات"]}}
+        _, repo, _ = run_loop(cfg, ctx2, _out(evidence_text=SHORT_EVIDENCE), [GOOD], article=art)
+        p = repo.records("feedback_packet")[0]["payload"]["packet"]
+        instr = " ".join(p["corrective_instructions"])
+        assert "verify the company-event relationship" in instr and TE not in instr.split("allowed_company")[0][-40:]
+        assert p["constraints"]["predetermined_values_provided"] is False
+
+    def test_validator_rejects_tampered_packets(self, cfg, ctx):
+        p, _ = self._packet(cfg, ctx, _out(event_status="maybe"))
+        bad = dict(p, correction_attempt_number=3, constraints=dict(p["constraints"], other_model_outputs_provided=True))
+        errs = validate_feedback_packet(bad)
+        assert any("attempt" in e for e in errs) and any("other_model" in e for e in errs)
+
+
+class TestFeedbackLoop1:
+    BAD = BAD_OUT
+
+    def test_first_correction_succeeds_and_reaches_level2(self, cfg, ctx):
+        out, _, prov = run_loop(cfg, ctx, self.BAD, [GOOD])
+        assert out["stop_reason"] == "passed" and out["attempts_used"] == 1 and len(prov.calls) == 1
+        assert list(out["final_decisions"].values()) == ["PASS"] and out["level2_units"]
+        assert out["original_prediction_unchanged"]
+
+    def test_partial_then_success(self, cfg, ctx):
+        two_bad = {"events": [make_event(event_status="maybe", time_horizon="soon")], "confidence": 0.9}
+        half = {"events": [make_event(time_horizon="soon")], "confidence": 0.9}
+        out, _, _ = run_loop(cfg, ctx, two_bad, [half, GOOD])
+        assert [a["outcome"] for a in out["attempts"]] == ["partial", "resolved"]
+        assert out["stop_reason"] == "passed" and out["attempts_used"] == 2
+
+    def test_no_progress_stops_and_rejects(self, cfg, ctx):
+        out, _, prov = run_loop(cfg, ctx, self.BAD, [self.BAD, GOOD])
+        assert out["stop_reason"] == "no_progress" and len(prov.calls) == 1
+        assert list(out["final_decisions"].values()) == ["REJECT"] and not out["level2_units"]
+
+    def test_both_attempts_fail_budget_exhausted(self, cfg, ctx):
+        worse = {"events": [make_event(event_status="maybe", time_horizon="soon")], "confidence": 0.9}
+        out, _, prov = run_loop(cfg, ctx, self.BAD, [worse, "{not json", GOOD])
+        assert [a["outcome"] for a in out["attempts"]] == ["regression", "invalid_response"]
+        assert out["stop_reason"] == "budget_exhausted" and len(prov.calls) == 2
+        assert list(out["final_decisions"].values()) == ["REJECT"]
+
+    def test_malformed_json_then_success(self, cfg, ctx):
+        out, _, _ = run_loop(cfg, ctx, self.BAD, ["{not json", GOOD])
+        assert [a["outcome"] for a in out["attempts"]] == ["invalid_response", "resolved"]
+        assert out["stop_reason"] == "passed"
+
+    def test_confidence_only_increase_is_not_progress(self, cfg, ctx):
+        low = {"events": [make_event()], "confidence": 0.3}
+        out, repo, _ = run_loop(cfg, ctx, low, [{"events": [make_event()], "confidence": 0.95}])
+        cmp = repo.records("comparison")[0]["payload"]
+        assert cmp["confidence_only_change"] and out["stop_reason"] == "no_progress"
+        assert list(out["final_decisions"].values()) == ["REJECT"]
+
+    def test_confidence_up_but_error_remains(self, cfg, ctx):
+        out, _, _ = run_loop(cfg, ctx, self.BAD, [dict(self.BAD, confidence=0.99)])
+        assert out["attempts"][0]["outcome"] == "no_progress"
+
+    def test_lower_confidence_but_valid_passes(self, cfg, ctx):
+        out, _, _ = run_loop(cfg, ctx, self.BAD, [dict(GOOD, confidence=0.6)])
+        assert out["stop_reason"] == "passed" and list(out["final_decisions"].values()) == ["PASS"]
+
+    def test_unrelated_event_modification_is_a_regression(self, cfg, ctx):
+        two = {"events": [make_event(event_status="maybe"), make_event(event_type="earnings")], "confidence": 0.9}
+        changed = {"events": [make_event(), make_event(event_type="earnings", event_status="approved")],
+                   "confidence": 0.9}
+        _, repo, _ = run_loop(cfg, ctx, two, [changed])
+        cmp = repo.records("comparison")[0]["payload"]
+        assert cmp["outcome"] == "regression" and cmp["unrelated_fields_modified"] == ["events[1].event_status"]
+
+    def test_dependent_fields_may_change_with_the_target(self, cfg, ctx):
+        art = make_article(company_ids=[CID, TE])
+        ctx2 = {**ctx, "company_aliases": {**ALIASES, TE: ["المصرية للاتصالات"]}}
+        wrong = _out(evidence_text=SHORT_EVIDENCE, affected_companies=[make_company(company_id=TE)])
+        art = make_article(company_ids=[CID])
+        fixed = _out(affected_companies=[make_company(sentiment_intensity=0.5)])
+        out, repo, _ = run_loop(cfg, ctx2, wrong, [fixed], article=art)
+        cmp = repo.records("comparison")[0]["payload"]
+        assert out["stop_reason"] == "passed" and not cmp["unrelated_fields_modified"]
+        assert "events[0].evidence_text" in cmp["dependent_fields_modified"]
+
+    def test_new_error_introduced_is_rejected_and_original_kept(self, cfg, ctx):
+        out, _, _ = run_loop(cfg, ctx, self.BAD, [_out(time_horizon="soon"), GOOD])
+        assert out["attempts"][0]["outcome"] == "regression" and not out["attempts"][0]["accepted"]
+        assert out["stop_reason"] == "passed" and out["attempts_used"] == 2
+
+    @pytest.mark.parametrize("exc,stop", [(RuntimeError("boom"), "provider_failure"), (TimeoutError("slow"), "timeout")])
+    def test_provider_failure_and_timeout_stay_review(self, cfg, ctx, exc, stop):
+        out, _, _ = run_loop(cfg, ctx, self.BAD, [exc])
+        assert out["stop_reason"] == stop and list(out["final_decisions"].values()) == ["REVIEW"]
+
+    def test_failed_provider_call_consumes_the_attempt_it_records(self, cfg, ctx):
+        out, repo, _ = run_loop(cfg, ctx, self.BAD, [RuntimeError("boom")])
+        assert out["attempts_used"] == 1 == repo.attempts_used(out["lineage_id"])
+
+    def test_correcting_an_invalid_confidence_value_is_progress(self, cfg, ctx):
+        out, repo, _ = run_loop(cfg, ctx, {"events": [make_event()], "confidence": 1.7}, [GOOD])
+        cmp = repo.records("comparison")[0]["payload"]
+        assert cmp["confidence_only_change"] and cmp["outcome"] == "resolved" and out["stop_reason"] == "passed"
+
+    def test_repeated_unsuccessful_correction_becomes_an_e6_candidate(self):
+        outs = [{"article_id": a, "stop_reason": "no_progress", "targeted_codes": ["invalid_category"]} for a in "123"]
+        pats = correction_failure_patterns(outs, 3)
+        assert len(pats) == 1 and pats[0]["pattern"] == "repeated_unsuccessful_correction" and pats[0]["route"] == tx.LOOP2
+        assert correction_failure_patterns(outs[:2], 3) == []
+
+    def test_unsupported_or_missing_provider(self, cfg, ctx):
+        prov = UnsupportedCorrectionProvider(JAIS, "no corrective interface")
+        out, _, _ = run_loop(cfg, ctx, self.BAD, provider=prov)
+        assert out["stop_reason"] == "unsupported_capability" and out["attempts_used"] == 0
+        out2, _, _ = run_loop(cfg, ctx, self.BAD, providers=ProviderRegistry())
+        assert out2["stop_reason"] == "provider_unavailable"
+        assert list(out2["final_decisions"].values()) == ["REVIEW"]
+
+    def test_cross_model_correction_is_refused(self, cfg, ctx):
+        with pytest.raises(CrossModelCorrection):
+            ProviderRegistry({JAIS: ScriptedProvider([GOOD], model_name="qwen3")})
+        resp = CorrectionResponse("ok", output=GOOD, model_name="qwen3")
+        out, _, _ = run_loop(cfg, ctx, self.BAD, [resp])
+        assert out["stop_reason"] == "integrity_violation" and list(out["final_decisions"].values()) == ["REJECT"]
+
+    def test_correction_using_later_information_is_an_integrity_violation(self, cfg, ctx):
+        prov = ScriptedProvider([GOOD], metadata={"context_max_published_at": "2022-01-01T10:00:00+02:00"})
+        out, _, _ = run_loop(cfg, ctx, self.BAD, provider=prov)
+        assert out["stop_reason"] == "integrity_violation" and not out["level2_units"]
+
+    def test_terminal_and_upstream_errors_prevent_correction(self, cfg, ctx):
+        out, _, prov = run_loop(cfg, ctx, dict(self.BAD, article_id="other"), [GOOD])
+        assert out["stop_reason"] == "terminal_error" and not prov.calls
+        env = jais_envelope(None, run_error="CUDA out of memory")
+        out2, _, prov2 = run_loop(cfg, ctx, None, [GOOD], envelope=env)
+        assert out2["stop_reason"] == "no_loop1_route" and not prov2.calls
+        assert list(out2["final_decisions"].values()) == ["REVIEW"]
+
+    def test_budget_cannot_be_reset_by_a_new_prediction(self, cfg, ctx):
+        repo = InMemoryFeedbackRepository(allow_synthetic=True)
+        run_loop(cfg, ctx, self.BAD, [self.BAD.copy() | {"confidence": 0.8}], repo=repo)   # one attempt used
+        out, _, prov = run_loop(cfg, ctx, self.BAD, [_out(time_horizon="soon"), GOOD], repo=repo)
+        assert out["attempts_used"] == 2 and len(prov.calls) == 1            # only one attempt left
+        out3, _, prov3 = run_loop(cfg, ctx, self.BAD, [GOOD], repo=repo)
+        assert not prov3.calls and out3["stop_reason"] == "budget_exhausted"
+        assert list(out3["final_decisions"].values()) == ["REJECT"]
+
+    def test_original_and_corrected_are_separately_auditable(self, cfg, ctx):
+        bad = json.loads(json.dumps(self.BAD))
+        _, repo, _ = run_loop(cfg, ctx, bad, [GOOD])
+        assert bad == self.BAD                                               # original object never modified
+        ev = repo.records("evaluation")[0]["payload"]
+        re_ = repo.records("re_evaluation")[0]["payload"]
+        assert ev["original_prediction"] == self.BAD and ev["reports"][0]["attempt_count"] == 0
+        assert re_["reports"][0]["attempt_count"] == 1 and re_["reports"][0]["packet_id"].endswith("|a1")
+        assert set(re_["reports"][0]["guardrail_status"]) == {f"G{i}" for i in range(1, 9)}   # full G1-G8
+        assert repo.records("correction_attempt")[0]["payload"]["corrected_output"] == GOOD
+
+    def test_multiple_recoverable_errors_are_corrected_together(self, cfg, ctx):
+        two = {"events": [make_event(event_status="maybe"), make_event(event_type="earnings", time_horizon="soon")],
+               "confidence": 0.9}
+        fixed = {"events": [make_event(), make_event(event_type="earnings")], "confidence": 0.9}
+        out, repo, prov = run_loop(cfg, ctx, two, [fixed])
+        p = repo.records("feedback_packet")[0]["payload"]["packet"]
+        assert len(prov.calls) == 1 and len(p["targets"]) == 2 and out["stop_reason"] == "passed"
+
+    def test_external_queue_provider_never_fabricates(self, cfg, ctx, tmp_path):
+        q = tmp_path / "queue.jsonl"
+        out, _, _ = run_loop(cfg, ctx, self.BAD, provider=ExternalQueueCorrectionProvider(JAIS, q))
+        assert out["stop_reason"] == "pending_external" and out["attempts_used"] == 0
+        req = json.loads(q.read_text(encoding="utf-8").splitlines()[0])
+        assert req["article_text"] == TEXT and req["feedback_packet"]["error_codes"] == ["invalid_category"]
+        (tmp_path / "resp.jsonl").write_text(json.dumps({"request_id": req["request_id"], "status": "ok",
+                                                         "output": GOOD, "model_name": JAIS}) + "\n", encoding="utf-8")
+        prov = ExternalQueueCorrectionProvider(JAIS, q, tmp_path / "resp.jsonl")
+        out2, _, _ = run_loop(cfg, ctx, self.BAD, provider=prov)
+        assert out2["stop_reason"] == "passed"
+
+
+class TestFeedbackRepositoryAndIsolation:
+    def test_synthetic_records_refused_by_production_repository(self, cfg, ctx):
+        with pytest.raises(SyntheticRecordRefused):
+            run_loop(cfg, ctx, TestFeedbackLoop1.BAD, [GOOD], repo=InMemoryFeedbackRepository())
+
+    def test_records_are_unverified_and_never_training_labels(self, cfg, ctx):
+        _, repo, _ = run_loop(cfg, ctx, TestFeedbackLoop1.BAD, [GOOD])
+        recs = repo.records()
+        assert recs and all(r["verification_status"] == "unverified" and r["training_label_eligible"] is False
+                            for r in recs)
+        assert TEXT not in json.dumps([r["payload"] for r in recs], ensure_ascii=False)
+
+    def test_jsonl_repository_keeps_the_budget_across_restarts(self, cfg, ctx, tmp_path):
+        p = tmp_path / "fb.jsonl"
+        run_loop(cfg, ctx, TestFeedbackLoop1.BAD, [_out(time_horizon="soon"), _out(time_horizon="soon")],
+                 repo=JsonlFeedbackRepository(p, allow_synthetic=True))
+        out, _, prov = run_loop(cfg, ctx, TestFeedbackLoop1.BAD, [GOOD],
+                                repo=JsonlFeedbackRepository(p, allow_synthetic=True))
+        assert not prov.calls and out["stop_reason"] == "budget_exhausted"
+
+    def test_synthetic_provenance_never_reaches_level2_in_production(self, cfg, ctx):
+        repo = InMemoryFeedbackRepository(allow_synthetic=True)
+        env = jais_envelope(TestFeedbackLoop1.BAD, provenance={"kind": "synthetic", "case": "x"})
+        out, _, prov = run_loop(cfg, ctx, TestFeedbackLoop1.BAD, [GOOD], envelope=env, repo=repo)
+        assert not prov.calls and out["stop_reason"] == "terminal_error" and not out["level2_units"]
+        assert list(out["final_decisions"].values()) == ["REJECT"]
+
+    def test_config_validation_of_the_feedback_layer(self):
+        with pytest.raises(ConfigError):
+            load_config(overrides={"decision": {"max_correction_attempts": 3}})
+        with pytest.raises(ConfigError):
+            load_config(overrides={"feedback_layer": {"min_pattern_occurrences": 0}})
+        cfg = load_config()
+        assert cfg["feedback_layer"]["correction_capabilities"][JAIS]["supports_correction"] is True
+        assert cfg["feedback_layer"]["correction_capabilities"]["convaiinnovations/laya-multilingual"][
+            "supports_correction"] is False
+
+
+# =============================================================================================== v1.0 Loop 2, G, H, API
+from egx_mi.nlp.evaluation_layer import fine_tuning as ft
+from egx_mi.nlp.evaluation_layer import loop2 as l2
+from egx_mi.nlp.evaluation_layer import prompt_optimization as po
+from egx_mi.nlp.evaluation_layer import release as rel
+from egx_mi.nlp.evaluation_layer.error_analysis import (
+    analyze_completeness,
+    generation_failure_type,
+)
+
+
+def _repo_with(cfg, ctx, outputs, script=None, *, envelopes=None, synthetic=True):
+    """One lineage per output (article ids 1..n) in one isolated repository."""
+    repo = InMemoryFeedbackRepository(allow_synthetic=True)
+    for i, o in enumerate(outputs, 1):
+        a = str(i)
+        env = (envelopes or {}).get(a) or jais_envelope(o, article_id=a)
+        run_loop(cfg, ctx, o, list(script or []), article=make_article(article_id=a), laya=make_laya(article_id=a),
+                 repo=repo, envelope=env)
+    return repo
+
+
+def _label(i, src="gold", status="verified", day="2021-09-01", **kw):
+    r = {"example_id": f"x{i}", "article_id": str(i), "published_at": f"{day}T10:00:00+02:00",
+         "input": {"article_text": f"text {i}"}, "target_output": GOOD, "label_source": src,
+         "verification": {"status": status, "verified_by": "analyst"}, "provenance": {"kind": "real"}}
+    r.update(kw)
+    return r
+
+
+class TestGenerationFailuresAndCompleteness:
+    @pytest.mark.parametrize("err,kind", [("CUDA out of memory. Check the last stage", "gpu_out_of_memory"),
+                                          ("The saved event and company evidence exceed the sentiment input cap.",
+                                           "input_length_limit"), ("disk full", "other_infrastructure_failure")])
+    def test_generation_failure_types(self, err, kind):
+        assert generation_failure_type(err) == kind
+
+    def test_legitimate_filtering_is_not_hidden_loss(self):
+        pc = {"status": "events_dropped", "candidate_events": 1, "emitted_events": 0,
+              "dropped": [{"stage": "attribution", "reason": "not_linked"}]}
+        c = analyze_completeness({"pipeline_completeness": pc})
+        assert c["hidden_event_loss"] is False and c["classification"] == "legitimately_filtered"
+
+    def test_failure_drop_is_hidden_loss_and_source_is_kept(self):
+        pc = {"status": "partial", "candidate_events": 2, "emitted_events": 1, "source": "offline_trace_derived",
+              "dropped": [{"stage": "attribution", "reason": "attribution_validation_failed"}]}
+        c = analyze_completeness({"pipeline_completeness": pc})
+        assert c["hidden_event_loss"] and c["metadata_source"] == "offline_trace_derived"
+
+    def test_invalid_or_absent_metadata_is_never_inferred(self):
+        assert analyze_completeness({})["hidden_event_loss"] is None
+        bad = analyze_completeness({"pipeline_completeness": {"status": "maybe"}})
+        assert bad["available"] is False and bad["invalid_metadata"]
+
+    def test_unknown_drop_reason_is_undetermined(self):
+        pc = {"status": "events_dropped", "candidate_events": 1, "emitted_events": 0,
+              "dropped": [{"stage": "x", "reason": "something_new"}]}
+        c = analyze_completeness({"pipeline_completeness": pc})
+        assert c["classification"] == "undetermined" and c["hidden_event_loss"] is False
+
+
+class TestFeedbackLoop2:
+    def test_pattern_has_denominator_frequency_versions_and_evidence(self, cfg, ctx):
+        repo = _repo_with(cfg, ctx, [None] * 3 + [GOOD], envelopes={
+            str(i): jais_envelope(None, article_id=str(i), run_error="CUDA out of memory") for i in (1, 2, 3)})
+        res = l2.analyze_patterns(repo.records(), cfg, include_synthetic=True)
+        (p,) = res["patterns"]
+        assert (p["pattern"], p["distinct_articles"], p["applicable_denominator"]) == ("recurring_generation_failure", 3, 4)
+        assert p["frequency"] == 0.75 and p["model_name"] == JAIS and p["representative_evidence"]
+        assert p["status"] == "candidate" and p["improvement"]["target"] == "infrastructure"
+
+    def test_synthetic_records_are_excluded_by_default(self, cfg, ctx):
+        repo = _repo_with(cfg, ctx, [BAD_OUT] * 3, [BAD_OUT] * 3)
+        assert l2.analyze_patterns(repo.records(), cfg)["patterns"] == []
+        assert l2.ingest(repo.records())["record_counts"]["synthetic_excluded"] > 0
+
+    def test_threshold_is_configurable(self, cfg, ctx):
+        repo = _repo_with(cfg, ctx, [BAD_OUT] * 3, [BAD_OUT] * 3)
+        assert l2.analyze_patterns(repo.records(), cfg, include_synthetic=True)["patterns"]
+        cfg["feedback_layer"]["loop2"]["pattern_min_distinct_articles"] = 4
+        res = l2.analyze_patterns(repo.records(), cfg, include_synthetic=True)
+        assert not res["patterns"] and res["below_threshold"]
+
+    def test_model_pattern_goes_to_component_g_and_failed_corrections_are_grouped(self, cfg, ctx):
+        repo = _repo_with(cfg, ctx, [BAD_OUT] * 3, [BAD_OUT] * 3)            # no progress in every lineage
+        pats = {p["pattern"]: p for p in l2.analyze_patterns(repo.records(), cfg, include_synthetic=True)["patterns"]}
+        assert pats["recurring_structural_failure"]["improvement"]["target"] == "component_g"
+        rc = pats["repeated_unsuccessful_correction"]
+        assert rc["applicable_denominator"] == 3 and rc["error_codes"] == {"invalid_category": 3}
+
+    @pytest.mark.parametrize("origin,target", [("generation_infrastructure", "infrastructure"),
+                                               ("entity_layer", "entity_layer"), ("reference_data", "reference_data"),
+                                               ("laya_model", "upstream_model_owner"), ("unknown", "evaluation_layer"),
+                                               ("undetermined", "human_verification")])
+    def test_non_model_patterns_never_reach_g_or_h(self, origin, target):
+        p = {"pattern": "recurring_structural_failure", "responsible_component": origin, "pattern_key": "k",
+             "root_cause_certainty": "confirmed", "status": "verified"}
+        r = l2.improvement_route(p, {"rejected_g_patterns": {"k"}, "eligible_training_examples": 100})
+        assert r["target"] == target
+
+    def test_low_confidence_is_monitoring_and_h_needs_verified_pattern_and_data(self):
+        base = {"responsible_component": "originating_model", "pattern_key": "k", "root_cause_certainty": "probable"}
+        assert l2.improvement_route({**base, "pattern": "recurring_low_confidence"})["target"] == "monitoring_only"
+        p = {**base, "pattern": "recurring_structural_failure", "status": "candidate"}
+        assert l2.improvement_route(p)["target"] == "component_g"
+        blocked = l2.improvement_route(p, {"rejected_g_patterns": {"k"}, "eligible_training_examples": 0})
+        assert blocked["target"] == "component_h" and blocked["blocked"]
+        ok = l2.improvement_route({**p, "status": "verified"}, {"rejected_g_patterns": {"k"}, "eligible_training_examples": 9})
+        assert ok["target"] == "component_g_and_h"
+
+    def test_human_verification_marks_a_pattern_verified(self, cfg, ctx):
+        repo = _repo_with(cfg, ctx, [BAD_OUT] * 3, [BAD_OUT] * 3)
+        p0 = l2.analyze_patterns(repo.records(), cfg, include_synthetic=True)["patterns"][0]
+        ver = [{"pattern_key": p0["pattern_key"], "verification_status": "verified", "verified_by": "analyst"}]
+        p1 = l2.analyze_patterns(repo.records(), cfg, include_synthetic=True, verifications=ver)["patterns"][0]
+        assert p0["status"] == "candidate" and p1["status"] == "verified"
+
+    def test_prompt_version_specific_pattern_is_flagged(self, cfg, ctx):
+        envs = {str(i): jais_envelope(BAD_OUT if i <= 3 else GOOD, article_id=str(i),
+                                      prompt_version="p-old" if i <= 3 else "p-new") for i in range(1, 7)}
+        repo = _repo_with(cfg, ctx, [BAD_OUT] * 3 + [GOOD] * 3, [GOOD] * 3, envelopes=envs)
+        cfg["feedback_layer"]["loop2"]["pattern_min_distinct_articles"] = 2
+        res = l2.analyze_patterns(repo.records(), cfg, include_synthetic=True)
+        assert {p["prompt_version"] for p in res["patterns"]} == {"p-old"}
+        assert set(res["temporal_trends"]) == {"2021-09"}
+
+
+class TestComponentGAndRelease:
+    def _pattern(self, cfg, ctx):
+        repo = _repo_with(cfg, ctx, [BAD_OUT] * 3, [BAD_OUT] * 3)
+        return next(p for p in l2.analyze_patterns(repo.records(), cfg, include_synthetic=True)["patterns"]
+                    if p["pattern"] == "recurring_structural_failure")
+
+    def test_proposal_fields_and_ineligible_patterns(self, cfg, ctx):
+        p = self._pattern(cfg, ctx)
+        prop = po.build_proposal(p, current_prompt_version="p")
+        for k in ("pattern_id", "current_prompt_version", "identified_problem", "supporting_evidence",
+                  "proposed_modification", "expected_benefit", "potential_risks", "affected_component",
+                  "required_validation", "candidate_prompt_version"):
+            assert prop[k]
+        with pytest.raises(po.NotEligible):
+            po.build_proposal({**p, "improvement": {"target": "infrastructure"}}, current_prompt_version="p")
+
+    def test_candidate_never_replaces_the_production_prompt(self, cfg, ctx, tmp_path):
+        reg = rel.VersionRegistry("prompt", tmp_path / "prompts.json")
+        reg.register("p", status="stable")
+        prop = po.build_proposal(self._pattern(cfg, ctx), current_prompt_version="p", registry=reg)
+        po.register_candidate(reg, prop)
+        assert reg.stable == "p" and reg.get("p-g1")["status"] == "candidate"
+        with pytest.raises(rel.ReleaseRefused):
+            reg.promote("p-g1")
+        assert rel.VersionRegistry("prompt", tmp_path / "prompts.json").stable == "p"     # persisted
+
+    def test_simulated_evaluation_stays_pending(self, cfg, ctx):
+        reg = rel.VersionRegistry("prompt")
+        reg.register("p", status="stable")
+        prop = po.build_proposal(self._pattern(cfg, ctx), current_prompt_version="p", registry=reg)
+        po.register_candidate(reg, prop)
+        arts = [{"article_id": f"v{i}", "published_at": "2023-01-01T10:00:00+02:00"} for i in range(60)]
+        mock = lambda v, a: {"reports": [{"article_id": x["article_id"], "decision": "PASS", "errors": []} for x in a]}
+        d = po.evaluate_candidate(reg, prop, run_version=mock, validation_articles=arts, reference_cutoff="2022-01-01",
+                                  evaluation_kind="simulated", labels=None)
+        assert d["decision"] == "pending" and reg.stable == "p"
+
+    def test_validation_set_must_be_independent_and_later(self):
+        arts = [{"article_id": str(i), "published_at": "2021-09-01"} for i in range(60)]
+        v = rel.check_validation_set(arts, reference_cutoff="2021-10-01", excluded_article_ids={"1"})
+        assert not v["independent"] and not v["temporally_separated"] and not v["valid"]
+
+    def test_release_rules(self):
+        val = {"valid": True}
+        base = {"macro_f1": 0.60, "model_error_rate": 0.10, "output_validity_rate": 0.9}
+        assert rel.decide_release(base, {**base, "macro_f1": 0.65}, val)["decision"] == "release"
+        assert rel.decide_release(base, {**base, "model_error_rate": 0.05, "macro_f1": None}, val)["decision"] == "pending"
+        fewer_errors_worse_f1 = {**base, "model_error_rate": 0.02, "macro_f1": 0.55}
+        assert rel.decide_release(base, fewer_errors_worse_f1, val, target_metrics=("model_error_rate",))["decision"] == "reject"
+        assert rel.decide_release(base, dict(base), val)["decision"] == "reject"        # no improvement
+
+    def test_promotion_and_rollback(self, tmp_path):
+        reg = rel.VersionRegistry("model", tmp_path / "m.json")
+        reg.register("m1", status="stable")
+        reg.register("m2", parent="m1")
+        reg.record_decision("m2", {"decision": "release"})
+        reg.promote("m2")
+        assert reg.stable == "m2" and reg.rollback() == "m1" and reg.get("m2")["status"] == "rolled_back"
+        with pytest.raises(rel.ReleaseRefused):
+            reg.rollback()
+
+
+class TestComponentH:
+    @pytest.mark.parametrize("rec,reason", [
+        (_label(1, provenance={"kind": "synthetic"}), "synthetic_or_non_genuine"),
+        (_label(1, provenance={}), "missing_provenance"),
+        (_label(1, src="jais_prediction"), "unverified_source"),
+        (_label(1, src="laya_prediction"), "unverified_source"),
+        (_label(1, src="loop1_correction"), "unverified_source"),
+        (_label(1, src="guardrail_pass"), "unverified_source"),
+        (_label(1, src="silver", status="verified"), "silver_without"),
+        (_label(1, status="unverified"), "gold_without"),
+        (_label(1, label_information_until="2022-01-01", label_uses_only_article=False), "future_information"),
+        (_label(1, published_at=None), "missing_published_at")])
+    def test_ineligible_training_records(self, rec, reason):
+        assert any(r.startswith(reason) for r in ft.check_eligibility(rec))
+
+    def test_held_out_period_and_eligible_sources(self):
+        assert "held_out_period" in ft.check_eligibility(_label(1, day="2022-03-01"), held_out=[("2022-01-01", "2022-06-30")])
+        assert ft.check_eligibility(_label(1)) == []
+        assert ft.check_eligibility(_label(2, src="silver", status="approved")) == []
+        assert ft.check_eligibility(_label(3, src="verified_correction")) == []
+
+    def test_dataset_split_dedup_contract_and_manifest(self, cfg):
+        recs = [_label(1, day="2021-09-01"), _label(1, day="2021-09-01"), _label(2, day="2021-12-01"),
+                _label(3, day="2022-03-01"), _label(4, day="2021-09-02", target_output={"events": "x"}),
+                _label(5, src="jais_prediction")]
+        ds = ft.prepare_dataset(recs, cfg, validation_start="2021-11-01", test_start="2022-01-01")
+        m = ds["manifest"]
+        assert m["counts"] == {"train": 1, "validation": 1, "test": 1} and m["eligible_examples"] == 3
+        assert m["rejection_reasons"] == {"duplicate": 1, "target_contract": 1, "unverified_source": 1}
+        assert len(m["dataset_version"]) == 16
+
+    def test_article_never_spans_two_splits_and_text_leakage_is_refused(self, cfg):
+        recs = [_label(1, day="2021-10-31"), dict(_label(1, day="2021-11-02"), target_output={"events": [], "confidence": 0.8})]
+        ds = ft.prepare_dataset(recs, cfg, validation_start="2021-11-01", test_start="2022-01-01")
+        assert [r["reasons"] for r in ds["rejected"]] == [["article_split_leakage"]]
+        same_text = [_label(1, day="2021-09-01"), dict(_label(2, day="2022-03-01"), input={"article_text": "text 1"})]
+        with pytest.raises(ValueError, match="leakage"):
+            ft.prepare_dataset(same_text, cfg, validation_start="2021-11-01", test_start="2022-01-01")
+
+    def test_training_is_blocked_without_data_approval_or_checkpoint(self, cfg, tmp_path):
+        ds = ft.prepare_dataset([_label(5, src="jais_prediction")], cfg, validation_start="2021-11-01", test_start="2022-01-01")
+        ft.write_dataset(ds, tmp_path / "ds")
+        conf = ft.TrainingConfig(base_checkpoint=str(tmp_path / "none"), dataset_dir=str(tmp_path / "ds"),
+                                 output_dir=str(tmp_path / "o"))
+        with pytest.raises(ft.TrainingBlocked) as e:
+            ft.run_training(conf, approved_by=None, executor=lambda c: pytest.fail("must not train"))
+        assert "0 eligible training examples" in str(e.value) and "approval" in str(e.value) and "checkpoint" in str(e.value)
+
+    def test_approved_training_registers_a_candidate_only(self, cfg, tmp_path):
+        ds = ft.prepare_dataset([_label(1), _label(2, day="2021-12-01")], cfg, validation_start="2021-11-01",
+                                test_start="2022-01-01")
+        ft.write_dataset(ds, tmp_path / "ds")
+        (tmp_path / "ckpt").mkdir()
+        reg = rel.VersionRegistry("model")
+        reg.register("jais-sft", status="stable")
+        conf = ft.TrainingConfig(base_checkpoint=str(tmp_path / "ckpt"), dataset_dir=str(tmp_path / "ds"),
+                                 output_dir=str(tmp_path / "o"), base_model_version="jais-sft")
+        out = ft.run_training(conf, approved_by="owner", registry=reg, executor=lambda c: {"train_loss": 0.1})
+        assert reg.stable == "jais-sft" and reg.get(out["candidate_model_version"])["status"] == "candidate"
+
+
+class TestEvaluationFeedbackAPI:
+    @pytest.fixture
+    def client(self, cfg, ctx, tmp_path):
+        from fastapi.testclient import TestClient
+
+        from egx_mi.nlp.evaluation_layer.api import create_app
+        from egx_mi.nlp.evaluation_layer.service import FeedbackService
+        svc = FeedbackService(cfg, queue_path=tmp_path / "queue.jsonl", responses_path=tmp_path / "resp.jsonl",
+                              context=ctx)
+        return TestClient(create_app(svc)), svc, tmp_path
+
+    def _body(self, output, aid="17407"):
+        return {"article": make_article(article_id=aid), "extraction": jais_envelope(output, article_id=aid),
+                "laya": make_laya(article_id=aid)}
+
+    def test_health_and_swagger(self, client):
+        c, _, _ = client
+        assert c.get("/health").json()["status"] == "ok"
+        assert c.get("/docs").status_code == 200 and len(c.get("/openapi.json").json()["paths"]) == 12
+
+    def test_evaluate_route_and_analyze_never_echo_article_text(self, client):
+        c, _, _ = client
+        r = c.post("/v1/evaluation/evaluate", json=self._body(BAD_OUT))
+        assert r.status_code == 200 and r.json()["decisions"] == {"REVIEW": 1} and TEXT not in r.text
+        assert c.post("/v1/evaluation/route", json=self._body(BAD_OUT)).json()["routes"][0]["primary_route"] == tx.LOOP1
+        assert c.post("/v1/evaluation/analyze", json=self._body(BAD_OUT)).json()["units"][0]["categories"] == ["E1"]
+
+    def test_input_validation(self, client):
+        c, _, _ = client
+        assert c.post("/v1/evaluation/evaluate", json={"article": {"article_id": "1"}}).status_code == 422
+        assert c.get("/v1/feedback/records", params={"kind": "nope"}).status_code == 400
+
+    def test_loop1_queues_and_status_then_replays_a_recorded_response(self, client):
+        c, _, tmp = client
+        assert c.post("/v1/feedback/packet", json=self._body(BAD_OUT)).json()["eligible"]
+        r = c.post("/v1/feedback/loop1", json=self._body(BAD_OUT)).json()
+        assert r["pending_external"] and r["attempts_used"] == 0 and len(r["queued_request_ids"]) == 1
+        rid = r["queued_request_ids"][0]
+        assert c.get(f"/v1/feedback/loop1/{rid}").json()["status"] == "pending_external"
+        assert c.get("/v1/feedback/loop1/nope").status_code == 404
+        (tmp / "resp.jsonl").write_text(json.dumps({"request_id": rid, "status": "ok", "output": GOOD,
+                                                    "model_name": JAIS}) + "\n", encoding="utf-8")
+        r2 = c.post("/v1/feedback/loop1", json=self._body(BAD_OUT)).json()
+        assert r2["stop_reason"] == "passed" and r2["level2_units"]
+        assert c.get(f"/v1/feedback/loop1/{rid}").json()["status"] == "evaluated"
+        recs = c.get("/v1/feedback/records", params={"kind": "correction_attempt"}).json()
+        assert recs["count"] >= 2 and TEXT not in json.dumps(recs, ensure_ascii=False)
+
+    def test_loop2_g_and_h_endpoints(self, client):
+        c, _, _ = client
+        for a in ("1", "2", "3"):
+            c.post("/v1/feedback/loop1", json=self._body(None, a) | {"extraction": jais_envelope(
+                None, article_id=a, run_error="CUDA out of memory")})
+        res = c.post("/v1/feedback/loop2/analyze", json={}).json()
+        (p,) = res["patterns"]
+        assert p["improvement"]["target"] == "infrastructure"
+        assert c.get("/v1/feedback/loop2/candidates").json()["count"] == 0
+        r = c.post("/v1/feedback/loop2/prompt-proposal", json={"pattern_id": p["pattern_id"], "current_prompt_version": "p"})
+        assert r.status_code == 409
+        assert c.post("/v1/feedback/loop2/prompt-proposal", json={"pattern_id": "x", "current_prompt_version": "p"}).status_code == 404
+        d = c.post("/v1/feedback/loop2/training-dataset", json={"records": [_label(1, src="guardrail_pass")],
+                                                               "validation_start": "2021-11-01", "test_start": "2022-01-01"}).json()
+        assert d["training_started"] is False and d["manifest"]["eligible_examples"] == 0
+
+
+class TestEndToEndFeedbackIntegration:
+    def test_batch_run_with_feedback_layer_keeps_level2_pass_only(self, tmp_path):
+        from egx_mi.nlp.evaluation_layer.run import evaluate_files
+        arts = [make_article(article_id="1"), make_article(article_id="2")]
+        exts = [jais_envelope(GOOD, article_id="1"), jais_envelope(BAD_OUT, article_id="2")]
+        for name, rows in (("a.jsonl", arts), ("e.jsonl", exts), ("l.jsonl", [make_laya(article_id="1"), make_laya(article_id="2")])):
+            (tmp_path / name).write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in rows), encoding="utf-8")
+        res = evaluate_files(tmp_path / "a.jsonl", tmp_path / "e.jsonl", tmp_path / "out", laya_path=tmp_path / "l.jsonl",
+                             aliases_path=[ALIAS_CSV], feedback_repository_path=tmp_path / "fb.jsonl",
+                             correction_queue_path=tmp_path / "q.jsonl")
+        assert res["feedback"]["stop_reasons"] == {"passed": 1, "pending_external": 1}
+        level2 = [json.loads(x) for x in (tmp_path / "out" / "level2_input.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert [x["article_id"] for x in level2] == ["1"] and all(x["decision"] == "PASS" for x in level2)
+        assert (tmp_path / "out" / "feedback_summary.json").exists() and (tmp_path / "q.jsonl").exists()
+        recs = JsonlFeedbackRepository(tmp_path / "fb.jsonl").records()
+        assert {r["kind"] for r in recs} >= {"evaluation", "error_analysis", "routing", "feedback_packet", "lineage_outcome"}
+        res2 = l2.analyze_patterns(recs, load_config())                    # repository -> Loop 2
+        assert res2["lineages"] == 2 and res2["record_counts"]["genuine"] == len(recs)
+

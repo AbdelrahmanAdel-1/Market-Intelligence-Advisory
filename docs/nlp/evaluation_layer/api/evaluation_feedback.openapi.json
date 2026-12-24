@@ -1,0 +1,1090 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "EGX Insight — Evaluation & Feedback Layer",
+  "description": "G1–G8 evaluation, Error Analysis (B), Routing (D), Structured Feedback, Loop 1 (same-model correction, queued externally) and Loop 2 (patterns, Component G proposals, Component H dataset preparation). No endpoint runs inference or training.",
+  "version": "1.0.0"
+ },
+ "paths": {
+  "/health": {
+   "get": {
+    "tags": [
+     "service"
+    ],
+    "summary": "Health",
+    "operationId": "health_health_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Health Health Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/evaluation/evaluate": {
+   "post": {
+    "tags": [
+     "evaluation"
+    ],
+    "summary": "Evaluate",
+    "operationId": "evaluate_v1_evaluation_evaluate_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UnitRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EvaluateResponse"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/evaluation/analyze": {
+   "post": {
+    "tags": [
+     "evaluation"
+    ],
+    "summary": "Analyze",
+    "operationId": "analyze_v1_evaluation_analyze_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UnitRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Analyze V1 Evaluation Analyze Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/evaluation/route": {
+   "post": {
+    "tags": [
+     "evaluation"
+    ],
+    "summary": "Route",
+    "operationId": "route_v1_evaluation_route_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UnitRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RouteResponse"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/packet": {
+   "post": {
+    "tags": [
+     "feedback loop 1"
+    ],
+    "summary": "Packet",
+    "operationId": "packet_v1_feedback_packet_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UnitRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PacketResponse"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/loop1": {
+   "post": {
+    "tags": [
+     "feedback loop 1"
+    ],
+    "summary": "Loop1",
+    "operationId": "loop1_v1_feedback_loop1_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UnitRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Loop1Response"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/loop1/{request_id}": {
+   "get": {
+    "tags": [
+     "feedback loop 1"
+    ],
+    "summary": "Loop1 Status",
+    "operationId": "loop1_status_v1_feedback_loop1__request_id__get",
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Request Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Loop1 Status V1 Feedback Loop1  Request Id  Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/records": {
+   "get": {
+    "tags": [
+     "feedback repository"
+    ],
+    "summary": "Records",
+    "operationId": "records_v1_feedback_records_get",
+    "parameters": [
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Kind"
+      }
+     },
+     {
+      "name": "lineage_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Lineage Id"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000,
+       "minimum": 1,
+       "default": 100,
+       "title": "Limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Records V1 Feedback Records Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/loop2/analyze": {
+   "post": {
+    "tags": [
+     "feedback loop 2"
+    ],
+    "summary": "Loop2 Analyze",
+    "operationId": "loop2_analyze_v1_feedback_loop2_analyze_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Loop2Request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Loop2 Analyze V1 Feedback Loop2 Analyze Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/loop2/candidates": {
+   "get": {
+    "tags": [
+     "feedback loop 2"
+    ],
+    "summary": "Loop2 Candidates",
+    "operationId": "loop2_candidates_v1_feedback_loop2_candidates_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Loop2 Candidates V1 Feedback Loop2 Candidates Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/loop2/prompt-proposal": {
+   "post": {
+    "tags": [
+     "component G"
+    ],
+    "summary": "Prompt Proposal",
+    "operationId": "prompt_proposal_v1_feedback_loop2_prompt_proposal_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProposalRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Prompt Proposal V1 Feedback Loop2 Prompt Proposal Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/loop2/training-dataset": {
+   "post": {
+    "tags": [
+     "component H"
+    ],
+    "summary": "Training Dataset",
+    "operationId": "training_dataset_v1_feedback_loop2_training_dataset_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DatasetRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Training Dataset V1 Feedback Loop2 Training Dataset Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Article": {
+    "properties": {
+     "article_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Article Id"
+     },
+     "article_text": {
+      "type": "string",
+      "maxLength": 200000,
+      "title": "Article Text"
+     },
+     "published_at": {
+      "type": "string",
+      "title": "Published At",
+      "description": "ISO-8601 with UTC offset"
+     },
+     "effective_trade_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Effective Trade Date"
+     },
+     "collected_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Collected At"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Url"
+     },
+     "company_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Company Ids",
+      "description": "Entity Layer candidates"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "article_id",
+     "article_text",
+     "published_at"
+    ],
+    "title": "Article"
+   },
+   "DatasetRequest": {
+    "properties": {
+     "records": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "maxItems": 100000,
+      "title": "Records"
+     },
+     "validation_start": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Validation Start"
+     },
+     "test_start": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Test Start"
+     }
+    },
+    "type": "object",
+    "required": [
+     "records",
+     "validation_start",
+     "test_start"
+    ],
+    "title": "DatasetRequest"
+   },
+   "EvaluateResponse": {
+    "properties": {
+     "article_id": {
+      "type": "string",
+      "title": "Article Id"
+     },
+     "units": {
+      "items": {
+       "$ref": "#/components/schemas/UnitDecision"
+      },
+      "type": "array",
+      "title": "Units"
+     },
+     "decisions": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Decisions"
+     },
+     "reports": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Reports"
+     }
+    },
+    "type": "object",
+    "required": [
+     "article_id",
+     "units",
+     "decisions",
+     "reports"
+    ],
+    "title": "EvaluateResponse"
+   },
+   "Extraction": {
+    "properties": {
+     "model_name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Model Name",
+      "examples": [
+       "jais3-7b-sft"
+      ]
+     },
+     "model_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Version"
+     },
+     "prompt_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Prompt Version"
+     },
+     "output": {
+      "title": "Output",
+      "description": "model output object or JSON string; null when generation failed"
+     },
+     "run_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Error"
+     },
+     "pipeline_completeness": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pipeline Completeness"
+     },
+     "provenance": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provenance"
+     },
+     "attempt_count": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Attempt Count",
+      "default": 0
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "model_name"
+    ],
+    "title": "Extraction"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "Loop1Response": {
+    "properties": {
+     "article_id": {
+      "type": "string",
+      "title": "Article Id"
+     },
+     "lineage_id": {
+      "type": "string",
+      "title": "Lineage Id"
+     },
+     "stop_reason": {
+      "type": "string",
+      "title": "Stop Reason"
+     },
+     "attempts_used": {
+      "type": "integer",
+      "title": "Attempts Used"
+     },
+     "max_attempts": {
+      "type": "integer",
+      "title": "Max Attempts"
+     },
+     "final_decisions": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Final Decisions"
+     },
+     "level2_units": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Level2 Units"
+     },
+     "pending_external": {
+      "type": "boolean",
+      "title": "Pending External"
+     },
+     "queued_request_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Queued Request Ids"
+     },
+     "note": {
+      "type": "string",
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "article_id",
+     "lineage_id",
+     "stop_reason",
+     "attempts_used",
+     "max_attempts",
+     "final_decisions",
+     "level2_units",
+     "pending_external",
+     "queued_request_ids",
+     "note"
+    ],
+    "title": "Loop1Response"
+   },
+   "Loop2Request": {
+    "properties": {
+     "verifications": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Verifications",
+      "description": "human pattern verifications"
+     },
+     "rejected_g_patterns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Rejected G Patterns"
+     },
+     "eligible_training_examples": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Eligible Training Examples",
+      "default": 0
+     }
+    },
+    "type": "object",
+    "title": "Loop2Request"
+   },
+   "PacketResponse": {
+    "properties": {
+     "eligible": {
+      "type": "boolean",
+      "title": "Eligible"
+     },
+     "packet": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Packet"
+     },
+     "validation_errors": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Validation Errors"
+     },
+     "routes": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Routes"
+     }
+    },
+    "type": "object",
+    "required": [
+     "eligible",
+     "packet",
+     "validation_errors",
+     "routes"
+    ],
+    "title": "PacketResponse"
+   },
+   "ProposalRequest": {
+    "properties": {
+     "pattern_id": {
+      "type": "string",
+      "title": "Pattern Id"
+     },
+     "current_prompt_version": {
+      "type": "string",
+      "title": "Current Prompt Version"
+     },
+     "register_candidate": {
+      "type": "boolean",
+      "title": "Register Candidate",
+      "description": "register as a candidate prompt version (never stable)",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "pattern_id",
+     "current_prompt_version"
+    ],
+    "title": "ProposalRequest"
+   },
+   "RouteResponse": {
+    "properties": {
+     "article_id": {
+      "type": "string",
+      "title": "Article Id"
+     },
+     "attempts_used": {
+      "type": "integer",
+      "title": "Attempts Used"
+     },
+     "routes": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Routes"
+     }
+    },
+    "type": "object",
+    "required": [
+     "article_id",
+     "attempts_used",
+     "routes"
+    ],
+    "title": "RouteResponse"
+   },
+   "UnitDecision": {
+    "properties": {
+     "packet_id": {
+      "type": "string",
+      "title": "Packet Id"
+     },
+     "record_kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Record Kind"
+     },
+     "company_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Company Id"
+     },
+     "decision": {
+      "type": "string",
+      "enum": [
+       "PASS",
+       "REVIEW",
+       "REJECT"
+      ],
+      "title": "Decision"
+     },
+     "error_codes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Error Codes"
+     },
+     "flags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Flags"
+     },
+     "enters_level2": {
+      "type": "boolean",
+      "title": "Enters Level2"
+     }
+    },
+    "type": "object",
+    "required": [
+     "packet_id",
+     "record_kind",
+     "company_id",
+     "decision",
+     "error_codes",
+     "flags",
+     "enters_level2"
+    ],
+    "title": "UnitDecision"
+   },
+   "UnitRequest": {
+    "properties": {
+     "article": {
+      "$ref": "#/components/schemas/Article"
+     },
+     "extraction": {
+      "$ref": "#/components/schemas/Extraction"
+     },
+     "laya": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Laya"
+     }
+    },
+    "type": "object",
+    "required": [
+     "article",
+     "extraction"
+    ],
+    "title": "UnitRequest"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   }
+  }
+ }
+}

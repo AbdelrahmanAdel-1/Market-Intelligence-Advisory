@@ -1,4 +1,4 @@
-# Evaluation & Guardrail Layer (v0.8, Direct-only PoC)
+# Evaluation & Feedback Layer (v1.0, Direct-only PoC)
 
 The layer sits between NLP Level 1 and NLP Level 2. It evaluates **Direct Financial News only**; Indirect News is
 outside the current Proof of Concept.
@@ -6,19 +6,30 @@ outside the current Proof of Concept.
 ```
 Direct Financial News -> Entity Layer (company IDs, candidates) -> Financial event LLM + Laya sentiment
   -> Record Integration -> Evaluation G1-G8 -> Decision Engine (PASS / REVIEW / REJECT) -> Level 2 input
+                                                  |  REVIEW
+                                                  v
+       Feedback Layer: Error Analysis (B) -> routing (D) -> Structured Feedback -> SAME model -> G1-G8 again
+                       (Loop 1, at most 2 correction attempts)        Feedback Repository <- every record
+                                                                                   |
+       Loop 2: pattern analysis -> improvement routing -> Component G (prompt / system proposal)
+                                                        -> Component H (fine-tuning, verified data only)
+                                                        -> upstream owner / infrastructure / human / monitoring
+               -> candidate version -> independent validation -> release decision (or rollback)
 ```
 
 Every evaluation unit gets exactly one decision: **PASS**, **REVIEW** or **REJECT**.
 
 - Only PASS units enter Level 2.
 - The layer validates predictions; it never rewrites them. There is no cross-model correction.
-- The Feedback Loop is out of scope, so REVIEW is terminal here.
+- REVIEW units enter the Feedback Layer and Loop 1; recurring patterns feed Loop 2 (sections below). Loop 2 improves
+  NLP Level 1 for future articles only; it never changes a past decision.
 - Values marked *provisional* are uncalibrated.
 
 | Item | Location |
 |---|---|
 | Code | `src/egx_mi/nlp/evaluation_layer/` |
-| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v0.8.0-direct-only-provisional`) |
+| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v1.0.0-direct-only-provisional`) |
+| HTTP API | `api.py` (FastAPI, Swagger at `/docs`); schema `api/evaluation_feedback.openapi.json` |
 | Schemas | `schemas/` (contract `evaluation-layer-contract-v0.8.0`) |
 | Tests | `tests/nlp/evaluation_layer/` |
 
@@ -32,13 +43,18 @@ python -m egx_mi.nlp.evaluation_layer.run \
     [--resolver-aliases company_aliases.csv [--resolver-companies companies.csv] | --resolver-from-settings] \
     [--company-master companies.csv] [--labels human_labels.csv] \
     [--decision-cutoff 2026-12-01T14:30:00+02:00] [--config evaluation_layer.yaml] [--profile llm_poc_numeric] \
-    --out reports/run1 [--overwrite]
+    --out reports/run1 [--overwrite] \
+    [--feedback-repository feedback.jsonl [--correction-queue queue.jsonl] [--correction-responses responses.jsonl]]
 ```
 
 `python -m egx_mi.nlp.evaluation_layer.run --help` lists exactly these options.
 
 - `--aliases` may be repeated. Later files override earlier rows for the same company and alias (a correction
   overlay).
+- `--feedback-repository` runs the Feedback Layer on the run's reports (Error Analysis, routing, Loop 1) and writes
+  `feedback_summary.json`. Loop 1 requests go to `--correction-queue` for the model owner (no inference in the run);
+  genuine responses recorded in `--correction-responses` are replayed and re-evaluated. `level2_input.jsonl` is
+  written before this step and is never changed by it.
 - `--out` must be a new or empty directory. A directory that already holds run outputs is refused (exit code 2)
   unless `--overwrite` is given; `--overwrite` deletes the previous run's files first.
 
@@ -299,6 +315,141 @@ G4 never affects the decision. Probabilities are never filled in.
 - A unique `evaluation_id` for every audit and report record.
 - Level 2 is unique by `packet_id`.
 
+## Feedback Layer and Loop 1 (v0.9)
+
+Architecture Figure 3, B + D. Modules: `taxonomy.py`, `error_analysis.py` (B), `routing.py` (D), `feedback.py`,
+`correction.py`, `loop1.py`, `feedback_repository.py`. Configuration: `feedback_layer` and `decision`.
+
+- **Error Taxonomy.** E1 structural, E2 entity and target, E3 semantic and financial, E4 reliability, E5 data and
+  temporal, E6 systematic. Every code G1-G8 can emit is catalogued (a test scans the source). E6 is secondary only:
+  a recurring pattern of another category over >= `min_pattern_occurrences` articles. Unknown codes are recorded
+  as `unmapped` and sent to human verification.
+- **Error Analysis (B)** describes, never repairs: field, observed value, expected constraint, evidence, suspected
+  origin, root-cause certainty (confirmed / probable / possible / undetermined), recoverability, route. A code with
+  several possible causes keeps all of them unless the report itself narrows them (e.g. `company_not_in_candidates`:
+  company named in the cited evidence -> Entity Layer probable; named only elsewhere -> extraction model probable;
+  ambiguous -> undetermined).
+- **Routing (D)** gives one primary route and secondary routes; it never changes PASS / REVIEW / REJECT.
+
+| Rule | Primary route | When |
+|---|---|---|
+| P1 | R6 `terminal_reject` | decision REJECT, blocking E5 / not-correctable error, or budget used up |
+| P2 | R3 `upstream_component` | blocking error with an upstream origin (GPU / generation, Entity Layer, reference data, Laya) |
+| P3 | R5 `human_verification` | undetermined root cause, attribution policy, unmapped code, incomplete evaluation |
+| P4 | R1 `loop1_correction` | every blocking error model-correctable, evidence available, budget left, model can correct |
+| P4b | R5 `human_verification` | as P4, but the originating model has no correction capability (Laya) |
+| P5 | R2 `approved_deterministic` | PASS with the approved v0.8 intensity normalization |
+| P6 | R7 `informational_log` | PASS (flags are observations, e.g. LLM-Laya disagreement) |
+
+  Secondary: R1 deferred behind P2 / P3, R4 `loop2_pattern_record` (E6 members, hidden event loss reported by
+  `pipeline_completeness`), R7 for observations.
+- **Structured Feedback** (`schemas/feedback_packet.schema.json`) = error + evidence + corrective action +
+  constraints: the targets, observed values, constraints, fields that must stay unchanged, allowed candidates and
+  schema, temporal restriction, attempt number and history. It never contains a predetermined label, another model's
+  output (Laya is not ground truth) or later information; article text is declared untrusted data and is stored only
+  as a hash.
+- **Loop 1** (`loop1.Loop1Orchestrator`): the same model corrects (provider registered per model; a response from
+  another model, for another article or using later information is an integrity violation). The corrected output
+  passes the full G1-G8 again; the comparison counts resolved, remaining and introduced blocking errors (code +
+  field), lost PASS units, changed, dependent and unrelated fields. Accepted: resolved or partial with no regression.
+  A confidence-only change is not progress. Budget: `decision.max_correction_attempts` (2) per lineage (article
+  output of one model), counted from the repository, so a new prediction id cannot reset it. The initial inference and
+  JAIS's `pipeline_stage_retry_limit` are not correction attempts.
+- **Stops.** `passed`; `no_loop1_route` (upstream / human / terminal units); `no_progress`, `budget_exhausted`,
+  `integrity_violation` -> REJECT (unresolved prediction); `provider_unavailable`, `unsupported_capability`,
+  `pending_external`, `provider_failure`, `timeout` -> stays REVIEW (pending), never REJECT.
+- **Capabilities.** JAIS: structured corrective prompt, executed externally (`ExternalQueueCorrectionProvider` writes
+  requests for the owner's GPU environment and replays genuine responses). Laya: none (fixed classifier).
+- **Feedback Repository.** Append-only (JSON Lines locally; PostgreSQL needs an approved migration). Every record is
+  `unverified` and `training_label_eligible: false`: a PASS or an accepted correction is never a training label.
+  Synthetic records are refused unless the repository is created for an isolated test.
+- **Pipeline completeness (optional contract, `schemas/pipeline_completeness.schema.json`).** An extraction envelope
+  may carry `pipeline_completeness` = {`status`, `candidate_events`, `emitted_events`, `dropped` [{`stage`,
+  `reason`}], `source`}. Failure reasons (`attribution_validation_failed`, `generation_error`, `parse_error`,
+  `timeout`, `truncated`, `stage_error`) are hidden event loss; legitimate filtering (`not_linked`,
+  `reconciliation_drop`, `duplicate_merged`, `out_of_scope`, `no_company_evidence`) is not; any other reason is
+  `undetermined`. Absent or invalid metadata is never inferred. `source: offline_trace_derived` marks metadata
+  rebuilt from saved traces; it is reported separately from production metadata. Recorded and flagged only: it never
+  changes a decision.
+- **Generation failures** are classified from the run error: `gpu_out_of_memory`, `input_length_limit`,
+  `other_infrastructure_failure`. All route upstream (R3) and are never correction or fine-tuning candidates.
+
+## Feedback Loop 2, Component G, Component H and release (v1.0)
+
+Modules: `loop2.py`, `prompt_optimization.py` (G), `fine_tuning.py` (H), `release.py`, composed by `service.py`.
+Configuration: `feedback_layer.loop2`.
+
+- **Ingestion.** Repository records are grouped per lineage. Synthetic records are excluded unless explicitly
+  included (they never enter training); genuine and human-verified records are counted separately.
+- **Patterns.** Grouped by pattern type, origin, model, model version and prompt version: structural, entity, evidence,
+  semantic, temporal, low confidence, generation failure, hidden event loss (failure drops only), repeated
+  unsuccessful correction, prompt- or model-version-specific (frequency ratio >= `version_specific_ratio`) and monthly
+  trends. Each pattern has an id, codes, article ids, distinct-article count, its own denominator (lineages of that
+  version; articles with completeness metadata; lineages with correction attempts), frequency, component, certainty,
+  versions, evidence, recommended action and verification requirements. A pattern needs
+  `pattern_min_distinct_articles` (>= 2) and `pattern_min_frequency`; below that it is listed, not acted on. A pattern
+  is a **candidate** until a person verifies it (`verifications`).
+- **Improvement routing.** infrastructure (generation / GPU / input length), entity layer, reference data, upstream
+  model owner (Laya), evaluation layer (unknown codes), monitoring only (low confidence), human verification
+  (undetermined / possible root cause, attribution policy), Component G (model-fixable, G not yet tried), Component H
+  (after G was tried and rejected; blocked unless the pattern is verified and verified training data exist), G + H.
+  An OOM or infrastructure pattern is never a fine-tuning candidate.
+- **Component G** builds a proposal (pattern id, current prompt version, problem, evidence, modification, expected
+  benefit, risks, component, validation cases, candidate version `<current>-g<n>`) and registers it as a
+  **candidate** in a `VersionRegistry`; the stable production prompt is never overwritten. `evaluate_candidate` runs
+  baseline and candidate on an independent, later validation set; simulated or mock runs are always `pending`.
+- **Component H** accepts only verified Gold, approved Silver and verified corrections. It rejects synthetic data,
+  unverified JAIS / Laya predictions, unverified Loop 1 corrections, guardrail PASS without verification, missing
+  provenance, later information and held-out periods. `prepare_dataset` checks the output contract, removes
+  duplicates, splits by time with every article in one split, refuses text leakage, and writes a manifest with a
+  dataset version and a rejection report. Training (`fine_tuning train`) refuses to start without eligible data, a
+  local base checkpoint and a named approver; it registers a candidate model version only.
+- **Release** (`release.decide_release`): `pending` without genuine evaluation, a valid independent validation set
+  (>= `min_validation_articles`, later than the reference cutoff, disjoint from development articles) or verified
+  labels; `reject` on any regression beyond `max_regression` or no improvement; otherwise `release`. Fewer guardrail
+  errors alone never release a candidate, and PASS rate is not accuracy. `VersionRegistry.promote` needs a release
+  decision; `rollback` restores the previous stable version.
+
+```bash
+python -m egx_mi.nlp.evaluation_layer.fine_tuning prepare --records verified_labels.jsonl \
+    --validation-start 2022-01-01 --test-start 2022-07-01 --out datasets/h_v1
+# training_config.json = TrainingConfig: base_checkpoint (local JAIS SFT), dataset_dir, output_dir, base_model_version, ...
+python -m egx_mi.nlp.evaluation_layer.fine_tuning train --config training_config.json --approved-by <owner> \
+    [--registry model_registry.json]
+```
+
+## HTTP API (`api.py`)
+
+Local FastAPI service over `FeedbackService` (no logic of its own). Swagger UI: `http://127.0.0.1:8000/docs`.
+
+```bash
+pip install fastapi uvicorn
+# from the repository root
+python -m uvicorn egx_mi.nlp.evaluation_layer.api:app --app-dir src --host 127.0.0.1 --port 8000
+# (with the package installed: python -m egx_mi.nlp.evaluation_layer.api)
+```
+
+Paths come from environment variables: `EGX_FEEDBACK_REPOSITORY` (JSONL; in-memory when unset),
+`EGX_CORRECTION_QUEUE`, `EGX_CORRECTION_RESPONSES`, `EGX_ALIAS_REFERENCE`, `EGX_PROMPT_REGISTRY`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | service and configuration status |
+| `POST /v1/evaluation/evaluate` | G1-G8 + decision for one article output |
+| `POST /v1/evaluation/analyze` | Error Analysis (B) |
+| `POST /v1/evaluation/route` | routing (D) |
+| `POST /v1/feedback/packet` | Structured Feedback Packet (validated) |
+| `POST /v1/feedback/loop1` | run Loop 1: queue a correction request (`pending_external`) or evaluate a recorded response |
+| `GET /v1/feedback/loop1/{request_id}` | correction status (`pending_external`, `evaluated`, ...) |
+| `GET /v1/feedback/records` | repository records (`kind`, `lineage_id`, `limit`) |
+| `POST /v1/feedback/loop2/analyze` | Loop 2 pattern analysis |
+| `GET /v1/feedback/loop2/candidates` | patterns routed to an improvement target |
+| `POST /v1/feedback/loop2/prompt-proposal` | Component G proposal (409 if the pattern is not a G target) |
+| `POST /v1/feedback/loop2/training-dataset` | Component H dataset preparation and validation (never trains) |
+
+No endpoint runs model inference or training; article text is never returned (`<redacted>`). The service binds
+127.0.0.1 and has no authentication: it is not for public deployment.
+
 ## Configuration
 
 | Key | Purpose |
@@ -312,7 +463,9 @@ G4 never affects the decision. Probabilities are never filled in.
 | `guardrails.G6_confidence` | `min_confidence` (provisional), `calibration: none` |
 | `guardrails.G7_temporal_and_duplicates` | `session_cutoff_local`, `market_timezone`, `date_only_policy` |
 | `trading_calendar` | `source` (`none` or `csv`), `csv_path`, `official_holidays_csv`, `ranking_cutoff`, `session_hours` |
-| `decision` | unrecoverable codes, `max_correction_attempts`, Level-2 policy |
+| `decision` | unrecoverable codes, `max_correction_attempts` (<= 2), Level-2 policy |
+| `feedback_layer` | `enabled`, `min_pattern_occurrences` (provisional), `correction_timeout_s`, `correction_capabilities` per model |
+| `feedback_layer.loop2` | pattern thresholds (provisional), `version_specific_ratio`, `release` policy, accepted training label sources |
 
 ## Integration
 
@@ -343,12 +496,12 @@ G4 never affects the decision. Probabilities are never filled in.
    circulars before writing them to the database. Owner: Data team.
 4. **G6 threshold 0.5** is provisional. Calibration needs human labels.
 5. **Company Master validity windows.** Several historical names and tickers are unresolved (see the handoff).
-6. **Pipeline completeness (proposal, not implemented).** An empty `events` array cannot be told apart from events
-   dropped inside the extraction pipeline (v0.8 real-output evaluation: 41 of 124 empty JAIS outputs). Proposed
-   optional envelope metadata: `pipeline_completeness` = {`status`: complete | partial | events_dropped,
-   `candidate_events`, `emitted_events`, `dropped_events`, `drop_reasons` {reason: count}, `stage`}. If adopted it
-   would first be recorded and flagged only; any decision policy is a separate team decision. Owner: NLP lead + JAIS
-   owner.
+6. **Pipeline completeness.** Implemented as an optional, backward-compatible contract (see the Feedback Layer
+   section); the JAIS pipeline does not emit it yet. Until it does, hidden event loss is known only from offline
+   trace analysis (v1.0: 43 of 271 generated articles had at least one attribution-failure drop, offline-derived).
+   Owner: NLP lead + JAIS owner.
+8. **Loop 2 thresholds** (`pattern_min_distinct_articles` 3, `version_specific_ratio` 2.0) and the release policy are
+   provisional. Owner: NLP lead.
 7. **Official schemas.** No Loop page defines Record Integration, the Evaluation Layer, NLP Level 2 inputs or the
    guardrail policies. The fields above are this layer's contract until the team publishes one.
 
@@ -393,6 +546,17 @@ All layer tests live in one file, `test_evaluation_layer.py`, with one class per
 | `TestRecordIntegration` | units per article / event / company; missing inputs never dropped |
 | `TestLevel2Eligibility` | PASS-only, unique Level 2 output from file runs |
 | `TestProductionSafetyAndIsolation` | input provenance, Direct-only scope, config validation, CLI exit codes, run isolation |
+| `TestErrorTaxonomy` | every emitted code catalogued, six categories, multiple root causes, unknown codes |
+| `TestErrorAnalysisAndRouting` | root-cause narrowing, every route, priority rules, E6 patterns, hidden-loss metadata |
+| `TestFeedbackPacket` | packet schema, constraints, no predetermined values, tamper validation |
+| `TestFeedbackLoop1` | correction lifecycle, stopping conditions, regressions, same-model enforcement, budget, audit |
+| `TestFeedbackRepositoryAndIsolation` | unverified records, synthetic refusal, persistence of the budget, Level 2 isolation |
+| `TestGenerationFailuresAndCompleteness` | failure classes, completeness contract (failure vs legitimate vs undetermined) |
+| `TestFeedbackLoop2` | patterns, denominators, thresholds, versions, trends, synthetic exclusion, improvement routing |
+| `TestComponentGAndRelease` | proposals, candidate registry, simulated -> pending, validation set, release rules, rollback |
+| `TestComponentH` | eligibility rejections, temporal split, leakage, dataset manifest, blocked training |
+| `TestEvaluationFeedbackAPI` | every endpoint (TestClient), validation, no article text, pending-external flow |
+| `TestEndToEndFeedbackIntegration` | batch run -> repository -> Loop 2, Level 2 PASS-only |
 
 Shared builders are in `el_helpers.py` (fixtures in `conftest.py`). Inputs are built in code or in `tmp_path`; the
 only file fixture is `fixtures/g2_mention_reference_TEST.csv`, a small test copy of the alias reference.

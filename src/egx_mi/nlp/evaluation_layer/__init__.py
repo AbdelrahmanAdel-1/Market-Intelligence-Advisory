@@ -5,9 +5,15 @@ Direct-only PoC quality gate between NLP Level 1 (Laya sentiment + financial eve
 (company-date feature engineering). For every Prediction Packet it runs guardrails G1-G8,
 builds a Guardrail Evaluation Report and gives exactly one decision: PASS, REVIEW or REJECT.
 
-Out of scope here (excluded by the task): the Feedback Layer, Loop 1 corrections and
-Loop 2 system improvement. REVIEW is therefore terminal: such records are stored for
-people to look at and do not enter Level 2.
+Feedback Layer (v0.9) and Loop 1: REVIEW units are analysed (error_analysis.py, taxonomy E1-E6 in taxonomy.py),
+routed (routing.py), and - when the error is model-correctable - sent back to the SAME model with a Structured
+Feedback Packet (feedback.py, correction.py); the corrected output passes G1-G8 again (loop1.py) and every step is
+recorded (feedback_repository.py).
+
+Feedback Loop 2 (v1.0): recurring patterns in the repository (loop2.py) are routed to Component G (prompt / system
+proposals, prompt_optimization.py), Component H (verified-data fine-tuning, fine_tuning.py) or to the responsible
+upstream owner; candidates are released only through independent validation (release.py). service.py composes
+everything for the batch run and the HTTP API (api.py, Swagger at /docs).
 
     python -m egx_mi.nlp.evaluation_layer.run --help
 """
@@ -21,4 +27,4 @@ from egx_mi.nlp.evaluation_layer.contracts import (  # noqa: F401
 from egx_mi.nlp.evaluation_layer.config import load_config  # noqa: F401
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets  # noqa: F401
 
-LAYER_VERSION = "0.7.0"
+LAYER_VERSION = "1.0.0"

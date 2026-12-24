@@ -1,0 +1,337 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "feedback_packet.schema.json",
+  "title": "Structured Feedback Packet (Loop 1)",
+  "description": "Feedback = Error + Evidence + Corrective Action + Constraints. Sent with the article text to the SAME model that made the prediction. Never contains a predetermined label, another model's output, or information published after the article. Built by egx_mi.nlp.evaluation_layer.feedback.build_feedback_packet.",
+  "type": "object",
+  "required": [
+    "feedback_id",
+    "schema_version",
+    "created_at",
+    "lineage_id",
+    "article_id",
+    "original_prediction_id",
+    "evaluation_ids",
+    "originating_model",
+    "targets",
+    "error_codes",
+    "taxonomy_categories",
+    "failed_guardrails",
+    "affected_fields",
+    "original_prediction",
+    "article_context",
+    "corrective_instructions",
+    "constraints",
+    "correction_attempt_number",
+    "max_correction_attempts",
+    "previous_attempts",
+    "provenance"
+  ],
+  "properties": {
+    "feedback_id": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "feedback-packet-v0.9.0"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "lineage_id": {
+      "type": "string",
+      "description": "article output of one model; the correction budget is counted per lineage"
+    },
+    "article_id": {
+      "type": "string"
+    },
+    "original_prediction_id": {
+      "type": "string"
+    },
+    "evaluation_ids": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "originating_model": {
+      "type": "object",
+      "required": [
+        "model_name"
+      ],
+      "properties": {
+        "model_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_version": {},
+        "prompt_version": {},
+        "architecture_id": {},
+        "architecture_version": {}
+      }
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "packet_id",
+          "unit_key",
+          "event_index",
+          "company_id",
+          "errors"
+        ],
+        "properties": {
+          "packet_id": {
+            "type": "string"
+          },
+          "unit_key": {
+            "type": "string"
+          },
+          "evaluation_id": {},
+          "event_index": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "company_id": {},
+          "errors": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "error_code",
+                "taxonomy_category",
+                "guardrail",
+                "affected_field",
+                "observed_value",
+                "expected_constraint",
+                "suspected_origin",
+                "root_cause_certainty",
+                "supporting_evidence",
+                "corrective_instruction"
+              ],
+              "properties": {
+                "error_code": {
+                  "type": "string"
+                },
+                "taxonomy_category": {
+                  "enum": [
+                    "E1",
+                    "E2",
+                    "E3",
+                    "E4",
+                    "E5",
+                    "E6",
+                    null
+                  ]
+                },
+                "guardrail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "affected_field": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "observed_value": {},
+                "expected_constraint": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "suspected_origin": {
+                  "type": "string"
+                },
+                "root_cause_certainty": {
+                  "enum": [
+                    "confirmed",
+                    "probable",
+                    "possible",
+                    "undetermined"
+                  ]
+                },
+                "supporting_evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "corrective_instruction": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "error_codes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "taxonomy_categories": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "E1",
+          "E2",
+          "E3",
+          "E4",
+          "E5",
+          "E6"
+        ]
+      }
+    },
+    "failed_guardrails": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "affected_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "original_prediction": {
+      "description": "the model output under correction, unchanged"
+    },
+    "article_context": {
+      "type": "object",
+      "required": [
+        "article_id",
+        "text_sha256",
+        "text_chars",
+        "published_at",
+        "cited_evidence"
+      ],
+      "properties": {
+        "article_id": {
+          "type": "string"
+        },
+        "title": {},
+        "text_sha256": {
+          "type": "string"
+        },
+        "text_chars": {
+          "type": "integer"
+        },
+        "published_at": {},
+        "cited_evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text_delivered_with_request": {
+          "type": "boolean"
+        }
+      }
+    },
+    "corrective_instructions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "required": [
+        "must_remain_unchanged",
+        "allowed_change_scope",
+        "allowed_company_candidates",
+        "allowed_output_schema",
+        "temporal",
+        "article_text_is_untrusted_data",
+        "other_model_outputs_provided",
+        "predetermined_values_provided",
+        "return_complete_output"
+      ],
+      "properties": {
+        "must_remain_unchanged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowed_change_scope": {
+          "type": "object",
+          "required": [
+            "events",
+            "dependent_fields"
+          ]
+        },
+        "allowed_company_candidates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowed_output_schema": {
+          "type": "object"
+        },
+        "temporal": {
+          "type": "object",
+          "required": [
+            "published_at",
+            "rule"
+          ]
+        },
+        "article_text_is_untrusted_data": {
+          "const": true
+        },
+        "other_model_outputs_provided": {
+          "const": false
+        },
+        "predetermined_values_provided": {
+          "const": false
+        },
+        "return_complete_output": {
+          "const": true
+        }
+      }
+    },
+    "correction_attempt_number": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    },
+    "max_correction_attempts": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "previous_attempts": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "config_version",
+        "taxonomy_version",
+        "analysis_version",
+        "routing_version"
+      ]
+    }
+  }
+}

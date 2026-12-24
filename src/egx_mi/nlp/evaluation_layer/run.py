@@ -63,7 +63,8 @@ from egx_mi.nlp.evaluation_layer.trading_calendar import TradingCalendar, _commo
 log = logging.getLogger("egx_mi.nlp.evaluation_layer")
 # Every file a run writes into its output directory (G8 run isolation).
 RUN_OUTPUT_FILES = ("audit_log.jsonl", "evaluation_reports.json", "evaluation_reports.csv", "evaluation_reports.xlsx",
-                    "evaluation_metrics.json", "evaluation_report.md", "level2_input.jsonl", "run_manifest.json")
+                    "evaluation_metrics.json", "evaluation_report.md", "level2_input.jsonl", "run_manifest.json",
+                    "feedback_summary.json")
 
 
 class OutputDirectoryInUse(ValueError):
@@ -126,7 +127,9 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                    trading_calendar_path=None, resolver: Optional[CompanyResolver] = None,
                    trading_calendar: Optional[TradingCalendar] = None,
                    company_exposures: Optional[dict] = None, overwrite: bool = False,
-                   run_id: Optional[str] = None, official_holidays_path=None) -> dict:
+                   run_id: Optional[str] = None, official_holidays_path=None,
+                   feedback_repository_path=None, correction_queue_path=None,
+                   correction_responses_path=None) -> dict:
     cfg = load_config(config_path, overrides)
     out = prepare_output_dir(out_dir, overwrite)
     audit = AuditLogger(out / "audit_log.jsonl", run_id=run_id,
@@ -237,12 +240,23 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)
     audit.log("reports_written", **rep)
+    feedback = None
+    if feedback_repository_path:
+        # v0.9 Feedback Layer: B, D and Loop 1 on this run's reports. Corrections are queued for the model owner
+        # (pending_external); the Level 2 file above is never changed by this step.
+        from egx_mi.nlp.evaluation_layer.service import FeedbackService, run_loop1_batch
+        svc = FeedbackService(cfg, repository_path=feedback_repository_path, queue_path=correction_queue_path,
+                              responses_path=correction_responses_path, context=ctx)
+        feedback = run_loop1_batch(svc, [a for a in articles if isinstance(a, dict)], extractions, laya,
+                                   [r.to_dict() for r in reports])
+        (out / "feedback_summary.json").write_text(json.dumps(feedback, ensure_ascii=False, indent=2), encoding="utf-8")
     manifest = {**run_meta, "files": sorted(n for n in RUN_OUTPUT_FILES if (out / n).exists()) + ["run_manifest.json"],
                 "level2_file": l2_name, "level2_records": len(written_ids), "n_reports": len(reports),
                 "decisions": metrics["label_free"]["decisions"]}
     (out / "run_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2, default=str),
                                            encoding="utf-8")
-    return {"reports": reports, "metrics": metrics, "written": rep, "run_meta": run_meta, "manifest": manifest}
+    return {"reports": reports, "metrics": metrics, "written": rep, "run_meta": run_meta, "manifest": manifest,
+            "feedback": feedback}
 
 
 def main(argv=None) -> int:
@@ -264,6 +278,9 @@ def main(argv=None) -> int:
                     help="canonical IDs of the 15 PoC companies from config/settings.yaml")
     ap.add_argument("--out", required=True, help="output directory; one run per directory")
     ap.add_argument("--overwrite", action="store_true", help="replace the outputs of a previous run in --out")
+    ap.add_argument("--feedback-repository", help="Feedback Repository JSONL: run Error Analysis, routing and Loop 1")
+    ap.add_argument("--correction-queue", help="JSONL queue of Loop 1 requests for the model owner (no inference here)")
+    ap.add_argument("--correction-responses", help="JSONL of genuine correction responses recorded by the model owner")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
@@ -276,7 +293,9 @@ def main(argv=None) -> int:
         res = evaluate_files(a.articles, a.extractions, a.out, a.laya, a.labels, a.company_master, a.aliases,
                              a.decision_cutoff, a.config, {"active_schema_profile": a.profile} if a.profile else None,
                              a.trading_calendar, resolver, overwrite=a.overwrite,
-                             official_holidays_path=a.official_holidays)
+                             official_holidays_path=a.official_holidays,
+                             feedback_repository_path=a.feedback_repository, correction_queue_path=a.correction_queue,
+                             correction_responses_path=a.correction_responses)
     except (ConfigError, ValueError, OSError) as exc:
         log.error("%s", exc)
         return 2

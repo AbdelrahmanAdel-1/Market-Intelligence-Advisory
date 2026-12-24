@@ -4,7 +4,7 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v0.8.0-direct-only-provisional
+config_version: evaluation-layer-config-v1.0.0-direct-only-provisional
 
 # Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
 # Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
@@ -177,8 +177,8 @@ trading_calendar:
 
 # ---------------------------------------------------------------------------
 # Decision engine (deterministic). Order: REJECT rules, then REVIEW, then PASS.
-# REVIEW is terminal in this implementation: the Feedback Layer (Loop 1/Loop 2) is out
-# of scope, so REVIEW records are stored for human follow-up and never enter Level 2.
+# v0.9: REVIEW records enter the Feedback Layer (feedback_layer below); they never enter Level 2 unless a
+# corrected prediction passes G1-G8 again.
 # ---------------------------------------------------------------------------
 decision:
   max_correction_attempts: 2            # architecture: Loop 1 allows at most two attempts
@@ -190,12 +190,49 @@ decision:
   # Optional policy from Figure 2: flagged (REVIEW) records may continue only if allowed.
   allow_review_to_level2: false
 
+# ---------------------------------------------------------------------------
+# Feedback Layer and Loop 1 (v0.9; architecture Figure 3, B + D). Error Analysis (taxonomy E1-E6), routing and the
+# Loop 1 correction of REVIEW predictions by the SAME model. The evaluation decision above is unchanged: routing only
+# chooses where a unit goes next. The correction budget is decision.max_correction_attempts per lineage (one article
+# output of one model; the initial inference and JAIS's internal stage retries are not correction attempts).
+# Loop 2 (G + H) is NOT implemented: E6 patterns are recorded as candidates only.
+# ---------------------------------------------------------------------------
+feedback_layer:
+  enabled: true
+  min_pattern_occurrences: 3         # E6 candidate when the same pattern + origin recurs in >= N articles (provisional)
+  correction_timeout_s: 600
+  # Feedback Loop 2 (pattern analysis, Component G / H, release). Thresholds are PROVISIONAL: a pattern is a candidate
+  # for human verification, never proof of a model defect.
+  loop2:
+    enabled: true
+    pattern_min_distinct_articles: 3     # distinct articles (default = min_pattern_occurrences)
+    pattern_min_frequency: 0.0           # share of applicable articles (denominator per pattern type)
+    version_specific_ratio: 2.0          # frequency ratio between prompt / model versions to flag version-specific
+    release:
+      min_validation_articles: 50
+      max_regression: 0.0
+      require_verified_labels: true      # guardrail metrics alone never release a candidate
+    training:
+      accepted_label_sources: [gold, silver, verified_correction]
+  # Declared correction capability per originating model (model_name of the extraction record / Laya model_id).
+  # A capability is not an execution environment: execution needs a registered CorrectionProvider.
+  correction_capabilities:
+    jais3-7b-sft:
+      supports_correction: true
+      interface: structured_corrective_prompt
+      execution: external            # genuine inference runs in the extraction owner's GPU environment (Kaggle)
+    convaiinnovations/laya-multilingual:
+      supports_correction: false
+      interface: none
+      reason: fixed sentiment classifier without a corrective prompting interface; a rerun is an upstream task
+
 provisional_values:
   - guardrails.G3_evidence_grounding.min_evidence_chars
   - guardrails.G3_evidence_grounding.approx_min_coverage
   - guardrails.G7_temporal_and_duplicates.session_cutoff_local
   - trading_calendar.session_hours
   - guardrails.G6_confidence.min_confidence
+  - feedback_layer.min_pattern_occurrences
 
 reporting:
   formats: [json, csv, xlsx, md]

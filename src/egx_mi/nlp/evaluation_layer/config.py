@@ -142,6 +142,38 @@ def validate_config(cfg: Any) -> dict:
     _require(isinstance(mca, int) and not isinstance(mca, bool) and mca >= 0,
              "decision.max_correction_attempts must be a non-negative integer")
     _require(isinstance(d.get("allow_review_to_level2"), bool), "decision.allow_review_to_level2 must be true/false")
+    fb = cfg.get("feedback_layer")
+    if fb is not None:          # v0.9 Feedback Layer / Loop 1
+        _require(isinstance(fb, dict) and isinstance(fb.get("enabled"), bool), "feedback_layer.enabled must be true/false")
+        mpo = fb.get("min_pattern_occurrences", 3)
+        _require(isinstance(mpo, int) and not isinstance(mpo, bool) and mpo >= 1,
+                 "feedback_layer.min_pattern_occurrences must be a positive integer")
+        _require(_is_number(fb.get("correction_timeout_s", 600)) and fb.get("correction_timeout_s", 600) > 0,
+                 "feedback_layer.correction_timeout_s must be a positive number")
+        _require(mca <= 2, "decision.max_correction_attempts must be <= 2 (architecture: Loop 1 allows at most two "
+                           "correction attempts)")
+        caps = fb.get("correction_capabilities") or {}
+        _require(isinstance(caps, dict), "feedback_layer.correction_capabilities must be a mapping")
+        for name, c in caps.items():
+            _require(isinstance(c, dict) and isinstance(c.get("supports_correction"), bool),
+                     f"feedback_layer.correction_capabilities.{name}.supports_correction must be true/false")
+        l2 = fb.get("loop2")
+        if l2 is not None:      # Feedback Loop 2
+            _require(isinstance(l2, dict), "feedback_layer.loop2 must be a mapping")
+            md = l2.get("pattern_min_distinct_articles", 3)
+            _require(isinstance(md, int) and not isinstance(md, bool) and md >= 2,
+                     "feedback_layer.loop2.pattern_min_distinct_articles must be an integer >= 2 (one article is "
+                     "never a pattern)")
+            mf = l2.get("pattern_min_frequency", 0.0)
+            _require(_is_number(mf) and 0 <= mf <= 1, "feedback_layer.loop2.pattern_min_frequency must be in [0, 1]")
+            rel = l2.get("release") or {}
+            _require(rel.get("require_verified_labels", True) is True,
+                     "feedback_layer.loop2.release.require_verified_labels must stay true: guardrail metrics are not "
+                     "accuracy")
+            srcs = set((l2.get("training") or {}).get("accepted_label_sources") or [])
+            _require(srcs <= {"gold", "silver", "verified_correction"},
+                     "feedback_layer.loop2.training.accepted_label_sources: only gold, silver (approved) and "
+                     "verified_correction are allowed")
     return cfg
 
 

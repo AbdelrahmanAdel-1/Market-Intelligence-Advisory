@@ -78,3 +78,51 @@ def without_mention_check(cfg):
 @pytest.fixture
 def ctx():
     return {"now": NOW, "company_aliases": ALIASES}
+
+
+# ----------------------------------------------------------------------------- v0.9 Feedback Layer / Loop 1
+JAIS = "jais3-7b-sft"
+TE = "EGXCO_EGS48031C016"
+
+
+class ScriptedProvider:
+    """Deterministic test double of a same-model correction provider (tests only; never a production provider).
+    script items: an output object/string, an exception instance to raise, or a CorrectionResponse."""
+    capability = "scripted (test double)"
+
+    def __init__(self, script, model_name=JAIS, metadata=None):
+        self.script, self.model_name, self.metadata, self.calls = list(script), model_name, metadata or {}, []
+
+    def correct(self, request):
+        from egx_mi.nlp.evaluation_layer.correction import CorrectionResponse
+        self.calls.append(request)
+        item = self.script.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        if isinstance(item, CorrectionResponse):
+            return item
+        return CorrectionResponse("ok", output=item, model_name=self.model_name, model_version="test",
+                                  latency_s=0.01, metadata=dict(self.metadata))
+
+
+def jais_envelope(output, **kw):
+    e = {"article_id": "17407", "model_name": JAIS, "model_version": "test", "prompt_version": "p",
+         "output": output, "pipeline_stage_retry_limit": 3}
+    e.update(kw)
+    return e
+
+
+def run_loop(cfg, ctx, output, script=None, *, article=None, laya="default", repo=None, provider=None,
+             envelope=None, providers="default"):
+    from egx_mi.nlp.evaluation_layer.correction import ProviderRegistry
+    from egx_mi.nlp.evaluation_layer.feedback_repository import (
+        InMemoryFeedbackRepository,
+    )
+    from egx_mi.nlp.evaluation_layer.loop1 import Loop1Orchestrator
+    repo = repo if repo is not None else InMemoryFeedbackRepository(allow_synthetic=True)
+    prov = provider if provider is not None else ScriptedProvider(script or [])
+    reg = ProviderRegistry({JAIS: prov}) if providers == "default" else providers
+    orch = Loop1Orchestrator(cfg, ctx, repo, reg, synthetic=True)
+    out = orch.process_article(article or make_article(), envelope or jais_envelope(output),
+                               make_laya() if laya == "default" else laya)
+    return out, repo, prov

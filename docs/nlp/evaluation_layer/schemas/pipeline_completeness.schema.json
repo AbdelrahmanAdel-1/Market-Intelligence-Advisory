@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pipeline_completeness.schema.json",
+  "title": "pipeline_completeness (optional extraction-envelope metadata, pipeline-completeness-v1)",
+  "description": "Optional, backward-compatible. Emitted by the extraction pipeline to tell an empty events array apart from events dropped inside the pipeline. Recorded and flagged only; never changes a decision. Absent or invalid metadata is never inferred.",
+  "type": "object",
+  "required": [
+    "status",
+    "candidate_events",
+    "emitted_events",
+    "dropped"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "complete",
+        "partial",
+        "events_dropped"
+      ]
+    },
+    "candidate_events": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "emitted_events": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "dropped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "stage",
+          "reason"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "failure (hidden loss): attribution_validation_failed, generation_error, parse_error, timeout, truncated, stage_error; legitimate filtering: not_linked, reconciliation_drop, duplicate_merged, out_of_scope, no_company_evidence; anything else is undetermined"
+          },
+          "event_ref": {
+            "type": [
+              "string",
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "source": {
+      "enum": [
+        "production",
+        "offline_trace_derived"
+      ],
+      "default": "production",
+      "description": "offline_trace_derived = rebuilt from saved traces after the run; reported separately"
+    },
+    "pipeline_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}
