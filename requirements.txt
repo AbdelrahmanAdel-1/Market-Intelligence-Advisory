@@ -30,4 +30,11 @@ tzdata==2026.6
 pyqlib==0.9.7
 lightgbm==4.7.0
 
+# Evaluation Layer: API, Excel report and their tests (pyproject extra: evaluation-test)
+fastapi==0.162.5
+uvicorn==0.54.0
+openpyxl==3.1.5
+httpx==0.28.1
+jsonschema==4.26.0
+
 -e .
