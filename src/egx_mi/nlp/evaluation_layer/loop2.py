@@ -20,6 +20,7 @@ from typing import Any
 
 from . import taxonomy as tx
 from .error_analysis import FAILURE_DROP_REASONS
+from .feedback_repository import UNIFIED_KINDS
 
 LOOP2_VERSION = "loop2-v1.2.0"
 TARGETS = ("component_g", "component_h", "component_g_and_h", "entity_layer", "reference_data", "infrastructure",
@@ -55,6 +56,9 @@ def ingest(records: list[dict], *, include_synthetic: bool = False) -> dict:
             counts["synthetic_excluded"] += 1
             continue
         if r.get("kind") == "pattern_candidate" or not r.get("lineage_id"):
+            continue
+        if r.get("kind") in UNIFIED_KINDS:          # v1.3 records: long_term.py reads them; counted, not grouped here
+            counts["synthetic" if r.get("synthetic") else "genuine"] += 1
             continue
         fp = (r.get("payload") or {}).get("input_fingerprint")
         if r.get("kind") == "evaluation":

@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "egx-evaluation-layer/v1.3/nlp_correction_response",
+  "title": "nlp correction response",
+  "type": "object",
+  "properties": {
+    "feedback_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ticket_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "article_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lineage_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "processing_status": {
+      "enum": [
+        "RESOLVED",
+        "PARTIALLY_RESOLVED",
+        "UNRESOLVED",
+        "FAILED",
+        "HUMAN_VERIFICATION_REQUESTED"
+      ]
+    },
+    "inference_performed": {
+      "type": "boolean"
+    },
+    "actions_performed": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "recovered_generation_metadata",
+          "inspected_generation_logs",
+          "recovered_events",
+          "resolved_entity_candidates",
+          "resolved_reference_data",
+          "deterministic_correction",
+          "reassessed_prediction",
+          "same_model_inference",
+          "requested_human_verification",
+          "recorded_human_verification",
+          "no_action"
+        ]
+      },
+      "minItems": 1
+    },
+    "updated_prediction": {},
+    "updated_generation_metadata": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "updated_entity_candidates": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "resolved_findings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unresolved_findings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "resolution_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "source",
+          "detail"
+        ]
+      }
+    },
+    "attempt_history": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "model_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "model_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "prompt_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "context_max_published_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "human_verification": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "verified_by",
+        "verdict"
+      ],
+      "properties": {
+        "verified_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verdict": {
+          "enum": [
+            "confirmed",
+            "rejected",
+            "uncertain"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "provenance": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "timestamp": {
+      "type": "string",
+      "minLength": 1
+    },
+    "schema_version": {
+      "const": "1.3"
+    }
+  },
+  "required": [
+    "feedback_id",
+    "ticket_id",
+    "article_id",
+    "lineage_id",
+    "processing_status",
+    "inference_performed",
+    "actions_performed",
+    "resolved_findings",
+    "unresolved_findings",
+    "resolution_evidence",
+    "schema_version"
+  ],
+  "additionalProperties": false
+}

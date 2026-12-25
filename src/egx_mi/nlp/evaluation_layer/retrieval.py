@@ -12,6 +12,7 @@ from typing import Any
 
 from . import taxonomy as tx
 from .error_analysis import unit_key
+from .feedback_repository import UNIFIED_KINDS
 
 LIST_FILTERS = {"error_code": "error_codes", "error_category": "error_categories", "guardrail": "guardrails",
                 "error_origin": "error_origins", "route": "routes", "finding_type": "finding_types"}
@@ -26,7 +27,7 @@ def _blocks(records: list[dict]) -> list[dict]:
     current: dict[Any, dict] = {}
     out = []
     for r in records:
-        if r["kind"] == "pattern_candidate":
+        if r["kind"] == "pattern_candidate" or r["kind"] in UNIFIED_KINDS:      # v1.3 records: long_term.py
             continue
         fp = (r.get("payload") or {}).get("input_fingerprint")
         lin = None if r.get("lineage_id") is None else (r["lineage_id"], fp)

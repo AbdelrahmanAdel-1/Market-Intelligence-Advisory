@@ -2,8 +2,8 @@
  "openapi": "3.1.0",
  "info": {
   "title": "EGX Insight — Evaluation & Feedback Layer",
-  "description": "G1–G8 evaluation, Error Analysis (B), Routing (D), Structured Feedback, Loop 1 (same-model correction, queued externally) and Loop 2 (patterns, Component G proposals, Component H dataset preparation). No endpoint runs inference or training.",
-  "version": "1.2.0"
+  "description": "G1–G8 evaluation with one unified guardrail output. PASS goes to Level 2, REJECT is blocked and audited, REVIEW enters the feedback workflow with exactly two paths: Immediate Correction (tickets for NLP Level 1) and Long-term Improvement (records, patterns, Components G and H). No endpoint runs inference or training.",
+  "version": "1.3.0"
  },
  "paths": {
   "/health": {
@@ -157,9 +157,10 @@
   "/v1/feedback/packet": {
    "post": {
     "tags": [
-     "feedback loop 1"
+     "v1.2 compatibility"
     ],
     "summary": "Packet",
+    "description": "v1.2 same-model packet. Replaced by the ticket (GET /v1/feedback/immediate/tickets/{ticket_id}).",
     "operationId": "packet_v1_feedback_packet_post",
     "requestBody": {
      "content": {
@@ -192,15 +193,17 @@
        }
       }
      }
-    }
+    },
+    "deprecated": true
    }
   },
   "/v1/feedback/loop1": {
    "post": {
     "tags": [
-     "feedback loop 1"
+     "1 Immediate Correction"
     ],
     "summary": "Loop1",
+    "description": "Evaluate an article and record the result. A REVIEW article gets its feedback, one ticket and one long-term\nrecord; the same input again changes nothing.",
     "operationId": "loop1_v1_feedback_loop1_post",
     "requestBody": {
      "content": {
@@ -239,10 +242,11 @@
   "/v1/feedback/loop1/{request_id}": {
    "get": {
     "tags": [
-     "feedback loop 1"
+     "v1.2 compatibility"
     ],
     "summary": "Loop1 Status",
     "operationId": "loop1_status_v1_feedback_loop1__request_id__get",
+    "deprecated": true,
     "parameters": [
      {
       "name": "request_id",
@@ -263,6 +267,699 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Loop1 Status V1 Feedback Loop1  Request Id  Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/immediate/tickets": {
+   "get": {
+    "tags": [
+     "1 Immediate Correction"
+    ],
+    "summary": "Tickets",
+    "description": "Tickets by status, oldest first, without the article text.",
+    "operationId": "tickets_v1_feedback_immediate_tickets_get",
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "PENDING",
+        "PENDING_HUMAN_VERIFICATION",
+        "RESOLVED",
+        "CLOSED_REJECTED",
+        "SUPERSEDED",
+        "ALL"
+       ],
+       "type": "string",
+       "default": "PENDING",
+       "title": "Status"
+      }
+     },
+     {
+      "name": "article_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Article Id"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000,
+       "minimum": 1,
+       "default": 100,
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Tickets V1 Feedback Immediate Tickets Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/immediate/tickets/{ticket_id}": {
+   "get": {
+    "tags": [
+     "1 Immediate Correction"
+    ],
+    "summary": "Ticket",
+    "description": "The complete Immediate Correction Feedback (Schema 03) for NLP Level 1, full article text included.",
+    "operationId": "ticket_v1_feedback_immediate_tickets__ticket_id__get",
+    "parameters": [
+     {
+      "name": "ticket_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ticket Id"
+      }
+     },
+     {
+      "name": "include_text",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": true,
+       "title": "Include Text"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Ticket V1 Feedback Immediate Tickets  Ticket Id  Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/immediate/tickets/{ticket_id}/history": {
+   "get": {
+    "tags": [
+     "1 Immediate Correction"
+    ],
+    "summary": "Ticket History",
+    "description": "Every response of NLP Level 1 to the ticket and what its re-evaluation gave.",
+    "operationId": "ticket_history_v1_feedback_immediate_tickets__ticket_id__history_get",
+    "parameters": [
+     {
+      "name": "ticket_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ticket Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Ticket History V1 Feedback Immediate Tickets  Ticket Id  History Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/immediate/responses": {
+   "post": {
+    "tags": [
+     "1 Immediate Correction"
+    ],
+    "summary": "Submit Response",
+    "description": "Submit the correction response of NLP Level 1. The whole article is evaluated again by G1-G8, unless\n``evaluate`` is false (then: POST .../re-evaluate). The same response sent twice is processed once.",
+    "operationId": "submit_response_v1_feedback_immediate_responses_post",
+    "parameters": [
+     {
+      "name": "evaluate",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": true,
+       "title": "Evaluate"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NLPResponse"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Submit Response V1 Feedback Immediate Responses Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/immediate/tickets/{ticket_id}/re-evaluate": {
+   "post": {
+    "tags": [
+     "1 Immediate Correction"
+    ],
+    "summary": "Re Evaluate",
+    "description": "Evaluate the recorded response of a ticket that was not evaluated yet.",
+    "operationId": "re_evaluate_v1_feedback_immediate_tickets__ticket_id__re_evaluate_post",
+    "parameters": [
+     {
+      "name": "ticket_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ticket Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Re Evaluate V1 Feedback Immediate Tickets  Ticket Id  Re Evaluate Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/long-term/records": {
+   "get": {
+    "tags": [
+     "2 Long-term Improvement"
+    ],
+    "summary": "Long Term Records",
+    "description": "Long-term Improvement Feedback (Schema 04), newest revision per article evaluation; filters: AND.",
+    "operationId": "long_term_records_v1_feedback_long_term_records_get",
+    "parameters": [
+     {
+      "name": "article_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Article Id"
+      }
+     },
+     {
+      "name": "guardrail",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "G1-G8",
+       "title": "Guardrail"
+      },
+      "description": "G1-G8"
+     },
+     {
+      "name": "error_category",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "E1-E6 (E6: member of a stored pattern)",
+       "title": "Error Category"
+      },
+      "description": "E1-E6 (E6: member of a stored pattern)"
+     },
+     {
+      "name": "bucket",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "STRUCTURAL, ENTITY, SEMANTIC, RELIABILITY, DATA_TEMPORAL, SYSTEMATIC",
+       "title": "Bucket"
+      },
+      "description": "STRUCTURAL, ENTITY, SEMANTIC, RELIABILITY, DATA_TEMPORAL, SYSTEMATIC"
+     },
+     {
+      "name": "error_code",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error Code"
+      }
+     },
+     {
+      "name": "error_origin",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error Origin"
+      }
+     },
+     {
+      "name": "model_name",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model Name"
+      }
+     },
+     {
+      "name": "model_version",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model Version"
+      }
+     },
+     {
+      "name": "prompt_version",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Prompt Version"
+      }
+     },
+     {
+      "name": "resolution_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PENDING",
+          "PENDING_HUMAN_VERIFICATION",
+          "RESOLVED",
+          "CLOSED_REJECTED",
+          "SUPERSEDED"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Resolution Status"
+      }
+     },
+     {
+      "name": "verification_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "unverified",
+          "human_verified",
+          "human_rejected"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Verification Status"
+      }
+     },
+     {
+      "name": "final_decision",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASS",
+          "REVIEW",
+          "REJECT"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Final Decision"
+      }
+     },
+     {
+      "name": "lineage_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Lineage Id"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000,
+       "minimum": 1,
+       "default": 100,
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Long Term Records V1 Feedback Long Term Records Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/long-term/patterns": {
+   "get": {
+    "tags": [
+     "2 Long-term Improvement"
+    ],
+    "summary": "Long Term Patterns",
+    "description": "Recurring categories, codes, guardrails, versions, root causes and correction results over Schema 04.",
+    "operationId": "long_term_patterns_v1_feedback_long_term_patterns_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Long Term Patterns V1 Feedback Long Term Patterns Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/evaluation/guardrail-results/{article_id}": {
+   "get": {
+    "tags": [
+     "feedback repository"
+    ],
+    "summary": "Guardrail Results",
+    "description": "Stored Unified Guardrail Output (Schema 01) of every evaluation of an article.",
+    "operationId": "guardrail_results_v1_evaluation_guardrail_results__article_id__get",
+    "parameters": [
+     {
+      "name": "article_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Article Id"
+      }
+     },
+     {
+      "name": "guardrail",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Guardrail"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASSED",
+          "FAILED",
+          "WARNING",
+          "SKIPPED",
+          "NOT_APPLICABLE",
+          "ERROR"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Guardrail Results V1 Evaluation Guardrail Results  Article Id  Get"
         }
        }
       }
@@ -1340,7 +2037,7 @@
   "/v1/feedback/loop2/analyze": {
    "post": {
     "tags": [
-     "feedback loop 2"
+     "2 Long-term Improvement"
     ],
     "summary": "Loop2 Analyze",
     "operationId": "loop2_analyze_v1_feedback_loop2_analyze_post",
@@ -1383,7 +2080,7 @@
   "/v1/feedback/loop2/patterns": {
    "get": {
     "tags": [
-     "feedback loop 2"
+     "2 Long-term Improvement"
     ],
     "summary": "Loop2 Patterns",
     "description": "Patterns stored by earlier analyses (latest version of each).",
@@ -1407,7 +2104,7 @@
   "/v1/feedback/loop2/candidates": {
    "get": {
     "tags": [
-     "feedback loop 2"
+     "2 Long-term Improvement"
     ],
     "summary": "Loop2 Candidates",
     "operationId": "loop2_candidates_v1_feedback_loop2_candidates_get",
@@ -1430,7 +2127,7 @@
   "/v1/feedback/loop2/prompt-proposal": {
    "post": {
     "tags": [
-     "component G"
+     "2 Long-term Improvement"
     ],
     "summary": "Prompt Proposal",
     "operationId": "prompt_proposal_v1_feedback_loop2_prompt_proposal_post",
@@ -1473,7 +2170,7 @@
   "/v1/feedback/loop2/training-dataset": {
    "post": {
     "tags": [
-     "component H"
+     "2 Long-term Improvement"
     ],
     "summary": "Training Dataset",
     "operationId": "training_dataset_v1_feedback_loop2_training_dataset_post",
@@ -1659,6 +2356,20 @@
       "type": "object",
       "title": "Decisions"
      },
+     "evaluation_id": {
+      "type": "string",
+      "title": "Evaluation Id",
+      "description": "one evaluation of the whole article; same input = same id"
+     },
+     "guardrail_results": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Guardrail Results",
+      "description": "Schema 01: one object per guardrail and evaluation unit"
+     },
      "reports": {
       "items": {
        "additionalProperties": true,
@@ -1674,6 +2385,8 @@
      "article_release",
      "units",
      "decisions",
+     "evaluation_id",
+     "guardrail_results",
      "reports"
     ],
     "title": "EvaluateResponse"
@@ -1788,6 +2501,35 @@
     "type": "object",
     "title": "HTTPValidationError"
    },
+   "HumanVerification": {
+    "properties": {
+     "verified_by": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Verified By"
+     },
+     "verdict": {
+      "type": "string",
+      "enum": [
+       "confirmed",
+       "rejected",
+       "uncertain"
+      ],
+      "title": "Verdict"
+     },
+     "note": {
+      "type": "string",
+      "title": "Note",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "verified_by",
+     "verdict"
+    ],
+    "title": "HumanVerification"
+   },
    "Loop1Response": {
     "properties": {
      "article_id": {
@@ -1862,6 +2604,29 @@
       "type": "array",
       "title": "Queued Request Ids"
      },
+     "ticket_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ticket Id",
+      "description": "the article's ticket; null unless it is in REVIEW"
+     },
+     "ticket_status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ticket Status"
+     },
      "note": {
       "type": "string",
       "title": "Note"
@@ -1909,6 +2674,209 @@
     },
     "type": "object",
     "title": "Loop2Request"
+   },
+   "NLPResponse": {
+    "properties": {
+     "feedback_id": {
+      "type": "string",
+      "title": "Feedback Id"
+     },
+     "ticket_id": {
+      "type": "string",
+      "title": "Ticket Id"
+     },
+     "article_id": {
+      "type": "string",
+      "title": "Article Id"
+     },
+     "lineage_id": {
+      "type": "string",
+      "title": "Lineage Id"
+     },
+     "processing_status": {
+      "type": "string",
+      "enum": [
+       "RESOLVED",
+       "PARTIALLY_RESOLVED",
+       "UNRESOLVED",
+       "FAILED",
+       "HUMAN_VERIFICATION_REQUESTED"
+      ],
+      "title": "Processing Status"
+     },
+     "inference_performed": {
+      "type": "boolean",
+      "title": "Inference Performed",
+      "description": "true only when the originating model ran again: one model attempt"
+     },
+     "actions_performed": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "minItems": 1,
+      "title": "Actions Performed",
+      "description": "recovered_generation_metadata, inspected_generation_logs, recovered_events, resolved_entity_candidates, resolved_reference_data, deterministic_correction, reassessed_prediction, same_model_inference, requested_human_verification, recorded_human_verification, no_action"
+     },
+     "updated_prediction": {
+      "title": "Updated Prediction",
+      "description": "complete output object; null when unchanged"
+     },
+     "updated_generation_metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated Generation Metadata"
+     },
+     "updated_entity_candidates": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated Entity Candidates"
+     },
+     "resolved_findings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Resolved Findings",
+      "description": "finding_id values"
+     },
+     "unresolved_findings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Unresolved Findings"
+     },
+     "resolution_evidence": {
+      "items": {
+       "$ref": "#/components/schemas/ResolutionEvidence"
+      },
+      "type": "array",
+      "title": "Resolution Evidence"
+     },
+     "attempt_history": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Attempt History"
+     },
+     "model_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Name",
+      "description": "required with inference; must be the originating model"
+     },
+     "model_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Version"
+     },
+     "prompt_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Prompt Version"
+     },
+     "context_max_published_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context Max Published At"
+     },
+     "human_verification": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HumanVerification"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "provenance": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provenance",
+      "description": "kind 'mock' is refused outside isolated tests"
+     },
+     "timestamp": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timestamp"
+     },
+     "schema_version": {
+      "type": "string",
+      "const": "1.3",
+      "title": "Schema Version"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "feedback_id",
+     "ticket_id",
+     "article_id",
+     "lineage_id",
+     "processing_status",
+     "inference_performed",
+     "actions_performed",
+     "schema_version"
+    ],
+    "title": "NLPResponse",
+    "description": "Correction response of NLP Level 1 (contract: schemas/v1.3/nlp_correction_response.schema.json)."
    },
    "PacketResponse": {
     "properties": {
@@ -1977,6 +2945,29 @@
     ],
     "title": "ProposalRequest"
    },
+   "ResolutionEvidence": {
+    "properties": {
+     "source": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Source",
+      "examples": [
+       "generation log run_2022_03.jsonl, line 118"
+      ]
+     },
+     "detail": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "required": [
+     "source",
+     "detail"
+    ],
+    "title": "ResolutionEvidence"
+   },
    "RouteResponse": {
     "properties": {
      "article_id": {
@@ -1993,7 +2984,53 @@
        "type": "object"
       },
       "type": "array",
-      "title": "Routes"
+      "title": "Routes",
+      "description": "internal action per unit (v1.2 names, see MIGRATION_v1.3.md)"
+     },
+     "article_decision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Article Decision"
+     },
+     "branch": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Branch",
+      "description": "level_2 | feedback | blocked_and_audited"
+     },
+     "evaluation_feedback": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Evaluation Feedback",
+      "description": "Schema 02; null for PASS and REJECT"
+     },
+     "feedback_paths": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Feedback Paths",
+      "description": "immediate_correction and long_term_improvement; empty for PASS and REJECT"
      }
     },
     "type": "object",

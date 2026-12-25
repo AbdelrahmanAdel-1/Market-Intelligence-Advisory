@@ -2,17 +2,20 @@
 (run.evaluate_files with a feedback repository). It only composes existing components (adapters, G1-G8, B, D,
 packet, Loop 1, repository, Loop 2, G, H); no evaluation or routing logic is duplicated here.
 
-Safety: no request triggers model inference or training. Loop 1 corrections go to the external queue
-(pending_external) unless a genuine response recorded by the model owner exists for the request.
+Safety: no request triggers model inference or training. Every REVIEW article gets one ticket for NLP Level 1
+(tickets.py) and one long-term record; the v1.2 correction queue stays as an internal, compatible delivery of
+same-model requests (pending_external until the model owner records a genuine response). Both share one attempt budget.
 """
 from __future__ import annotations
 
 import copy
 import os
 import threading
+from collections import Counter
 from pathlib import Path
 
-from . import retrieval
+from . import long_term, retrieval
+from . import unified_feedback as uf
 from .config import load_config
 from .correction import (
     ExternalQueueCorrectionProvider,
@@ -27,15 +30,16 @@ from .feedback_repository import (
     read_jsonl,
 )
 from .fine_tuning import prepare_dataset
-from .loop1 import Loop1Orchestrator
+from .loop1 import Loop1Orchestrator, input_fingerprint
 from .loop2 import analyze_patterns
 from .prompt_optimization import build_proposal, register_candidate
 from .release import VersionRegistry
 from .routing import route_article
+from .tickets import ImmediateCorrection, TicketStore
 
 ENV_VARS = {"repository": "EGX_FEEDBACK_REPOSITORY", "queue": "EGX_CORRECTION_QUEUE",
             "responses": "EGX_CORRECTION_RESPONSES", "aliases": "EGX_ALIAS_REFERENCE",
-            "prompt_registry": "EGX_PROMPT_REGISTRY"}
+            "prompt_registry": "EGX_PROMPT_REGISTRY", "tickets": "EGX_CORRECTION_TICKETS"}
 # Reference data of the batch run (same files, same loader: run.build_context) -> same decisions over HTTP.
 REFERENCE_ENV = {"company_master_path": "EGX_COMPANY_MASTER", "trading_calendar_path": "EGX_TRADING_CALENDAR",
                  "official_holidays_path": "EGX_OFFICIAL_HOLIDAYS", "decision_cutoff": "EGX_DECISION_CUTOFF"}
@@ -46,9 +50,17 @@ class FeedbackService:
     def __init__(self, cfg: dict | None = None, *, repository_path: str | Path | None = None,
                  queue_path: str | Path | None = None, responses_path: str | Path | None = None,
                  aliases_path: str | Path | list | None = None, prompt_registry_path: str | Path | None = None,
-                 context: dict | None = None, references: dict | None = None):
+                 context: dict | None = None, references: dict | None = None,
+                 tickets_path: str | Path | None = None, repository: InMemoryFeedbackRepository | None = None):
         self.cfg = cfg or load_config()
-        self.repository = JsonlFeedbackRepository(repository_path) if repository_path else InMemoryFeedbackRepository()
+        self.repository = repository if repository is not None else JsonlFeedbackRepository(repository_path) \
+            if repository_path else InMemoryFeedbackRepository()
+        # tickets carry article text: their own file, by default next to the repository (never inside it)
+        if tickets_path is None and repository_path:
+            tickets_path = Path(repository_path).with_suffix(".tickets.jsonl")
+        self.tickets = TicketStore(tickets_path)
+        self.immediate = ImmediateCorrection(self.cfg, self.repository, self.tickets,
+                                             lambda laya: self.orchestrator(ProviderRegistry(), laya))
         self.queue_path = Path(queue_path) if queue_path else None
         self.responses_path = Path(responses_path) if responses_path else None
         self.ctx = dict(context or {})
@@ -72,7 +84,7 @@ class FeedbackService:
         aliases = g("aliases")
         return cls(repository_path=g("repository"), queue_path=g("queue"), responses_path=g("responses"),
                    aliases_path=aliases.split(os.pathsep) if aliases else None,
-                   prompt_registry_path=g("prompt_registry"), references=refs)
+                   prompt_registry_path=g("prompt_registry"), references=refs, tickets_path=g("tickets"))
 
     # ------------------------------------------------------------------ providers
     def providers(self) -> ProviderRegistry:
@@ -131,9 +143,66 @@ class FeedbackService:
     # ------------------------------------------------------------------ Loop 1
     def loop1(self, article: dict, envelope: dict | None, laya: dict | None = None,
               initial_reports: list[dict] | None = None, providers: ProviderRegistry | None = None) -> dict:
+        """Feedback step of one evaluated article: Schema 01 is recorded; a REVIEW article gets its Evaluation Feedback,
+        ticket and long-term record BEFORE any correction; then recorded same-model responses are replayed."""
         with self._lock:
-            return self.orchestrator(providers, laya).process_article(article, envelope, laya,
-                                                                     initial_reports=initial_reports)
+            env, orch = envelope or {}, self.orchestrator(providers, laya)
+            reps = [r if isinstance(r, dict) else r.to_dict() for r in initial_reports or []] or \
+                orch.evaluate(article, copy.deepcopy(env.get("output")), env, laya, 0)
+            opened = self.immediate.open(article, env, laya, reps)
+            # once NLP Level 1 answered the ticket, the ticket owns the state of this input
+            last = next((r["payload"] for r in reversed(self.repository.records("lineage_outcome", opened["lineage_id"]))
+                         if r["payload"].get("input_fingerprint") == opened["fingerprint"]), None)
+            if last and last.get("ticket_id"):
+                out = {**last, "resumed": True, "corrected_units": self.immediate.delivered_units(last, reps)}
+            else:
+                out = orch.process_article(article, envelope, laya, initial_reports=reps)
+                self.immediate.sync_loop1(opened, out)
+            ticket = self.tickets.get(opened["ticket_id"])["ticket"] if opened["ticket_id"] else None
+            return {**out, "feedback_ids": {k: opened[k] for k in ("evaluation_id", "ticket_id")},
+                    "ticket_status": ticket and ticket["processing_status"]}
+
+    # ------------------------------------------------------------------ v1.3 unified schemas and the two paths
+    def unified_results(self, article: dict, envelope: dict | None, reports: list[dict]) -> tuple[str, list[dict]]:
+        """Schema 01 of an evaluated article (nothing is stored)."""
+        eid = uf.article_evaluation_id(str(article.get("article_id")), input_fingerprint(
+            article, envelope or {}, reports, self.cfg))
+        return eid, [o for r in reports for o in uf.guardrail_outputs(r, self.cfg, eid)]
+
+    def feedback_preview(self, article: dict, envelope: dict | None, laya: dict | None = None) -> dict:
+        """Schema 02 and the two paths of one article, without storing anything ({} feedback for PASS and REJECT)."""
+        env = envelope or {}
+        reps = self.evaluate(article, env, laya)
+        eid, guards = self.unified_results(article, env, reps)
+        rel = reps[0].get("article_release") or {} if reps else {}
+        fb = uf.build_evaluation_feedback(
+            article_id=str(article.get("article_id")), lineage=lineage_id(str(article.get("article_id")),
+                                                                         env.get("model_name")),
+            evaluation_id=eid, output=env.get("output"), model_name=env.get("model_name"), reports=reps,
+            analysis=self.analyze(article, env, laya, reps), release=rel, guardrails=guards)
+        branch = {"PASS": "level_2", "REJECT": "blocked_and_audited", "REVIEW": "feedback"}
+        return {"article_decision": rel.get("article_decision"), "branch": branch.get(rel.get("article_decision")),
+                "evaluation_feedback": fb, "feedback_paths": uf.feedback_paths(fb)}
+
+    def submit_response(self, response: dict, evaluate: bool = True) -> dict:
+        with self._lock:
+            return self.immediate.submit(response, evaluate)
+
+    def re_evaluate(self, ticket_id: str) -> dict:
+        with self._lock:
+            return self.immediate.re_evaluate(ticket_id)
+
+    def long_term_records(self, **filters) -> list[dict]:
+        return long_term.search(self.repository.records(), **filters)
+
+    def long_term_patterns(self) -> dict:
+        return long_term.pattern_summary(self.repository.records())
+
+    def guardrail_results(self, article_id: str, guardrail: str | None = None, status: str | None = None) -> list[dict]:
+        return [{"recorded_at": r["ts"], "evaluation_id": r["payload"]["evaluation_id"], "results": [
+            o for o in r["payload"]["results"] if (guardrail is None or o["guardrail_id"] == guardrail)
+            and (status is None or o["status"] == status)]}
+            for r in self.repository.records("guardrail_result") if r["article_id"] == str(article_id)]
 
     def loop1_status(self, request_id: str) -> dict:
         queued = None
@@ -178,6 +247,9 @@ class FeedbackService:
                 "malformed_repository_lines": self.repository.load_errors,
                 "correction_queue_path": str(self.queue_path) if self.queue_path else None,
                 "correction_responses_path": str(self.responses_path) if self.responses_path else None,
+                "ticket_store_path": str(self.tickets.path) if self.tickets.path else None,
+                "tickets": dict(Counter(t["processing_status"] for t in self.tickets.tickets())),
+                "malformed_ticket_lines": self.tickets.load_errors,
                 "malformed_queue_lines": read_jsonl(self.queue_path)[1],
                 "malformed_response_lines": read_jsonl(self.responses_path)[1]}
 
@@ -191,7 +263,8 @@ class FeedbackService:
         self._loop2_args = (verifications, context)
         recs = self.repository.records()
         res = analyze_patterns(recs, self.cfg, verifications=verifications, context=context)
-        for p in res["patterns"]:
+        for p in res["patterns"]:                 # standard input of Components G and H: the Schema 04 records behind it
+            p["long_term_input"] = long_term.improvement_input(p, recs)
             old = stored.get(p["pattern_id"]) or {}
             if any(old.get(k) != p.get(k) for k in ("supporting_article_ids", "applicable_denominator", "status",
                                                     "improvement")):
@@ -256,10 +329,10 @@ def run_loop1_batch(service: FeedbackService, articles: list[dict], extractions:
         if key(r) not in known:
             service.repository.append("evaluation", {"attempt": 0, "without_lineage": True, "reports": [r]},
                                       article_id=r["article_id"])
-    from collections import Counter
+            service.immediate.record_without_lineage(r)
     return {"articles": len(outcomes), "stop_reasons": dict(Counter(o["stop_reason"] for o in outcomes)),
             "queued_requests": sum(o["stop_reason"] == "pending_external" for o in outcomes),
             "final_decisions": dict(Counter(d for o in outcomes for d in o["final_decisions"].values())),
             "resumed_articles": sum(bool(o.get("resumed")) for o in outcomes),
             "corrected_level2_records": len(level2), "reports_without_lineage": len(rest),
-            "storage": service.storage(), "level2_records": level2, "article_releases": releases}
+            "tickets": service.storage()["tickets"], "storage": service.storage(), "level2_records": level2, "article_releases": releases}

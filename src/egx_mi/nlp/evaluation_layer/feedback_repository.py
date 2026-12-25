@@ -28,7 +28,11 @@ from typing import Any, Protocol
 from egx_mi.nlp.evaluation_layer.audit import redact
 
 KINDS = ("evaluation", "error_analysis", "routing", "feedback_packet", "correction_attempt", "re_evaluation",
-         "comparison", "lineage_outcome", "pattern_candidate", "level2_release", "article_release")
+         "comparison", "lineage_outcome", "pattern_candidate", "level2_release", "article_release",
+         # v1.3 (unified_schemas.py). upstream_resolution = a correction_attempt without model inference
+         "guardrail_result", "evaluation_feedback", "correction_ticket", "nlp_response", "long_term_feedback",
+         "reject_audit", "upstream_resolution")
+UNIFIED_KINDS = KINDS[KINDS.index("guardrail_result"):]
 UNVERIFIED = "unverified"
 
 

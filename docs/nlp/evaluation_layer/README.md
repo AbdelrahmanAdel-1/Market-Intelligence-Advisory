@@ -1,6 +1,8 @@
-# Evaluation & Feedback Layer (v1.2, Direct-only PoC)
+# Evaluation & Feedback Layer (v1.3, Direct-only PoC)
 
-Contracts for the other teams, storage and the PostgreSQL proposal: [INTEGRATION.md](INTEGRATION.md).
+Feedback architecture, the four schemas and the two feedback paths (v1.3): [UNIFIED_FEEDBACK.md](UNIFIED_FEEDBACK.md); old
+routes and interfaces: [MIGRATION_v1.3.md](MIGRATION_v1.3.md). Contracts for the other teams, storage and the PostgreSQL
+proposal: [INTEGRATION.md](INTEGRATION.md).
 
 The layer sits between NLP Level 1 and NLP Level 2. It evaluates **Direct Financial News only**; Indirect News is
 outside the current Proof of Concept.
@@ -9,10 +11,10 @@ outside the current Proof of Concept.
 Direct Financial News -> Entity Layer (company IDs, candidates) -> Financial event LLM + Laya sentiment
   -> Record Integration -> Evaluation G1-G8 -> Decision Engine (PASS / REVIEW / REJECT)
                                                   -> article-level release protection -> Level 2 input
-                                                  |  REVIEW
-                                                  v
-       Feedback Layer: Error Analysis (B) -> routing (D) -> Structured Feedback -> SAME model -> G1-G8 again
-                       (Loop 1, at most 2 correction attempts)        Feedback Repository <- every record
+       PASS -> Level 2      REJECT -> blocked and audited (terminal)
+       REVIEW -> taxonomy E1-E6 -> Evaluation Feedback -> two paths:
+         1 Immediate Correction:  one ticket per article -> NLP Level 1 -> response -> G1-G8 again (at most 2 model attempts)
+         2 Long-term Improvement: one record per article -> Feedback Repository
                                                                                    |
        Loop 2: pattern analysis -> improvement routing -> Component G (prompt / system proposal)
                                                         -> Component H (fine-tuning, verified data only)
@@ -31,9 +33,9 @@ Every evaluation unit gets exactly one decision: **PASS**, **REVIEW** or **REJEC
 | Item | Location |
 |---|---|
 | Code | `src/egx_mi/nlp/evaluation_layer/` |
-| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v1.2.0-direct-only-provisional`) |
+| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v1.3.0-direct-only-provisional`) |
 | HTTP API | `api.py` (FastAPI, Swagger at `/docs`); schema `api/evaluation_feedback.openapi.json` |
-| Schemas | `schemas/` (contract `evaluation-layer-contract-v1.2.0`) |
+| Schemas | `schemas/` (contract `evaluation-layer-contract-v1.2.0`); `schemas/v1.3/` the four feedback schemas and the NLP response |
 | Tests | `tests/nlp/evaluation_layer/` |
 
 ## Conservative validation (v1.2)
@@ -191,6 +193,7 @@ Every run records the reference data it used and the dependencies it lacked in `
 |---|---|
 | `evaluation_reports.{json,csv,xlsx}` | one `GuardrailEvaluationReport` per unit (schema `schemas/guardrail_evaluation_report.schema.json`): `evaluation_id`, `packet_id`, `packet_occurrence`, per-guardrail status / errors / flags / details, `skipped_checks`, `decision`, `decision_reason`, `reason_type`, `enters_level2`, `vector_9d`, diagnostics, `versions`, config version and hash |
 | `article_release.jsonl` | one row per article: article decision, `level2_status`, held units, reasons, `generation_state`, `missing_metadata` |
+| `guardrail_results.jsonl` | Schema 01: one line per guardrail and evaluation unit |
 | `level2_input.jsonl` | released PASS units only (including accepted Loop 1 corrections), one row per unit: `run_id`, `packet_id`, `article_id`, `record_kind`, `company_id`, `canonical_company_id`, `event` (type, status, time horizon, `impact_scope: firm_level`, evidence level), `decision`, `vector_9d`, `confidence_scope`, `intensity_convention: unsigned`, `evidence`, `versions` |
 | `audit_log.jsonl` | one line per event; `packet_evaluated` lines carry `evaluation_id`, `packet_id`, `packet_occurrence`, raw and normalized inputs (`raw_company` with the original intensity, `normalized_company`, `intensity_transform`, `article_confidence`), every guardrail result, errors, flags, decision and versions. Secrets are redacted and article text is omitted |
 | `evaluation_metrics.json`, `evaluation_report.md` | label-free metrics with explicit denominators, plus label-based metrics when labels are given |
@@ -364,6 +367,9 @@ stays a flag. Neither model is ground truth. Probabilities are never filled in.
 
 ## Feedback Layer and Loop 1 (v0.9)
 
+v1.3: these modules are the internal engine of the Immediate Correction path; the route names below are internal action
+names (see MIGRATION_v1.3.md).
+
 Architecture Figure 3, B + D. Modules: `taxonomy.py`, `error_analysis.py` (B), `routing.py` (D), `feedback.py`,
 `correction.py`, `loop1.py`, `feedback_repository.py`. Configuration: `feedback_layer` and `decision`.
 
@@ -482,19 +488,31 @@ python -m uvicorn egx_mi.nlp.evaluation_layer.api:app --app-dir src --host 127.0
 ```
 
 Paths come from environment variables: `EGX_FEEDBACK_REPOSITORY` (JSONL; in-memory when unset),
-`EGX_CORRECTION_QUEUE`, `EGX_CORRECTION_RESPONSES`, `EGX_ALIAS_REFERENCE`, `EGX_PROMPT_REGISTRY`. The other reference
+`EGX_CORRECTION_TICKETS`, `EGX_CORRECTION_QUEUE`, `EGX_CORRECTION_RESPONSES`, `EGX_ALIAS_REFERENCE`,
+`EGX_PROMPT_REGISTRY`. The other reference
 files of a batch run (`EGX_TRADING_CALENDAR`, `EGX_OFFICIAL_HOLIDAYS`, `EGX_COMPANY_MASTER`, `EGX_RESOLVER_ALIASES`,
 `EGX_RESOLVER_COMPANIES`, `EGX_DECISION_CUTOFF`) give the same results as the batch run. Examples: `api/examples/`.
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | service and configuration status |
-| `POST /v1/evaluation/evaluate` | G1-G8 + decision for one article output |
+| `POST /v1/evaluation/evaluate` | G1-G8, Schema 01 and decision for one article output |
+| `GET /v1/evaluation/guardrail-results/{article_id}` | stored Schema 01 (`guardrail`, `status`) |
 | `POST /v1/evaluation/analyze` | Error Analysis (B) |
-| `POST /v1/evaluation/route` | routing (D) |
-| `POST /v1/feedback/packet` | Structured Feedback Packet (validated) |
-| `POST /v1/feedback/loop1` | run Loop 1: queue a correction request (`pending_external`) or evaluate a recorded response |
-| `GET /v1/feedback/loop1/{request_id}` | correction status (`pending_external`, `evaluated`, ...) |
+| `POST /v1/evaluation/route` | branch, Evaluation Feedback (Schema 02) and the two paths, nothing stored |
+| **1 Immediate Correction** | |
+| `GET /v1/feedback/immediate/tickets` | tickets by status (default `PENDING`), without text |
+| `GET /v1/feedback/immediate/tickets/{ticket_id}` | complete ticket (Schema 03) **with the article text** |
+| `POST /v1/feedback/immediate/responses` | response of NLP Level 1; evaluates the article again (`evaluate=false`: record only) |
+| `POST /v1/feedback/immediate/tickets/{ticket_id}/re-evaluate` | evaluate a recorded response |
+| `GET /v1/feedback/immediate/tickets/{ticket_id}/history` | responses and their results |
+| **2 Long-term Improvement** | |
+| `GET /v1/feedback/long-term/records` | Schema 04 by article, guardrail, category, bucket, code, version, resolution and verification status |
+| `GET /v1/feedback/long-term/patterns` | recurring problems, root causes, correction results |
+| **Other** | |
+| `POST /v1/feedback/packet` | v1.2 packet (deprecated) |
+| `POST /v1/feedback/loop1` | record an evaluated article; REVIEW opens its ticket and long-term record |
+| `GET /v1/feedback/loop1/{request_id}` | v1.2 queue status (deprecated) |
 | `GET /v1/feedback/records` | repository records (`kind`, `lineage_id`, `article_id`, `limit`, `offset`) |
 | `GET /v1/feedback/records/{record_id}` | one record |
 | `GET /v1/feedback/units` | search evaluated units: article, company, event, error code / category / origin, guardrail, route, decision, model and prompt version, correction and verification status, finding type, article decision, Level 2 status, dates |
@@ -506,7 +524,8 @@ files of a batch run (`EGX_TRADING_CALENDAR`, `EGX_OFFICIAL_HOLIDAYS`, `EGX_COMP
 | `POST /v1/feedback/loop2/prompt-proposal` | Component G proposal (409 if the pattern is not a G target) |
 | `POST /v1/feedback/loop2/training-dataset` | Component H dataset preparation and validation (never trains) |
 
-No endpoint runs model inference or training; article text is never returned (`<redacted>`). The service binds
+No endpoint runs model inference or training; article text is returned by one endpoint only, the
+complete ticket (elsewhere `<redacted>`). The service binds
 127.0.0.1 and has no authentication: it is not for public deployment.
 
 ## Configuration
@@ -591,6 +610,8 @@ and recomputed `methods_agree`. These are reliability diagnostics, not accuracy.
 pytest -q tests/nlp/evaluation_layer
 ```
 
+`test_unified_feedback.py` covers v1.3 with mock responses: the schemas, the three branches, tickets, responses with and
+without inference, attempt limits, persistence, long-term patterns, G / H input, API and batch equality.
 `test_conservative_validation.py` covers the v1.2 rules (46 synthetic or shortened real cases with decisions fixed in
 advance, release protection, Loop 1, Loop 2, API). `test_stabilization.py` covers corrections reaching Level 2, restart and replay, retrieval and API / batch equality.
 The other tests live in `test_evaluation_layer.py`, with one class per area:

@@ -1,0 +1,344 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "egx-evaluation-layer/v1.3/02_evaluation_feedback",
+  "title": "02 evaluation feedback",
+  "type": "object",
+  "properties": {
+    "feedback_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evaluation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lineage_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "article_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evaluation_unit_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evaluation_units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "evaluation_unit_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "decision": {
+            "enum": [
+              "PASS",
+              "REVIEW",
+              "REJECT"
+            ]
+          }
+        },
+        "required": [
+          "evaluation_unit_id",
+          "decision"
+        ]
+      }
+    },
+    "original_prediction_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "decision": {
+      "const": "REVIEW"
+    },
+    "error_categories": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "E1",
+          "E2",
+          "E3",
+          "E4",
+          "E5",
+          "E6"
+        ]
+      },
+      "minItems": 1
+    },
+    "error_codes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "feedback_buckets": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "STRUCTURAL",
+          "ENTITY",
+          "SEMANTIC",
+          "RELIABILITY",
+          "DATA_TEMPORAL",
+          "SYSTEMATIC"
+        ]
+      },
+      "minItems": 1
+    },
+    "failed_guardrails": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "G1",
+          "G2",
+          "G3",
+          "G4",
+          "G5",
+          "G6",
+          "G7",
+          "G8"
+        ]
+      },
+      "minItems": 1
+    },
+    "warning_guardrails": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "G1",
+          "G2",
+          "G3",
+          "G4",
+          "G5",
+          "G6",
+          "G7",
+          "G8"
+        ]
+      }
+    },
+    "error_origins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "severity": {
+      "type": "string",
+      "minLength": 1
+    },
+    "certainty": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recoverability": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "error_code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "error_category": {
+            "enum": [
+              "E1",
+              "E2",
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          "feedback_bucket": {
+            "enum": [
+              "STRUCTURAL",
+              "ENTITY",
+              "SEMANTIC",
+              "RELIABILITY",
+              "DATA_TEMPORAL",
+              "SYSTEMATIC"
+            ]
+          },
+          "guardrail_id": {
+            "enum": [
+              "G1",
+              "G2",
+              "G3",
+              "G4",
+              "G5",
+              "G6",
+              "G7",
+              "G8"
+            ]
+          },
+          "evaluation_unit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "finding_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "error_origin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "minLength": 1
+          },
+          "certainty": {
+            "type": "string",
+            "minLength": 1
+          },
+          "recoverability": {
+            "type": "string",
+            "minLength": 1
+          },
+          "affected_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required_action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action_type": {
+            "enum": [
+              "recover_generation_metadata",
+              "reprocess_failed_generation",
+              "recover_lost_events",
+              "resolve_entity_candidates",
+              "resolve_reference_data",
+              "refresh_upstream_record",
+              "same_model_correction",
+              "human_verification"
+            ]
+          },
+          "resolution_status": {
+            "enum": [
+              "PENDING",
+              "PENDING_HUMAN_VERIFICATION"
+            ]
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "finding_id",
+          "error_code",
+          "error_category",
+          "feedback_bucket",
+          "guardrail_id",
+          "evaluation_unit_ids",
+          "finding_type",
+          "error_origin",
+          "severity",
+          "certainty",
+          "recoverability",
+          "affected_fields",
+          "evidence",
+          "reason",
+          "required_action",
+          "action_type",
+          "resolution_status",
+          "constraints"
+        ]
+      },
+      "minItems": 1
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "required_actions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "timestamp": {
+      "type": "string",
+      "minLength": 1
+    },
+    "schema_version": {
+      "const": "1.3"
+    }
+  },
+  "required": [
+    "feedback_id",
+    "evaluation_id",
+    "lineage_id",
+    "article_id",
+    "evaluation_unit_ids",
+    "evaluation_units",
+    "original_prediction_id",
+    "decision",
+    "error_categories",
+    "error_codes",
+    "feedback_buckets",
+    "failed_guardrails",
+    "warning_guardrails",
+    "error_origins",
+    "severity",
+    "certainty",
+    "recoverability",
+    "findings",
+    "evidence",
+    "reasons",
+    "required_actions",
+    "constraints",
+    "timestamp",
+    "schema_version"
+  ]
+}

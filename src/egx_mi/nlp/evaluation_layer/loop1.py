@@ -56,6 +56,7 @@ from egx_mi.nlp.evaluation_layer.feedback import (
     validate_feedback_packet,
 )
 from egx_mi.nlp.evaluation_layer.feedback_repository import (
+    UNIFIED_KINDS,
     FeedbackRepository,
     FeedbackStorageError,
 )
@@ -198,7 +199,7 @@ class Loop1Orchestrator:
         """Payloads already recorded for this lineage and exactly this input, by kind."""
         out: dict[str, list[dict]] = {}
         for r in self.repo.records(None, lineage):
-            if (r["payload"] or {}).get("input_fingerprint") == fp:
+            if r["kind"] not in UNIFIED_KINDS and (r["payload"] or {}).get("input_fingerprint") == fp:
                 out.setdefault(r["kind"], []).append(r["payload"])
         return out
 

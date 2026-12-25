@@ -1,0 +1,34 @@
+{
+  "feedback_id": "fb-182a492425b9b659",
+  "ticket_id": "tk-0ccade103538348c",
+  "article_id": "DEMO-EMPTY",
+  "lineage_id": "c569c6d170f2d180",
+  "processing_status": "RESOLVED",
+  "inference_performed": false,
+  "actions_performed": [
+    "inspected_generation_logs",
+    "recovered_generation_metadata"
+  ],
+  "updated_prediction": null,
+  "updated_generation_metadata": {
+    "generation_status": "success",
+    "pipeline_completeness": {
+      "status": "complete",
+      "candidate_events": 0,
+      "emitted_events": 0,
+      "dropped": []
+    }
+  },
+  "updated_entity_candidates": null,
+  "resolved_findings": [
+    "fd-df89e522927b0693"
+  ],
+  "unresolved_findings": [],
+  "resolution_evidence": [
+    {
+      "source": "MOCK EXAMPLE, not a real log",
+      "detail": "shows the contract only"
+    }
+  ],
+  "schema_version": "1.3"
+}

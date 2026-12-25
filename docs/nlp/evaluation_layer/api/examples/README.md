@@ -19,4 +19,12 @@ Mock correction, after `04_correction.json` was posted once:
 3. Post it a third time: `resumed: true`, nothing is recorded twice.
 4. `GET /v1/feedback/articles/DEMO-CORRECTION/history` shows the original and the corrected prediction.
 
+Ticket response (v1.3):
+
+1. Post `06_unverified_empty.json` to `POST /v1/feedback/loop1`: `ticket_status: PENDING`.
+2. `GET /v1/feedback/immediate/tickets/{ticket_id}` shows the complete packet.
+3. Post `07_mock_nlp_response.json` to `POST /v1/feedback/immediate/responses`. Its log reference is invented (MOCK). If the
+   ids differ (they depend on the configuration), copy the four ids from the ticket.
+4. The result is `RESOLVED` with `attempt_count: 0`: no inference was needed. Posting it again gives `duplicate: true`.
+
 Use a separate demo folder: these records must not enter a real feedback repository.

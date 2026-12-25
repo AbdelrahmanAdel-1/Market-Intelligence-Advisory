@@ -1,4 +1,4 @@
-# Integration contracts and storage (v1.2)
+# Integration contracts and storage (v1.3)
 
 Field names are the implemented ones. No field is needed to run the layer, but since v1.2 an **empty** output passes only
 with the completeness metadata of section B. "Operational" = implemented and tested
@@ -9,7 +9,7 @@ locally; "external" = needs work or access outside this layer.
 | A. Entity Layer -> Evaluation | operational on files; the producer must deliver the candidates |
 | B. NLP Level 1 -> Evaluation | operational on files and over HTTP; `generation_status` and `pipeline_completeness` are **external** (not emitted yet) |
 | C. Evaluation -> NLP Level 2 | operational (`level2_input.jsonl`); the Level 2 consumer is **external** |
-| D. Evaluation -> JAIS correction | queue and replay operational; the GPU run with the JAIS checkpoint is **external** |
+| D. Evaluation <-> NLP Level 1 (tickets) | ticket, response and re-evaluation operational; NLP Level 1's own processing is **external** |
 | E. Repository -> Loop 2 | operational on JSON Lines; PostgreSQL is a **proposal** (below) |
 
 ## A. Entity Layer -> Evaluation
@@ -119,7 +119,16 @@ Read `level2_input.jsonl`. Released PASS units only, one row per unit; the key i
   **next** run over the same inputs and repository; files of finished runs are not rewritten. Level 2 should therefore
   upsert by the unit key.
 
-## D. Evaluation -> JAIS correction provider
+## D. Evaluation <-> NLP Level 1 (v1.3 tickets)
+
+1. `GET /v1/feedback/immediate/tickets` lists open tickets; `GET .../tickets/{ticket_id}` returns the complete one
+   (`schemas/v1.3/03_immediate_correction_feedback.schema.json`). Files: `--correction-tickets`.
+2. NLP Level 1 resolves it with the method each finding needs (table in UNIFIED_FEEDBACK.md).
+3. `POST /v1/feedback/immediate/responses` (`schemas/v1.3/nlp_correction_response.schema.json`, example
+   `api/examples/07_mock_nlp_response.json`). The article is evaluated again; the next batch run on the same repository
+   delivers what was released to Level 2.
+
+### Same-model correction queue (v1.2, compatible)
 
 1. A run with `--correction-queue` writes one line per request: `request_id`, `lineage_id`, `article_id`, `model_name`,
    `model_version`, `prompt_version`, `attempt_number`, `feedback_packet`, `original_output`, article text.
@@ -148,6 +157,7 @@ They read stored records and never evaluate again. Records are `unverified` and 
 |---|---|---|
 | Run outputs, audit log | `--out` directory | yes |
 | Feedback Repository: evaluations, analyses, routes, packets, attempts, re-evaluations, outcomes, releases, patterns | JSON Lines, `--feedback-repository` / `EGX_FEEDBACK_REPOSITORY` | yes; **in memory only when unset** |
+| Tickets with article text (Schema 03) | JSON Lines, `--correction-tickets` / `EGX_CORRECTION_TICKETS`; default `<repository>.tickets.jsonl` | yes |
 | Correction queue, responses | JSON Lines, `--correction-queue`, `--correction-responses` / `EGX_CORRECTION_QUEUE`, `EGX_CORRECTION_RESPONSES` | yes |
 | Prompt and model version registry (validation results, releases) | JSON, `EGX_PROMPT_REGISTRY`, `--registry` | yes when set |
 | Training dataset manifest | the `prepare --out` directory | yes |
@@ -155,7 +165,7 @@ They read stored records and never evaluate again. Records are `unverified` and 
 
 Repository record: `record_id`, `kind`, `ts`, `lineage_id` (article x model), `article_id`, `synthetic`,
 `verification_status`, `training_label_eligible`, `payload` (with `input_fingerprint`). Append-only; article text and
-secrets are never stored in it. The correction queue does hold article text: keep it local.
+secrets are never stored in it. The ticket file and the correction queue do hold article text: keep them local.
 
 Integrity: identical inputs are recorded once and resumed; malformed lines are skipped and listed (`GET /health`,
 `feedback_summary.json`); a write failure is an error (HTTP 503; exit code 1 in a batch run, whose Level 2 file still
@@ -169,6 +179,7 @@ configuration: evaluate into a new repository, so that v1.1 and v1.2 decisions o
 ```powershell
 $d = "C:\egx_feedback"; New-Item -ItemType Directory -Force $d | Out-Null
 $env:EGX_FEEDBACK_REPOSITORY  = "$d\feedback.jsonl"
+$env:EGX_CORRECTION_TICKETS   = "$d\tickets.jsonl"
 $env:EGX_CORRECTION_QUEUE     = "$d\queue.jsonl"
 $env:EGX_CORRECTION_RESPONSES = "$d\responses.jsonl"
 $env:EGX_PROMPT_REGISTRY      = "$d\prompt_registry.json"

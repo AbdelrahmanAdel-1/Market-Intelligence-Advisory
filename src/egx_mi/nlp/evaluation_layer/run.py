@@ -54,17 +54,22 @@ from egx_mi.nlp.evaluation_layer.company_identifiers import CompanyResolver
 from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher
 from egx_mi.nlp.evaluation_layer.config import ConfigError, active_profile, load_config
 from egx_mi.nlp.evaluation_layer.contracts import SCHEMA_VERSION
+from egx_mi.nlp.evaluation_layer.error_analysis import _uid
 from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.metrics import label_based_metrics, label_free_metrics
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
 from egx_mi.nlp.evaluation_layer.reporting import write_reports
 from egx_mi.nlp.evaluation_layer.trading_calendar import TradingCalendar, _common_kwargs
+from egx_mi.nlp.evaluation_layer.unified_feedback import (
+    article_evaluation_id,
+    guardrail_outputs,
+)
 
 log = logging.getLogger("egx_mi.nlp.evaluation_layer")
 # Every file a run writes into its output directory (G8 run isolation).
 RUN_OUTPUT_FILES = ("audit_log.jsonl", "evaluation_reports.json", "evaluation_reports.csv", "evaluation_reports.xlsx",
                     "evaluation_metrics.json", "evaluation_report.md", "level2_input.jsonl", "run_manifest.json",
-                    "feedback_summary.json", "article_release.jsonl")
+                    "feedback_summary.json", "article_release.jsonl", "guardrail_results.jsonl")
 
 
 class OutputDirectoryInUse(ValueError):
@@ -187,6 +192,25 @@ def corrected_level2_records(outcome: dict, run_id: str, initial_reports: list[d
         for c in outcome.get("corrected_units") or []]
 
 
+def write_guardrail_results(path: Path, reports: list, articles: list, extractions: dict, cfg: dict) -> None:
+    """Schema 01 of the run: one line per guardrail and evaluation unit, with the evaluation_id the Feedback Repository
+    and the API give the same article."""
+    from egx_mi.nlp.evaluation_layer.loop1 import input_fingerprint
+    first = {str(a.get("article_id")): a for a in reversed(articles) if isinstance(a, dict)}
+    groups: dict = {}
+    for r in reports:
+        d = r.to_dict()
+        dup = any(e["code"] == "duplicate_article" for e in d["errors"])
+        groups.setdefault((str(r.article_id), d["evaluation_id"] if dup else None), []).append(d)
+    with path.open("w", encoding="utf-8") as fh:
+        for (aid, dup_id), reps in groups.items():
+            eid = "ev-" + _uid(reps[0]["article_id"], dup_id) if dup_id else article_evaluation_id(
+                aid, input_fingerprint(first.get(aid) or {}, extractions.get(aid) or {}, reps, cfg))
+            for d in reps:
+                for o in guardrail_outputs(d, cfg, eid):
+                    fh.write(json.dumps(o, ensure_ascii=False, default=str) + "\n")
+
+
 def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, labels_path=None,
                    company_master_path=None, aliases_path=None, decision_cutoff: Optional[str] = None,
                    config_path=None, overrides: Optional[dict] = None,
@@ -195,7 +219,7 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                    company_exposures: Optional[dict] = None, overwrite: bool = False,
                    run_id: Optional[str] = None, official_holidays_path=None,
                    feedback_repository_path=None, correction_queue_path=None,
-                   correction_responses_path=None) -> dict:
+                   correction_responses_path=None, correction_tickets_path=None) -> dict:
     cfg = load_config(config_path, overrides)
     out = prepare_output_dir(out_dir, overwrite)
     audit = AuditLogger(out / "audit_log.jsonl", run_id=run_id,
@@ -268,7 +292,8 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
         from egx_mi.nlp.evaluation_layer.service import FeedbackService, run_loop1_batch
         try:
             svc = FeedbackService(cfg, repository_path=feedback_repository_path, queue_path=correction_queue_path,
-                                  responses_path=correction_responses_path, context=ctx)
+                                  responses_path=correction_responses_path, context=ctx,
+                                  tickets_path=correction_tickets_path)
             feedback = run_loop1_batch(svc, [a for a in articles if isinstance(a, dict)], extractions, laya,
                                        [r.to_dict() for r in reports], run_id=audit.run_id)
             corrected = feedback.pop("level2_records")
@@ -299,6 +324,7 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
     with (out / "article_release.jsonl").open("w", encoding="utf-8") as fh:
         for aid, rel in final_release.items():
             fh.write(json.dumps({"run_id": audit.run_id, "article_id": aid, **rel}, ensure_ascii=False) + "\n")
+    write_guardrail_results(out / "guardrail_results.jsonl", reports, articles, extractions, cfg)
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)
     audit.log("reports_written", **rep)
@@ -333,6 +359,8 @@ def main(argv=None) -> int:
     ap.add_argument("--overwrite", action="store_true", help="replace the outputs of a previous run in --out")
     ap.add_argument("--feedback-repository", help="Feedback Repository JSONL: run Error Analysis, routing and Loop 1")
     ap.add_argument("--correction-queue", help="JSONL queue of Loop 1 requests for the model owner (no inference here)")
+    ap.add_argument("--correction-tickets", help="JSONL store of the tickets for NLP Level 1, article text included "
+                                                   "(default: <feedback repository>.tickets.jsonl)")
     ap.add_argument("--correction-responses", help="JSONL of genuine correction responses recorded by the model owner")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -348,7 +376,8 @@ def main(argv=None) -> int:
                              a.trading_calendar, resolver, overwrite=a.overwrite,
                              official_holidays_path=a.official_holidays,
                              feedback_repository_path=a.feedback_repository, correction_queue_path=a.correction_queue,
-                             correction_responses_path=a.correction_responses)
+                             correction_responses_path=a.correction_responses,
+                             correction_tickets_path=a.correction_tickets)
     except (ConfigError, ValueError, OSError) as exc:
         log.error("%s", exc)
         return 2
