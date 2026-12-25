@@ -3,7 +3,7 @@
  "info": {
   "title": "EGX Insight — Evaluation & Feedback Layer",
   "description": "G1–G8 evaluation, Error Analysis (B), Routing (D), Structured Feedback, Loop 1 (same-model correction, queued externally) and Loop 2 (patterns, Component G proposals, Component H dataset preparation). No endpoint runs inference or training.",
-  "version": "1.1.0"
+  "version": "1.2.0"
  },
  "paths": {
   "/health": {
@@ -693,6 +693,69 @@
       }
      },
      {
+      "name": "finding_type",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "error",
+          "material_uncertainty",
+          "missing_information"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Finding Type"
+      }
+     },
+     {
+      "name": "level2_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "released",
+          "held",
+          "not_released"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Level2 Status"
+      }
+     },
+     {
+      "name": "article_decision",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASS",
+          "REVIEW",
+          "REJECT"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Article Decision"
+      }
+     },
+     {
       "name": "verification_status",
       "in": "query",
       "required": false,
@@ -1069,6 +1132,69 @@
         }
        ],
        "title": "Correction Status"
+      }
+     },
+     {
+      "name": "finding_type",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "error",
+          "material_uncertainty",
+          "missing_information"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Finding Type"
+      }
+     },
+     {
+      "name": "level2_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "released",
+          "held",
+          "not_released"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Level2 Status"
+      }
+     },
+     {
+      "name": "article_decision",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASS",
+          "REVIEW",
+          "REJECT"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Article Decision"
       }
      },
      {
@@ -1506,6 +1632,19 @@
       "type": "string",
       "title": "Article Id"
      },
+     "article_release": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Article Release",
+      "description": "article decision, Level 2 status (released | held | none), held units and reasons"
+     },
      "units": {
       "items": {
        "$ref": "#/components/schemas/UnitDecision"
@@ -1532,6 +1671,7 @@
     "type": "object",
     "required": [
      "article_id",
+     "article_release",
      "units",
      "decisions",
      "reports"
@@ -1584,6 +1724,18 @@
        }
       ],
       "title": "Run Error"
+     },
+     "generation_status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation Status",
+      "description": "success | failed | unknown"
      },
      "pipeline_completeness": {
       "anyOf": [
@@ -1671,6 +1823,18 @@
       },
       "type": "array",
       "title": "Level2 Units"
+     },
+     "article_release": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Article Release"
      },
      "level2_records": {
       "items": {
@@ -1891,9 +2055,18 @@
       "type": "array",
       "title": "Flags"
      },
+     "finding_types": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Finding Types",
+      "description": "error | material_uncertainty | missing_information"
+     },
      "enters_level2": {
       "type": "boolean",
-      "title": "Enters Level2"
+      "title": "Enters Level2",
+      "description": "PASS and not held by the article-level release protection"
      }
     },
     "type": "object",
@@ -1904,6 +2077,7 @@
      "decision",
      "error_codes",
      "flags",
+     "finding_types",
      "enters_level2"
     ],
     "title": "UnitDecision"

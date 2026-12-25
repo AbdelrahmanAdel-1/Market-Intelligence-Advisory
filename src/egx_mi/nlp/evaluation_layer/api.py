@@ -48,6 +48,7 @@ class Extraction(BaseModel):
     prompt_version: str | None = None
     output: Any = Field(default=None, description="model output object or JSON string; null when generation failed")
     run_error: str | None = None
+    generation_status: str | None = Field(default=None, description="success | failed | unknown")
     pipeline_completeness: dict | None = None
     provenance: dict | None = None
     attempt_count: int = Field(default=0, ge=0)
@@ -71,11 +72,14 @@ class UnitDecision(BaseModel):
     decision: Literal["PASS", "REVIEW", "REJECT"]
     error_codes: list[str]
     flags: list[str]
-    enters_level2: bool
+    finding_types: list[str] = Field(description="error | material_uncertainty | missing_information")
+    enters_level2: bool = Field(description="PASS and not held by the article-level release protection")
 
 
 class EvaluateResponse(BaseModel):
     article_id: str
+    article_release: dict | None = Field(description="article decision, Level 2 status (released | held | none), held "
+                                                     "units and reasons")
     units: list[UnitDecision]
     decisions: dict[str, int]
     reports: list[dict]
@@ -102,6 +106,7 @@ class Loop1Response(BaseModel):
     max_attempts: int
     final_decisions: dict[str, str]
     level2_units: list[str]
+    article_release: dict | None = None
     level2_records: list[dict] = Field(default_factory=list, description="Level 2 rows of accepted corrections")
     resumed: bool = Field(default=False, description="stored state of the same input was used")
     pending_external: bool
@@ -143,6 +148,9 @@ class UnitFilter(BaseModel):
     model_version: str | None = None
     prompt_version: str | None = None
     correction_status: Literal["not_needed", "corrected", "pending_external", "failed", "not_attempted"] | None = None
+    finding_type: Literal["error", "material_uncertainty", "missing_information"] | None = None
+    level2_status: Literal["released", "held", "not_released"] | None = None
+    article_decision: Literal["PASS", "REVIEW", "REJECT"] | None = None
     verification_status: str | None = None
     lineage_id: str | None = None
     date_from: str | None = Field(default=None, description="publication date, inclusive")
@@ -183,8 +191,10 @@ def create_app(service: FeedbackService | None = None) -> FastAPI:
         reps = svc.evaluate(art, env, laya)
         units = [{"packet_id": r["packet_id"], "record_kind": r.get("record_kind"), "company_id": r.get("company_id"),
                   "decision": r["decision"], "error_codes": [e["code"] for e in r.get("errors") or []],
-                  "flags": r.get("conflict_flags") or [], "enters_level2": bool(r.get("enters_level2"))} for r in reps]
-        return {"article_id": art["article_id"], "units": units, "decisions": dict(Counter(u["decision"] for u in units)),
+                  "flags": r.get("conflict_flags") or [],
+                  "finding_types": sorted({e["finding_type"] for e in r.get("errors") or []}), "enters_level2": bool(r.get("enters_level2"))} for r in reps]
+        return {"article_id": art["article_id"], "article_release": reps[0].get("article_release") if reps else None,
+                "units": units, "decisions": dict(Counter(u["decision"] for u in units)),
                 "reports": _strip_text(reps)}
 
     @app.post("/v1/evaluation/analyze", tags=["evaluation"])
@@ -217,6 +227,7 @@ def create_app(service: FeedbackService | None = None) -> FastAPI:
                 if pending else "no correction was queued" if not o["attempts_used"] else "evaluated recorded responses")
         return {**{k: o[k] for k in ("article_id", "lineage_id", "stop_reason", "attempts_used", "max_attempts",
                                      "final_decisions", "level2_units")},
+                "article_release": o.get("article_release"),
                 "level2_records": corrected_level2_records(o, "api", reps), "resumed": bool(o.get("resumed")),
                 "pending_external": pending, "queued_request_ids": qids, "note": note}
 

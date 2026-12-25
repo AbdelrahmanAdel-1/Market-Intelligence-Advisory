@@ -64,7 +64,7 @@ log = logging.getLogger("egx_mi.nlp.evaluation_layer")
 # Every file a run writes into its output directory (G8 run isolation).
 RUN_OUTPUT_FILES = ("audit_log.jsonl", "evaluation_reports.json", "evaluation_reports.csv", "evaluation_reports.xlsx",
                     "evaluation_metrics.json", "evaluation_report.md", "level2_input.jsonl", "run_manifest.json",
-                    "feedback_summary.json")
+                    "feedback_summary.json", "article_release.jsonl")
 
 
 class OutputDirectoryInUse(ValueError):
@@ -170,13 +170,18 @@ def level2_record(r: dict, run_id: str, correction: dict | None = None) -> dict:
            # (never apply the sign twice); D5 may be "unclear" (no duration).
            "confidence_scope": r["confidence_scope"], "intensity_convention": "unsigned",
            "evidence": r["evidence"], "versions": r["versions"]}
+    # v1.2: an article_sentiment row (no event) states that "no event" was verified, not assumed
+    row["generation_state"] = (r.get("article_release") or {}).get("generation_state")
     return {**row, "correction": correction} if correction else row
 
 
 def corrected_level2_records(outcome: dict, run_id: str, initial_reports: list[dict]) -> list[dict]:
-    """Level 2 rows of the units an accepted same-model correction turned into PASS."""
+    """Level 2 rows Loop 1 makes available: units an accepted same-model correction turned into PASS, and original PASS
+    units released because their article is now resolved (original prediction, no ``correction``)."""
     first = {r["packet_id"].rsplit("|a", 1)[0]: r.get("evaluation_id") for r in initial_reports}
-    return [level2_record(c["report"], run_id, {
+    return [{**level2_record(c["report"], run_id), "released_after_article_resolution": {
+        "lineage_id": outcome["lineage_id"], "request_id": c["request_id"]}} if c.get("held_original") else
+        level2_record(c["report"], run_id, {
         "lineage_id": outcome["lineage_id"], "request_id": c["request_id"], "attempt": c["attempt"],
         "evaluation_id": c["report"].get("evaluation_id"), "original_evaluation_id": first.get(c["unit_key"])})
         for c in outcome.get("corrected_units") or []]
@@ -256,7 +261,7 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                                                          ("company_master", company_master_path)) if v is None]
     if matcher is None and extractions_path:
         log.warning("no --aliases reference: company-targeted records cannot be grounded and will be REVIEW")
-    feedback, corrected = None, []
+    feedback, corrected, releases = None, [], {}
     if feedback_repository_path:
         # Feedback Layer: B, D and Loop 1 on this run's reports, BEFORE Level 2 is written, so that an accepted
         # correction is delivered. Corrections without a recorded response stay pending_external and out of Level 2.
@@ -267,6 +272,7 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
             feedback = run_loop1_batch(svc, [a for a in articles if isinstance(a, dict)], extractions, laya,
                                        [r.to_dict() for r in reports], run_id=audit.run_id)
             corrected = feedback.pop("level2_records")
+            releases = feedback.pop("article_releases")
         except OSError as exc:                       # explicit; the evaluation itself is still delivered
             log.error("feedback step stopped: %s", exc)
             feedback = {"status": "storage_failed", "error": str(exc)}
@@ -286,6 +292,13 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
             if row.get("correction"):
                 n_corrected += 1
                 audit.log("level2_corrected_release", packet_id=row["packet_id"], **row["correction"])
+    # one row per article: Level 2 can tell a held or failed article from one without events
+    final_release: dict = {}
+    for r in reports:
+        final_release.setdefault(str(r.article_id), releases.get(str(r.article_id)) or r.article_release)
+    with (out / "article_release.jsonl").open("w", encoding="utf-8") as fh:
+        for aid, rel in final_release.items():
+            fh.write(json.dumps({"run_id": audit.run_id, "article_id": aid, **rel}, ensure_ascii=False) + "\n")
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)
     audit.log("reports_written", **rep)

@@ -14,9 +14,10 @@ from . import taxonomy as tx
 from .error_analysis import unit_key
 
 LIST_FILTERS = {"error_code": "error_codes", "error_category": "error_categories", "guardrail": "guardrails",
-                "error_origin": "error_origins", "route": "routes"}
+                "error_origin": "error_origins", "route": "routes", "finding_type": "finding_types"}
 FIELD_FILTERS = ("article_id", "event_id", "decision", "final_decision", "model_name", "model_version",
-                 "prompt_version", "correction_status", "verification_status", "lineage_id")
+                 "prompt_version", "correction_status", "verification_status", "lineage_id", "level2_status",
+                 "article_decision")
 FILTERS = (*FIELD_FILTERS, *LIST_FILTERS, "company_id", "date_from", "date_to", "include_synthetic")
 
 
@@ -75,6 +76,9 @@ def unit_rows(records: list[dict]) -> list[dict]:
                         for e in rep.get("errors") or []]
             rt, fin = routed.get(uk) or {}, final.get(uk)
             idx = rep.get("event_index")
+            rel = (rec["article_release"] or [rep.get("article_release") or {}])[-1]
+            passed = (fin or {}).get("final_decision", rep["decision"]) == "PASS"
+            released = fin["level2_eligible"] if fin else bool(rep.get("enters_level2"))
             mine = [a for a in attempts.values() if uk in (a.get("targets") or [])]
             rows.append({
                 "unit_key": uk, "lineage_id": b["lineage_id"], "article_id": b["article_id"],
@@ -83,6 +87,9 @@ def unit_rows(records: list[dict]) -> list[dict]:
                 "record_kind": rep.get("record_kind"), "evaluation_id": rep.get("evaluation_id"),
                 "decision": rep["decision"], "final_decision": (fin or {}).get("final_decision", rep["decision"] if
                                                                                not final else "SUPERSEDED"),
+                "level2_status": "released" if released else "held" if passed else "not_released",
+                "article_decision": rel.get("article_decision"),
+                "finding_types": sorted({e.get("finding_type") or "error" for e in errs}),
                 "error_codes": [e["error_code"] for e in errs],
                 "error_categories": sorted({e["taxonomy_category"] for e in errs if e["taxonomy_category"]}),
                 "guardrails": sorted({e["guardrail"] for e in errs if e["guardrail"]}),
@@ -154,6 +161,7 @@ def statistics(rows: list[dict]) -> dict:
             "errors": [{"error_code": c, "category": tx.lookup(c)["category"], "occurrences": n,
                         "distinct_articles": len(arts[c]), "article_rate": len(arts[c]) / n_art,
                         "article_rate_denominator": n_art} for c, n in codes.most_common()],
+            "finding_types": flat("finding_types"), "level2_status": count("level2_status"),
             "error_categories": flat("error_categories"), "guardrails": flat("guardrails"),
             "error_origins": flat("error_origins"), "primary_routes": count("primary_route"),
             "correction_status": count("correction_status"),

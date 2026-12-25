@@ -22,7 +22,8 @@ Blocking = a FAIL in a mandatory guardrail, plus G4 when conflict_blocks_pass is
 """
 from __future__ import annotations
 
-from egx_mi.nlp.evaluation_layer.contracts import Decision, ErrorItem, GuardrailResult, GuardrailStatus as S
+from egx_mi.nlp.evaluation_layer.contracts import (MISSING_INFORMATION, UNCERTAIN, Decision, ErrorItem, GuardrailResult,
+                                                   GuardrailStatus as S)
 
 _SEV_ORDER = {"minor": 0, "major": 1, "critical": 2}
 
@@ -33,6 +34,8 @@ def blocking_errors(results: list[GuardrailResult], cfg: dict) -> list[ErrorItem
     for r in results:
         if r.status == S.FAIL and (r.mandatory or (r.guardrail == "G4" and g4_blocks)):
             out.extend(r.errors)
+        else:            # an explicit uncertainty finding blocks whatever the guardrail (G4 itself never fails)
+            out.extend(e for e in r.errors if e.finding_type != "error")
     return out
 
 
@@ -56,6 +59,10 @@ def decide(results: list[GuardrailResult], attempt_count: int, cfg: dict) -> tup
         return Decision.REJECT, f"unrecoverable: {', '.join(codes)}", "invalid_data"
     if blocking:
         codes = sorted({e.code for e in blocking})
+        kinds = {e.finding_type for e in blocking}
+        if "error" not in kinds:             # never a REJECT: nothing is confirmed wrong
+            kind = UNCERTAIN if UNCERTAIN in kinds else MISSING_INFORMATION
+            return Decision.REVIEW, f"{kind.replace('_', ' ')}: {', '.join(codes)}", kind
         if attempt_count >= d["max_correction_attempts"]:
             return (Decision.REJECT,
                     f"persistent errors after {attempt_count} correction attempts: {', '.join(codes)}",

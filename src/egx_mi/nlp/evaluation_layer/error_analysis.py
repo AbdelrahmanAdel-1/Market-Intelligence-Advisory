@@ -22,8 +22,10 @@ from collections import defaultdict
 from typing import Any
 
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
+from egx_mi.nlp.evaluation_layer.contracts import UNCERTAIN
 
-ANALYSIS_VERSION = "error-analysis-v0.9.0"
+ANALYSIS_VERSION = "error-analysis-v1.2.0"
+PIPELINE_OWNER = "extraction pipeline owner (JAIS)"
 CERTAINTY = ("confirmed", "probable", "possible", "undetermined")
 ACTIONS = {
     tx.LOOP1: "re-examine the cited evidence and the article with the originating model; return a complete output",
@@ -147,6 +149,20 @@ def _narrow(code: str, entry: dict, rep: dict, envelope: dict | None) -> tuple[s
             tx.HUMAN, ev
     if code in ("unknown_company_id", "company_id_ambiguous", "company_id_unknown", "company_id_invalid"):
         return "undetermined", "undetermined", causes, tx.HUMAN, ev
+    if code == "evidence_names_other_company":
+        r = (g2.get("details") or {}).get("evidence_attribution") or {}
+        ev.append("named instead: " + ", ".join(f"{o['company_id']} ('{o['alias']}')"
+                                                for o in r.get("other_companies") or []))
+        return "originating_model", "probable", ["reference_data"], tx.LOOP1, ev
+    if code == "evidence_target_unverified":
+        return "originating_model", "possible", ["reference_data"], tx.LOOP1, ev
+    if code == "company_reference_ambiguous":
+        return "attribution_policy", "undetermined", ["reference_data", "originating_model"], tx.HUMAN, ev
+    if code in ("generation_status_unverified", "generation_metadata_inconsistent"):
+        return "record_integration", "undetermined", ["generation_infrastructure"], tx.UPSTREAM, ev
+    if code == "material_sentiment_disagreement":
+        return "undetermined", "undetermined", ["originating_model", "laya_model"], tx.HUMAN, \
+            ["neither model is ground truth: a person decides"]
     if code == "independent_signal_conflict":
         return "undetermined", "undetermined", ["originating_model", "laya_model"], tx.HUMAN, \
             ["LLM-Laya disagreement; Laya is not ground truth"]
@@ -172,7 +188,11 @@ def analyze_error(err: dict, rep: dict, *, output: dict | None = None, envelope:
                  "systematic_pattern": "recurring_laya_failure"}
         origin, certainty, alts, route = "laya_model", "confirmed", [], tx.UPSTREAM
         extra = extra + [f"field {fld!r} belongs to the Laya record"]
-    blocking = (err.get("guardrail") in (blocking_guardrails or set()))
+    # what is established, apart from who owns the fix: confirmed error / uncertainty / missing information
+    kind = err.get("finding_type") or "error"
+    if kind == "error" and certainty == "undetermined":
+        kind = UNCERTAIN
+    blocking = err.get("guardrail") in (blocking_guardrails or set()) or (err.get("finding_type") or "error") != "error"
     terminal = entry["blocking"] == "terminal" or not err.get("correctable", True) or category == "E5"
     if terminal:
         route = tx.TERMINAL
@@ -187,7 +207,9 @@ def analyze_error(err: dict, rep: dict, *, output: dict | None = None, envelope:
         "guardrail": err.get("guardrail"), "error_code": code, "taxonomy_category": category,
         "taxonomy_name": tx.CATEGORIES[category]["name"] if category else None,
         "related_categories": related, "emitted_error_class": err.get("error_class"),
-        "severity": err.get("severity"), "blocking": blocking, "terminal": terminal,
+        "severity": err.get("severity"), "blocking": blocking, "terminal": terminal, "finding_type": kind,
+        "correction_eligible": route == tx.LOOP1,
+        "verification_required": {tx.HUMAN: "human", tx.UPSTREAM: "upstream_owner"}.get(route),
         "affected_field": fld, "observed_value": observed_value(output, rep.get("event_index"),
                                                                 rep.get("company_id"), fld),
         "expected_constraint": entry["expected_constraint"], "supporting_evidence": [e for e in evidence if e],
@@ -272,7 +294,10 @@ def analyze_report(report: Any, *, output: dict | None = None, envelope: dict | 
     errors = [analyze_error(e, rep, output=output, envelope=envelope, blocking_guardrails=bg)
               for e in rep.get("errors") or []]
     observations = []
+    compatibility = [f for f in rep.get("conflict_flags") or [] if tx.is_compatibility_flag(f)]
     for f in rep.get("conflict_flags") or []:
+        if f in compatibility:
+            continue
         fl = tx.lookup_flag(f)
         observations.append({"flag": f, "taxonomy_category": fl["category"], "route": tx.INFO, "note": fl["note"],
                              "confirmed_error": False, "unmapped": bool(fl.get("unmapped"))})
@@ -290,7 +315,7 @@ def analyze_report(report: Any, *, output: dict | None = None, envelope: dict | 
         "reason_type": rep.get("reason_type"),
         "correction_attempt_count": rep.get("attempt_count", 0),
         "inference_retry_limit": (envelope or {}).get("pipeline_stage_retry_limit"),
-        "errors": errors, "observations": observations,
+        "errors": errors, "observations": observations, "compatibility_notes": compatibility,
         "categories": sorted({e["taxonomy_category"] for e in errors if e["taxonomy_category"]}),
         "blocking_codes": sorted({e["error_code"] for e in errors if e["blocking"] or e["terminal"]}),
         "intensity_transform_status": (rep.get("intensity_transform") or {}).get("status"),
@@ -302,7 +327,11 @@ def analyze_article(reports: list, *, output: dict | None = None, envelope: dict
                     cfg: dict | None = None) -> dict:
     units = [analyze_report(r, output=output, envelope=envelope, cfg=cfg) for r in reports]
     aid = units[0]["article_id"] if units else str((envelope or {}).get("article_id"))
-    return {"article_id": aid, "units": units, "completeness": analyze_completeness(envelope)}
+    rel = next((r["article_release"] for r in map(_d, reports) if r.get("article_release")), None) or {}
+    return {"article_id": aid, "units": units, "completeness": analyze_completeness(envelope),
+            "generation": {"state": rel.get("generation_state"), "missing_metadata": rel.get("missing_metadata") or [],
+                           "findings": [{**f, "responsible_component": PIPELINE_OWNER, "recommended_route": tx.UPSTREAM}
+                                        for f in rel.get("article_findings") or []]}}
 
 
 def detect_patterns(article_analyses: list[dict], min_occurrences: int = 3) -> list[dict]:

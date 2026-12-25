@@ -76,6 +76,14 @@
             "string",
             "null"
           ]
+        },
+        "finding_type": {
+          "enum": [
+            "error",
+            "material_uncertainty",
+            "missing_information"
+          ],
+          "description": "v1.2: confirmed error, material uncertainty or missing validation information; all three prevent PASS"
         }
       }
     },
@@ -257,11 +265,14 @@
         "unresolved_prediction",
         "recoverable_error",
         "incomplete_evaluation",
+        "material_uncertainty",
+        "missing_information",
         null
       ]
     },
     "enters_level2": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "PASS and not held by the article-level release protection (v1.2)"
     },
     "conflict_flags": {
       "type": "array",
@@ -372,7 +383,7 @@
       "type": "string"
     },
     "schema_version": {
-      "const": "evaluation-layer-contract-v0.8.0"
+      "const": "evaluation-layer-contract-v1.2.0"
     },
     "evaluated_at": {
       "type": [
@@ -472,6 +483,68 @@
         "normalized_intensity",
         "status"
       ]
+    },
+    "article_release": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v1.2 article-level release, shared by every unit of the article",
+      "required": [
+        "article_decision",
+        "level2_status",
+        "held_units",
+        "hold_reasons",
+        "article_findings",
+        "generation_state",
+        "missing_metadata"
+      ],
+      "properties": {
+        "article_decision": {
+          "enum": [
+            "PASS",
+            "REVIEW",
+            "REJECT"
+          ]
+        },
+        "level2_status": {
+          "enum": [
+            "released",
+            "held",
+            "none"
+          ]
+        },
+        "held_units": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hold_reasons": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "article_findings": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "generation_state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missing_metadata": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

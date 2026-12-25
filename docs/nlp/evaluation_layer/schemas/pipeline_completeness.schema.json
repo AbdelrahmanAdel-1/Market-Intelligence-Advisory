@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "pipeline_completeness.schema.json",
   "title": "pipeline_completeness (optional extraction-envelope metadata, pipeline-completeness-v1)",
-  "description": "Optional, backward-compatible. Emitted by the extraction pipeline to tell an empty events array apart from events dropped inside the pipeline. Recorded and flagged only; never changes a decision. Absent or invalid metadata is never inferred.",
+  "description": "Emitted by the extraction pipeline to tell an empty events array apart from events dropped inside the pipeline. Optional for a non-empty output; REQUIRED (v1.2) for an empty one to pass: without it the article is REVIEW (generation_status_unverified). Failure drops hold the article's Level 2 release. Absent or invalid metadata is never inferred.",
   "type": "object",
   "required": [
     "status",

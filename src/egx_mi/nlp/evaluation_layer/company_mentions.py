@@ -153,8 +153,13 @@ class MentionMatcher:
         self.cues = tuple(fold(c) for c in cues)
         self.cue_window = int(cue_window)
         self.by_company: dict[str, list[MentionAlias]] = {}
+        # two-letter ambiguous brands ("WE"): never matched on their own, only when the article defines them (G2
+        # evidence attribution)
+        self.short_brands: dict[str, list[MentionAlias]] = {}
         owners: dict[str, set] = {}
         for a in aliases:
+            if a.status == "ambiguous" and not a.usable and a.alias.isascii() and a.alias.isupper():
+                self.short_brands.setdefault(a.company_id, []).append(a)
             if a.usable:
                 self.by_company.setdefault(a.company_id, []).append(a)
             if a.status != "rejected" and len(a.folded) >= 3:

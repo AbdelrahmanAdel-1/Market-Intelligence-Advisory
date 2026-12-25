@@ -19,7 +19,7 @@ log = logging.getLogger("egx_mi.nlp.evaluation_layer")
 CSV_COLUMNS = ["packet_id", "article_id", "record_kind", "company_id", "canonical_company_id", "event_index",
                "event_type", "event_status", "time_horizon", "impact_scope", "evidence_match_level", "decision",
                "reason_type", "decision_reason", "enters_level2", "severity", "correctable", "attempt_count",
-               "raw_confidence", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "g4_cross_model_agreement",
+               "raw_confidence", "article_decision", "level2_status", "finding_types", "evidence_attribution", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "g4_cross_model_agreement",
                "g4_laya_aggregation_agreement", "temporal_classification", "error_codes", "flags",
                "llm_laya_comparison", "laya_methods_agree", "laya_top2_margin", "laya_normalized_entropy",
                "input_provenance", "model_name", "model_version", "prompt_version", "processing_ms",
@@ -69,6 +69,11 @@ def flat_row(r: GuardrailEvaluationReport) -> dict:
            "temporal_classification": by["G7"].details.get("temporal_classification") if "G7" in by else None,
            "input_provenance": prov.get("kind") if isinstance(prov, dict) else "real",
            "processing_ms": r.processing_ms}
+    rel = r.article_release or {}
+    row["article_decision"] = rel.get("article_decision")
+    row["level2_status"] = "released" if r.enters_level2 else "held" if r.decision.value == "PASS" else "not_released"
+    row["finding_types"] = ";".join(sorted({e.finding_type for e in r.errors}))
+    row["evidence_attribution"] = (by["G2"].details.get("evidence_attribution") or {}).get("class") if "G2" in by else None
     for k in ("model_name", "model_version", "prompt_version"):
         row[k] = (r.versions or {}).get(k)
     for k in ("event_type", "event_status", "time_horizon", "impact_scope", "evidence_match_level"):
@@ -146,6 +151,13 @@ def markdown_summary(metrics: dict, run_meta: dict) -> str:
     lines += ["", "| Metric | Value | Denominator |", "|---|---:|---|"]
     lines += [f"| {name} | {_fmt(val)} | {den} |" for name, val, den in rows]
     lines.append(f"| Level-2 records | {lf['level2_records']} | |")
+    ar = lf["article_release"]
+    lines += ["", (f"- Article decisions: {ar['article_decisions']}; Level 2 status of articles: {ar['level2_status']}; "
+                   f"PASS units held by the article-level protection: {ar['held_pass_units']}"),
+              (f"- Generation states: {ar['generation_states']}; articles without a metadata field: "
+               f"{ar['articles_missing_metadata']}"),
+              (f"- Findings by type: {lf['finding_types']}; compatibility notes (aggregated, no effect): "
+               f"{sum(lf['compatibility_notes'].values())}")]
     lines += ["", "## Guardrails", "",
               "| Guardrail | Eligible | Evaluated | Passed | Failed | Not evaluated | Not applicable | Disabled |",
               "|---|---:|---:|---:|---:|---:|---:|---:|"]

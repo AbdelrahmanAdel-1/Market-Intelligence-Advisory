@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-SCHEMA_VERSION = "evaluation-layer-contract-v0.8.0"
+SCHEMA_VERSION = "evaluation-layer-contract-v1.2.0"
 
 # Error taxonomy from the architecture (Figure 3).
 ERROR_CLASSES = {
@@ -32,6 +32,9 @@ ERROR_CLASSES = {
     "E6": "systematic",
 }
 SEVERITIES = ("minor", "major", "critical")
+# What a finding establishes (v1.2). All three prevent PASS; only an "error" can become a REJECT after failed corrections.
+UNCERTAIN, MISSING_INFORMATION = "material_uncertainty", "missing_information"
+FINDING_TYPES = ("error", UNCERTAIN, MISSING_INFORMATION)
 # Placeholder event type of the removed Indirect testing schema: refused in config, rejected in input.
 LEGACY_INDIRECT_EVENT_TYPES = ("indirect_event_1",)
 
@@ -62,8 +65,11 @@ class ErrorItem:
     correctable: bool = True
     evidence: Optional[str] = None
     guardrail: Optional[str] = None
+    finding_type: str = "error"
 
     def __post_init__(self):
+        if self.finding_type not in FINDING_TYPES:
+            raise ValueError(f"unknown finding type {self.finding_type}")
         if self.error_class not in ERROR_CLASSES:
             raise ValueError(f"unknown error class {self.error_class}")
         if self.severity not in SEVERITIES:
@@ -103,6 +109,7 @@ class PredictionPacket:
     article_confidence: dict[str, Any] | None = None
     raw_company: dict[str, Any] | None = None             # affected company as received (before normalization)
     intensity_transform: dict[str, Any] | None = None     # original / normalized intensity and convention
+    generation: dict[str, Any] | None = None              # v1.2 generation_status.generation_state (None: Laya-only run)
 
 
 @dataclass
@@ -125,8 +132,10 @@ class GuardrailEvaluationReport:
     recommended_status: Decision
     decision: Decision
     decision_reason: str
-    reason_type: Optional[str]               # invalid_data | unresolved_prediction | recoverable_error
-    enters_level2: bool
+    # invalid_data | unresolved_prediction | recoverable_error | material_uncertainty | missing_information |
+    # incomplete_evaluation
+    reason_type: Optional[str]
+    enters_level2: bool                      # PASS and not held by the article-level release protection
     conflict_flags: list[str]
     vector_9d: Optional[dict[str, Any]]
     versions: dict[str, Any]
@@ -150,6 +159,8 @@ class GuardrailEvaluationReport:
     confidence_scope: str | None = None
     confidence_source: str | None = None
     intensity_transform: dict[str, Any] | None = None
+    # v1.2 article-level release (article_release.py): article decision, level2_status, held units and reasons
+    article_release: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

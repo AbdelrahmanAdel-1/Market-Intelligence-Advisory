@@ -4,7 +4,7 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v1.0.0-direct-only-provisional
+config_version: evaluation-layer-config-v1.2.0-direct-only-provisional
 
 # Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
 # Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
@@ -60,6 +60,14 @@ guardrails:
     # Laya record is REVIEW (missing_laya_record). Malformed Laya is always REVIEW; empty events + no Laya is
     # always an article-level REVIEW record. Probabilities are never filled in.
     laya_required: false
+    # v1.2 Generation status (generation_status.py). An empty events array passes only when the extraction pipeline
+    # shows that the article really has no event (pipeline_completeness). review = REVIEW, routed to the extraction
+    # owner; pass = v1.1 behaviour. event_loss_policy: events lost inside the pipeline hold the article's release
+    # (hold) or are recorded only (note). A NON-EMPTY output without this metadata is evaluated normally: its events
+    # are checked one by one by G1-G7; the gap is recorded on the article (missing_metadata), it does not block.
+    generation_completeness:
+      empty_events_policy: review          # review | pass
+      event_loss_policy: hold              # hold | note
   G2_target_grounding:
     enabled: true
     mandatory: true
@@ -72,6 +80,14 @@ guardrails:
     mention_matching:
       ticker_market_cues: [سهم, اسهم, البورصه, رمز, كود, egx, ticker, shares, stock]
       ticker_cue_window_chars: 60
+    # v1.2 The cited evidence must support the assigned company (evidence_attribution.py): by name, by a short form the
+    # article defines, or by one of these references when the headline names the company. Another known company named
+    # instead = error; anything else = material uncertainty. Both -> REVIEW.
+    evidence_attribution:
+      enabled: true
+      contextual_references: [الشركة, المجموعة, البنك, المصرف, العمومية, الجمعية, مجلس الإدارة, المجلس,
+                              النظام الأساسي, القوائم المالية]
+      market_wide_terms: [البورصة, المؤشر, المؤشرات, الأسهم, السوق, قطاع, القطاع, شركات, الشركات]
   G3_evidence_grounding:
     enabled: true
     mandatory: true
@@ -90,6 +106,10 @@ guardrails:
     # targets share one polarity (mixed news is not comparable with one article-level label).
     conflict_blocks_pass: false
     compare_only_single_direction_articles: true
+    # v1.2 (explicit policy, G4 itself stays informational): an OPPOSITE direction on an article with exactly one
+    # event-company target and a stable Laya label is a material uncertainty -> REVIEW, human verification. flag = v1.1.
+    # neutral-vs-directional and aggregation differences stay informational.
+    comparable_opposite_direction: review   # review | flag
   G5_financial_logic:
     # DEFERRED (2026-12-22): the context-aware rule engine (financial_logic.py, FL-01..FL-16) applied to only
     # 23/112 records (20.5%) in the development test. It is kept for a separate research phase but NOT executed:
@@ -189,6 +209,9 @@ decision:
   unrecoverable_error_codes: [missing_article_id, duplicate_packet, invalid_input_json]
   # Optional policy from Figure 2: flagged (REVIEW) records may continue only if allowed.
   allow_review_to_level2: false
+  # v1.2 A PASS unit is not released to Level 2 while another unit of its article is in REVIEW, or the article lost
+  # events in extraction. Unit decisions are unchanged (audit); a REJECT unit is terminal and holds nothing.
+  article_release_protection: true
 
 # ---------------------------------------------------------------------------
 # Feedback Layer and Loop 1 (v0.9; architecture Figure 3, B + D). Error Analysis (taxonomy E1-E6), routing and the

@@ -94,6 +94,19 @@ def validate_config(cfg: Any) -> dict:
                  f"guardrails.{key} cannot be mandatory (architecture: flag/logging only)")
     _require(g["G8_monitoring"]["enabled"], "G8_monitoring must stay enabled (traceability)")
     _require(isinstance(g["G1_schema"].get("laya_required", False), bool), "G1 laya_required must be true/false")
+    gen = g["G1_schema"].get("generation_completeness") or {}
+    _require(gen.get("empty_events_policy", "review") in ("review", "pass"),
+             "G1 generation_completeness.empty_events_policy must be review or pass")
+    _require(gen.get("event_loss_policy", "hold") in ("hold", "note"),
+             "G1 generation_completeness.event_loss_policy must be hold or note")
+    ea = g["G2_target_grounding"].get("evidence_attribution") or {}
+    _require(isinstance(ea.get("enabled", False), bool), "G2 evidence_attribution.enabled must be true/false")
+    for k in ("contextual_references", "market_wide_terms"):
+        _require(not ea.get("enabled") or (isinstance(ea.get(k), list) and ea[k]
+                                           and all(isinstance(x, str) and x.strip() for x in ea[k])),
+                 f"G2 evidence_attribution.{k} must be a non-empty list of strings")
+    _require(g["G4_independent_signals"].get("comparable_opposite_direction", "flag") in ("review", "flag"),
+             "G4 comparable_opposite_direction must be review or flag")
     tol = g["G1_schema"].get("probability_sum_tolerance")
     _require(_is_number(tol) and 0 <= tol < 1, "G1 probability_sum_tolerance must be in [0, 1)")
     mc = g["G6_confidence"].get("min_confidence")
@@ -142,6 +155,8 @@ def validate_config(cfg: Any) -> dict:
     _require(isinstance(mca, int) and not isinstance(mca, bool) and mca >= 0,
              "decision.max_correction_attempts must be a non-negative integer")
     _require(isinstance(d.get("allow_review_to_level2"), bool), "decision.allow_review_to_level2 must be true/false")
+    _require(isinstance(d.get("article_release_protection", True), bool),
+             "decision.article_release_protection must be true/false")
     fb = cfg.get("feedback_layer")
     if fb is not None:          # v0.9 Feedback Layer / Loop 1
         _require(isinstance(fb, dict) and isinstance(fb.get("enabled"), bool), "feedback_layer.enabled must be true/false")

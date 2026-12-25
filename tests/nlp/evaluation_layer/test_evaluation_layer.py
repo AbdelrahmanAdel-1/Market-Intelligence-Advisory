@@ -19,6 +19,7 @@ from el_helpers import (
     CID,
     EVIDENCE,
     JAIS,
+    NO_EVENT,
     TE,
     TEXT,
     ScriptedProvider,
@@ -29,6 +30,7 @@ from el_helpers import (
     make_laya,
     packets_for,
     run_loop,
+    without_evidence_attribution,
     without_mention_check,
 )
 
@@ -417,7 +419,7 @@ def fixture_files(tmp_path):
         {"article_id": "A1", "output": json.dumps(ok, ensure_ascii=False), "model_name": "qwen", "latency_s": 2.0},
         {"article_id": "A2", "output": ok, "model_name": "qwen", "latency_s": 4.0},
         {"article_id": "A3", "output": '{"events": [', "model_name": "qwen"},
-        {"article_id": "A4", "output": {"events": []}, "model_name": "qwen"},
+        {"article_id": "A4", "output": {"events": []}, "model_name": "qwen", **NO_EVENT},
     ]
     laya = [make_laya(article_id=a) for a in ("A1", "A2", "A3", "A4")]
     write_jsonl(tmp_path / "articles.jsonl", arts)
@@ -524,9 +526,9 @@ class TestG1SchemaAndDataIntegrity:
         assert status(rep, "G6") == "not_evaluated" and rep.decision == Decision.REVIEW
 
     def test_empty_events_need_no_llm_confidence(self, cfg, ctx):
-        [rep] = run(cfg, ctx, packets_for(output={"events": []}))
+        [rep] = run(cfg, ctx, packets_for(output={"events": []}, envelope=NO_EVENT))
         assert rep.record_kind == "article_sentiment" and rep.decision == Decision.PASS
-        [rep] = run(cfg, ctx, packets_for(output={"events": [], "confidence": 3}))
+        [rep] = run(cfg, ctx, packets_for(output={"events": [], "confidence": 3}, envelope=NO_EVENT))
         assert rep.decision == Decision.PASS and "article_confidence_invalid_without_events" in rep.conflict_flags
 
     def test_signed_negative_intensity_is_normalized_and_polarity_kept(self, cfg, ctx):
@@ -666,6 +668,7 @@ class TestG1SchemaAndDataIntegrity:
         assert res(reps[1], "G7").details["duplicate_article"]["content_conflict"] is True
 
     def test_multiple_distinct_events_of_one_article_are_not_duplicates(self, cfg, ctx):
+        without_evidence_attribution(cfg)
         out = {"events": [make_event(), make_event(evidence_text=EVIDENCE2, event_type="earnings")]}
         reps = run(cfg, ctx, packets_for(output=out))
         assert [r.decision for r in reps] == [Decision.PASS, Decision.PASS]
@@ -678,9 +681,11 @@ class TestG1SchemaAndDataIntegrity:
         assert [r.decision for r in reps] == [Decision.PASS, Decision.PASS]
 
     def test_duplicate_event_inside_one_article_is_rejected_other_events_kept(self, cfg, ctx):
+        without_evidence_attribution(cfg)
         out = {"events": [make_event(), make_event(), make_event(evidence_text=EVIDENCE2, event_type="earnings")]}
         reps = run(cfg, ctx, packets_for(output=out))
         assert [r.decision for r in reps] == [Decision.PASS, Decision.REJECT, Decision.PASS]
+        assert reps[0].enters_level2 and reps[2].enters_level2           # a terminal REJECT holds nothing
         assert codes(reps[1]) == {"duplicate_event"} and not reps[1].enters_level2
 
     def test_same_evidence_split_by_company_is_not_a_duplicate_event(self, cfg, ctx):
@@ -1147,7 +1152,7 @@ class TestG4SentimentAgreement:
 
     def test_article_level_laya_record_has_no_cross_model_comparison(self, cfg, ctx):
         # an article without extracted events: no company-level LLM sentiment to compare, aggregation still runs
-        rep = run(cfg, ctx, packets_for(output={"events": []}, laya=agreeing_laya()))[0]
+        rep = run(cfg, ctx, packets_for(output={"events": []}, laya=agreeing_laya(), envelope=NO_EVENT))[0]
         assert rep.record_kind == "article_sentiment"
         assert sub(rep)["cross_model_agreement"].startswith("not_applicable")
         assert sub(rep)["laya_aggregation_agreement"] == "pass" and rep.decision == Decision.PASS
@@ -2033,13 +2038,13 @@ class TestRecordIntegration:
     """Record Integration: article / event / company units, nothing dropped or fabricated."""
 
     def test_empty_events_with_laya_gives_sentiment_packet(self, cfg, ctx):
-        pk = packets_for(output={"events": []})
+        pk = packets_for(output={"events": []}, envelope=NO_EVENT)
         assert len(pk) == 1 and pk[0].record_kind == "article_sentiment"
         [rep] = run(cfg, ctx, pk)
         assert rep.decision == Decision.PASS and status(rep, "G3") == "not_applicable"
         assert "missing_affected_companies" not in codes(rep)          # no event, so no event without targets
         # G4-06: without Laya the article still yields one auditable REVIEW record, nothing fabricated
-        [p] = packets_for(output={"events": []}, laya=None)
+        [p] = packets_for(output={"events": []}, laya=None, envelope=NO_EVENT)
         [rep] = run(cfg, ctx, [p])
         assert p.record_kind == "article_sentiment" and codes(rep) == {"missing_laya_record"}
         assert rep.decision == Decision.REVIEW and not rep.enters_level2 and rep.vector_9d is None
@@ -2069,7 +2074,8 @@ class TestRecordIntegration:
     def test_missing_inputs_never_disappear(self, cfg, ctx, name, output, laya, has_out, exp_codes, kind):
         from egx_mi.nlp.evaluation_layer.adapters import build_packets
         lay = make_laya() if laya == "default" else laya
-        ps = build_packets(make_article(), output, lay, {"model_name": "qwen3.5:9b"}, 0, has_llm_output=has_out)
+        ps = build_packets(make_article(), output, lay, {"model_name": "qwen3.5:9b"}, 0, has_llm_output=has_out,
+                           envelope=NO_EVENT if isinstance(output, dict) else None)
         assert len(ps) == 1 and ps[0].record_kind == kind
         [rep] = run(cfg, ctx, ps)
         assert codes(rep) == exp_codes
@@ -2168,6 +2174,7 @@ class TestLevel2Eligibility:
         assert by["A2"].decision.value == "REJECT" and by["A2"].reason_type == "invalid_data"
         assert by["A3"].decision.value == "REVIEW"
         assert by["A4"].record_kind == "article_sentiment" and by["A4"].decision.value == "PASS"
+        assert lf_states(res)["success_empty"] == 1
         lf = res["metrics"]["label_free"]
         assert lf["decisions"] == {"PASS": 2, "REVIEW": 1, "REJECT": 1} and lf["n_input_articles"] == 4
         assert lf["latency_seconds"]["mean"] == 3.0
@@ -2408,6 +2415,10 @@ def _fb_reports(cfg, ctx, output, article=None, envelope=None, laya="default"):
                          make_laya() if laya == "default" else laya, 0)
 
 
+def lf_states(res):
+    return res["metrics"]["label_free"]["article_release"]["generation_states"]
+
+
 def _route(cfg, ctx, output, article=None, envelope=None, attempts_used=0, laya="default"):
     reps = _fb_reports(cfg, ctx, output, article, envelope, laya)
     aa = analyze_article(reps, output=output if isinstance(output, dict) else None, envelope=envelope, cfg=cfg)
@@ -2564,7 +2575,8 @@ class TestErrorAnalysisAndRouting:
         pc = {"status": "events_dropped", "candidate_events": 1, "emitted_events": 0,
               "dropped": [{"candidate_id": 1, "stage": "attribution", "reason": "attribution_validation_failed"}]}
         aa, routes = _route(cfg, ctx, empty, envelope=jais_envelope(empty, pipeline_completeness=pc))
-        assert aa["completeness"]["hidden_event_loss"] and routes[0]["decision"] == "PASS"
+        assert aa["completeness"]["hidden_event_loss"] and routes[0]["decision"] == "REVIEW"       # v1.2: never ignored
+        assert routes[0]["primary_route"] == tx.UPSTREAM and routes[0]["blocking_codes"] == ["event_extraction_loss"]
         assert any(s["route"] == tx.LOOP2 for s in routes[0]["secondary_routes"])
         aa2, r2 = _route(cfg, ctx, empty)
         assert aa2["completeness"]["available"] is False and not any(s["route"] == tx.LOOP2

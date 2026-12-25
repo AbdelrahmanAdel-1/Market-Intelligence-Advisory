@@ -9,7 +9,7 @@ REVIEW or REJECT unit is never promoted here; only a corrected prediction that p
 
 Primary-route priority (first rule that applies wins; documented in docs/nlp/evaluation_layer/README.md):
   P1 terminal_reject      decision REJECT, or a blocking terminal / unrecoverable error (E5, not correctable), or
-                          blocking errors with the correction budget used up
+                          blocking errors with the correction budget used up (an uncertainty goes to P3 instead)
   P2 upstream_component   a blocking error whose origin is upstream (generation infrastructure, Entity Layer,
                           reference data, Laya pipeline): a valid correction needs the prerequisite first
   P3 human_verification   a blocking error whose root cause cannot be established, an unresolved attribution policy,
@@ -29,7 +29,7 @@ from typing import Any
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
 from egx_mi.nlp.evaluation_layer.error_analysis import _uid, detect_patterns
 
-ROUTING_VERSION = "routing-policy-v0.9.0"
+ROUTING_VERSION = "routing-policy-v1.2.0"
 
 PRIORITY = [
     {"rule": "P1", "route": tx.TERMINAL, "condition": "decision REJECT, or blocking terminal/unrecoverable error, or "
@@ -56,7 +56,7 @@ def capability(cfg: dict | None, model: str | None) -> dict[str, Any]:
 
 def route_unit(analysis: dict, *, cfg: dict | None = None, attempts_used: int = 0,
                evidence_available: bool = True, patterns: list[dict] | None = None,
-               completeness: dict | None = None) -> dict[str, Any]:
+               completeness: dict | None = None, article_findings: list[dict] | None = None) -> dict[str, Any]:
     max_att = int(((cfg or {}).get("decision") or {}).get("max_correction_attempts", 2))
     blocking = [e for e in analysis["errors"] if e["blocking"] or e["terminal"]]
     dec = analysis["decision"]
@@ -76,6 +76,9 @@ def route_unit(analysis: dict, *, cfg: dict | None = None, attempts_used: int = 
             if analysis["packet_id"] in p["members"]:
                 secondary.append({"route": tx.LOOP2, "reason": f"E6 pattern {p['pattern']}",
                                   "pattern_id": p["pattern_id"]})
+        for f in article_findings or []:         # events that are missing from the output: not this unit's error
+            secondary.append({"route": tx.UPSTREAM, "reason": f["message"], "codes": [f["code"]],
+                              "article_level": True})
         if completeness and completeness.get("hidden_event_loss"):
             secondary.append({"route": tx.LOOP2, "reason": "hidden event loss reported by pipeline_completeness",
                               "pattern": "hidden_event_loss"})
@@ -87,13 +90,17 @@ def route_unit(analysis: dict, *, cfg: dict | None = None, attempts_used: int = 
                 "loop1_eligible": route == tx.LOOP1, "eligibility_checks": checks,
                 "correction_targets": [e["error_code"] for e in blocking] if route == tx.LOOP1 else [],
                 "blocking_codes": sorted({e["error_code"] for e in blocking}),
+                "finding_types": sorted({e["finding_type"] for e in blocking}),
+                "evidence": [{"error_code": e["error_code"], "why": e["supporting_evidence"][:2]} for e in blocking],
                 "originating_model": analysis.get("originating_model"), "correction_capability": cap,
                 "attempts_used": attempts_used, "max_attempts": max_att}
 
     if dec == "REJECT" or any(e["terminal"] for e in blocking):
         codes = sorted({e["error_code"] for e in blocking if e["terminal"]}) or [analysis.get("reason_type")]
         return out(tx.TERMINAL, "P1", f"terminal: {', '.join(str(c) for c in codes)}")
-    if blocking and attempts_used >= max_att:
+    if blocking and attempts_used >= max_att and deferred_loop1 and all(e["finding_type"] != "error" for e in blocking):
+        return out(tx.HUMAN, "P3", f"still uncertain after {attempts_used} correction attempt(s): a person decides")
+    if blocking and attempts_used >= max_att and any(e["finding_type"] == "error" for e in blocking):
         return out(tx.TERMINAL, "P1", f"correction budget used up ({attempts_used}/{max_att})")
     if dec == "PASS" and not blocking:
         if analysis.get("intensity_transform_status") in APPROVED_TRANSFORMS:
@@ -126,7 +133,8 @@ def route_article(article_analysis: dict, *, cfg: dict | None = None, attempts_u
                   evidence_available: bool = True, patterns: list[dict] | None = None) -> list[dict]:
     comp = article_analysis.get("completeness")
     return [route_unit(u, cfg=cfg, attempts_used=attempts_used, evidence_available=evidence_available,
-                       patterns=patterns, completeness=comp if i == 0 else None)
+                       patterns=patterns, completeness=comp if i == 0 else None,
+                       article_findings=(article_analysis.get("generation") or {}).get("findings") if i == 0 else None)
             for i, u in enumerate(article_analysis["units"])]
 
 
@@ -152,5 +160,9 @@ def policy_document() -> dict[str, Any]:
             "priority": PRIORITY, "approved_deterministic_transforms": APPROVED_TRANSFORMS,
             "evaluation_status_is_never_changed_by_routing": True,
             "notes": ["E6 is secondary only (pattern records); Loop 2 is not executed",
-                      "G4 disagreements are informational unless conflict_blocks_pass is true",
+                      ("G4 disagreements are informational, except material_sentiment_disagreement (comparable signals, "
+                       "human verification) and conflict_blocks_pass"),
+                      ("a unit whose findings are all uncertainties or missing information is never rejected: when the "
+                       "correction budget is used up it goes to human verification"),
+                      "legacy_* compatibility notes are kept in the analysis and create no route",
                       "G5 is disabled", "G6 threshold is provisional and uncalibrated"]}

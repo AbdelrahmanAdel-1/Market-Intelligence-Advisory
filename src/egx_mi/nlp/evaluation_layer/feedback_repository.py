@@ -28,7 +28,7 @@ from typing import Any, Protocol
 from egx_mi.nlp.evaluation_layer.audit import redact
 
 KINDS = ("evaluation", "error_analysis", "routing", "feedback_packet", "correction_attempt", "re_evaluation",
-         "comparison", "lineage_outcome", "pattern_candidate", "level2_release")
+         "comparison", "lineage_outcome", "pattern_candidate", "level2_release", "article_release")
 UNVERIFIED = "unverified"
 
 

@@ -24,13 +24,17 @@ from zoneinfo import ZoneInfo
 
 from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher
 from egx_mi.nlp.evaluation_layer.config import active_profile
-from egx_mi.nlp.evaluation_layer.contracts import ErrorItem, GuardrailResult
+from egx_mi.nlp.evaluation_layer.contracts import UNCERTAIN, ErrorItem, GuardrailResult
 from egx_mi.nlp.evaluation_layer.contracts import GuardrailStatus as S
 from egx_mi.nlp.evaluation_layer.evidence import (
     APPROXIMATE,
     CANNOT_EVALUATE,
     NOT_FOUND,
     match_evidence,
+)
+from egx_mi.nlp.evaluation_layer.evidence_attribution import (
+    ERROR_CODES,
+    classify_evidence,
 )
 from egx_mi.nlp.evaluation_layer.financial_logic import (
     CONTRADICTION,
@@ -78,8 +82,8 @@ def _result(name: str, cfg_key: str, cfg: dict, errors: list[ErrorItem], flags: 
     return GuardrailResult(name, status, _gcfg(cfg, cfg_key)["mandatory"], errors, flags or [], details or {})
 
 
-def _err(code, cls, fld, msg, sev="major", correctable=True, evidence=None) -> ErrorItem:
-    return ErrorItem(code, cls, fld, msg, sev, correctable, evidence)
+def _err(code, cls, fld, msg, sev="major", correctable=True, evidence=None, kind="error") -> ErrorItem:
+    return ErrorItem(code, cls, fld, msg, sev, correctable, evidence, finding_type=kind)
 
 
 def laya_label(laya: dict) -> Optional[str]:
@@ -151,7 +155,12 @@ def g1_schema(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     if packet.record_kind == SENTIMENT:
         if packet.laya is None and not errs:
             errs.append(_err("missing_laya_record", "E1", "laya", "sentiment packet has no Laya record", "critical"))
-        return _result("G1", "G1_schema", cfg, errs, flags)
+        gen = packet.generation or {}
+        policy = (_gcfg(cfg, "G1_schema").get("generation_completeness") or {}).get("empty_events_policy", "review")
+        errs += [_err(f["code"], "E2" if f["code"] == "event_extraction_loss" else "E1", "events", f["message"],
+                      kind=f["finding_type"]) for f in gen.get("findings") or [] if policy == "review"]
+        return _result("G1", "G1_schema", cfg, errs, flags,
+                       {"generation_state": gen["state"]} if gen.get("state") else None)
     ev = packet.event
     if ev is None:
         return _result("G1", "G1_schema", cfg, errs, flags)
@@ -354,8 +363,8 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
             if m["grounded"]:
                 checks["entity_mention"] = "pass"
                 evid = (packet.event or {}).get("evidence_text")
-                if isinstance(evid, str) and evid.strip() and not matcher.match(key, "", evid, as_of)["grounded"]:
-                    flags.append("company_not_named_in_evidence")
+                if isinstance(evid, str) and evid.strip():
+                    _evidence_attribution(packet, gc, matcher, key, evid, as_of, errs, flags, details)
             else:
                 checks["entity_mention"] = "fail"
                 why = {"ambiguous_only": f"only ambiguous names ({', '.join(m['ambiguous_aliases'])})",
@@ -369,6 +378,25 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
                              "or aliases were supplied: the entity grounding cannot be verified")
         return errs, flags, details, (S.FAIL if errs else S.NOT_EVALUATED)
     return errs, flags, details, None
+
+
+def _evidence_attribution(packet, gc: dict, matcher: MentionMatcher, key: str, evid: str, as_of, errs: list,
+                          flags: list, details: dict) -> None:
+    """The company is named in the article; here: does the cited evidence support it (evidence_attribution.py)?"""
+    rules = gc.get("evidence_attribution") or {}
+    if not rules.get("enabled"):                                     # v1.1 behaviour: an observation only
+        if not matcher.match(key, "", evid, as_of)["grounded"]:
+            flags.append("company_not_named_in_evidence")
+        return
+    r = classify_evidence(matcher, key, evid, packet.article.get("title"), packet.article.get("article_text"), as_of,
+                          rules)
+    details["evidence_attribution"] = r
+    if r["class"] != "explicit":
+        flags.append("company_not_named_in_evidence")
+    if not r["supported"]:
+        code = ERROR_CODES[r["class"]]
+        errs.append(_err(code, "E2", "evidence_text", f"[{r['class']}] {r['reason']}", evidence=evid[:300],
+                         kind="error" if r["class"] == "other_company" else UNCERTAIN))
 
 
 def g2_target_grounding(packet, cfg: dict, ctx: dict) -> GuardrailResult:
@@ -444,9 +472,12 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
                                have different polarities are not_applicable, and so are Laya-only records.
     laya_aggregation_agreement equal-weight mean vs token-weighted mean vs majority vote of Laya (recomputed):
                                agree -> pass, disagree -> flag, no Laya record -> not_evaluated.
-    Neither sub-check can cause REVIEW or REJECT (G4 is never mandatory)."""
+    Neither sub-check can fail G4 (never mandatory, never a correction towards the other model).
+    comparable_opposite_direction = review (v1.2, a separate explicit policy): an OPPOSITE direction becomes the
+    material uncertainty material_sentiment_disagreement (REVIEW, human verification) only when both signals describe
+    the same thing: the article has exactly one event-company target and Laya's three aggregations give one label."""
     gc = _gcfg(cfg, "G4_independent_signals")
-    flags, errs = [], []
+    flags, errs, uncertain = [], [], []
     details: dict[str, Any] = {"levels": "Laya article-level vs LLM event/company-level"}
     sub: dict[str, str] = {}
     diag = laya_diagnostics(packet.laya) if packet.laya is not None else None
@@ -485,6 +516,14 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             details.update({"laya_label": lay, "llm_polarity": pol})
             if comparison == "opposite" and gc.get("conflict_blocks_pass"):
                 errs.append(_err("independent_signal_conflict", "E3", "sentiment_polarity", f"Laya {lay} vs LLM {pol}"))
+            single = (ctx.get("article_targets") or {}).get(str(packet.article_id)) == 1
+            stable = diag is not None and diag.get("methods_agree_recomputed") is True
+            details["article_level_comparable"] = single and stable
+            if comparison == "opposite" and single and stable and gc.get("comparable_opposite_direction") == "review":
+                uncertain.append(_err(
+                    "material_sentiment_disagreement", "E3", "sentiment_polarity",
+                    f"extraction model: {pol}; Laya: {lay} (all three aggregations). The article has one event and one "
+                    "company, so both describe the same news; neither is ground truth", kind=UNCERTAIN))
     elif packet.record_kind == COMPANY:
         comparison = "not_evaluated: no valid company target (see G1)"
     else:
@@ -496,7 +535,7 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     details["llm_laya_comparison"] = comparison
     details["subchecks"] = {k: sub[k] for k in G4_SUBCHECKS}
     st = None if errs else _g4_overall(sub)
-    return _result("G4", "G4_independent_signals", cfg, errs, flags, details, st)
+    return _result("G4", "G4_independent_signals", cfg, errs + uncertain, flags, details, st)
 
 
 # ----------------------------------------------------------------------------- G5

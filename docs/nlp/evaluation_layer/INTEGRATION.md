@@ -1,12 +1,13 @@
-# Integration contracts and storage (v1.1)
+# Integration contracts and storage (v1.2)
 
-Field names are the implemented ones. Nothing here adds a mandatory field. "Operational" = implemented and tested
+Field names are the implemented ones. No field is needed to run the layer, but since v1.2 an **empty** output passes only
+with the completeness metadata of section B. "Operational" = implemented and tested
 locally; "external" = needs work or access outside this layer.
 
 | Interface | State |
 |---|---|
 | A. Entity Layer -> Evaluation | operational on files; the producer must deliver the candidates |
-| B. NLP Level 1 -> Evaluation | operational on files and over HTTP; `pipeline_completeness` is **external** (not emitted yet) |
+| B. NLP Level 1 -> Evaluation | operational on files and over HTTP; `generation_status` and `pipeline_completeness` are **external** (not emitted yet) |
 | C. Evaluation -> NLP Level 2 | operational (`level2_input.jsonl`); the Level 2 consumer is **external** |
 | D. Evaluation -> JAIS correction | queue and replay operational; the GPU run with the JAIS checkpoint is **external** |
 | E. Repository -> Loop 2 | operational on JSON Lines; PostgreSQL is a **proposal** (below) |
@@ -25,6 +26,8 @@ Handled as follows (the layer never maps, adds or corrects a company):
 | Case | Result |
 |---|---|
 | list missing or empty | check `entity_layer_candidates: not_evaluated`, listed in `skipped_checks`. It is **not** an error: a grounded company can still PASS. Deliver the list if this check matters |
+| company in the article, but the cited evidence is about another company | REVIEW `evidence_names_other_company`, route R1 (v1.2) |
+| evidence about a subsidiary, or an undefined short name | REVIEW `company_reference_ambiguous`, route R5 (v1.2) |
 | company named in the cited evidence, not in the list | REVIEW `company_not_in_candidates`, origin `entity_layer` (probable), route R3: candidate omission |
 | company not in the list and not named in the evidence | REVIEW, origin `originating_model`, route R1: attribution error |
 | alias shared by several companies | REVIEW, origin undetermined, route R5: ambiguous |
@@ -41,6 +44,31 @@ Handled as follows (the layer never maps, adds or corrects a company):
 One extraction record per article: `article_id` and `output` (`{"events": [...], "confidence": 0-1}`) are used;
 `model_name`, `model_version`, `prompt_version` are strongly recommended: without `model_name` no correction can be
 requested, and Loop 2 groups patterns by all three. On a failed generation send `output: null` and `run_error`.
+
+**Required for every record of the production pipeline (v1.2 contract for the JAIS owner):**
+
+| Field | Values | Why |
+|---|---|---|
+| `generation_status` | `success`, `failed`, `unknown` | a failure must never look like an article without events |
+| `run_error` | text, null on success | failure class (memory, input length, other) |
+| `model_version`, `prompt_version` | non-empty strings | provenance, Loop 2 grouping |
+| `pipeline_completeness.status` | `complete`, `partial`, `events_dropped` | completeness |
+| `pipeline_completeness.candidate_events`, `emitted_events` | counts; `emitted_events` = length of `events` | extracted and accepted events |
+| `pipeline_completeness.dropped[]` | one `{stage, reason, event_ref}` per dropped event | dropped count, reason and stage |
+
+What the layer does with it (`article_release.generation_state`):
+
+| Output | Metadata | State | Result |
+|---|---|---|---|
+| events | complete | `success_with_events` | evaluated |
+| events | none | `success_with_events_completeness_unknown` | evaluated; gap recorded, not blocking |
+| events | loss reported | `partial_event_loss` | decisions kept, article **held** |
+| events | counts or status contradict the output | `inconsistent_metadata` | article **held** |
+| empty | complete, all candidates accounted for | `success_empty` | may PASS |
+| empty | loss reported | `complete_event_loss` | REVIEW, R3 |
+| empty | `failed` or `run_error` | `failed_generation` | REVIEW, R3 |
+| empty | none, invalid, or rebuilt offline | `empty_unverified` | REVIEW, R3 |
+| missing or not JSON | - | `missing_prediction` | REVIEW |
 
 **Hidden event loss (request to the JAIS pipeline owner).** An empty `events` list has several possible causes, and the
 layer cannot tell them apart from the output. Please emit this optional object on the extraction record
@@ -61,12 +89,12 @@ layer cannot tell them apart from the output. Please emit this optional object o
 | cause not known | any other reason | `undetermined` |
 | nothing sent, or invalid object | - | `available: false`, loss `null` (unknown) |
 
-It never changes PASS / REVIEW / REJECT and is never inferred. The 43 saved articles found by offline trace analysis
+It is never inferred. The 43 saved articles found by offline trace analysis
 (41 + 2) are candidates for investigation, not confirmed model errors.
 
 ## C. Evaluation -> NLP Level 2
 
-Read `level2_input.jsonl`. PASS units only, one row per unit; the key is `packet_id` without its `|a<n>` suffix.
+Read `level2_input.jsonl`. Released PASS units only, one row per unit; the key is `packet_id` without its `|a<n>` suffix.
 
 - Fields: `run_id`, `packet_id`, `article_id`, `record_kind` (`event_company` or `article_sentiment`), `company_id`,
   `canonical_company_id`, `event`, `decision`, `vector_9d`, `confidence_scope`, `intensity_convention` (`unsigned`: the
@@ -74,7 +102,20 @@ Read `level2_input.jsonl`. PASS units only, one row per unit; the key is `packet
 - `correction` exists **only** on an accepted Loop 1 correction: `lineage_id`, `request_id`, `attempt`,
   `evaluation_id`, `original_evaluation_id`. The row then holds the corrected prediction; the original is in the
   repository. Consumers that do not need it can ignore the field.
-- REVIEW, REJECT and pending units are never in the file. A correction that arrives later appears in the file of the
+- `generation_state` (v1.2, additive) and, on units released after another unit of the article was corrected,
+  `released_after_article_resolution` (`lineage_id`, `request_id`); they carry the original prediction.
+- **An article without a row is not a neutral article.** Look it up in `article_release.jsonl` (one row per article):
+
+| Situation | Where | Level 2 must |
+|---|---|---|
+| valid neutral event | `event_company` row, D1 `neutral`, D2 0 | use it as an event |
+| article verified to have no event | `article_sentiment` row, `generation_state: success_empty`, `event: null`, Laya values only | use it as "no event", never as a neutral event |
+| unverified empty, failed or missing output | no row; `level2_status: none`, `generation_state` says which | treat as **unknown**, not as zero events |
+| partial loss, or another unit unresolved | no row; `level2_status: held`, reasons listed | wait |
+
+- Integration proposal for the Level 2 owner: read both files, keep "unknown" apart from "no event" in the features, and
+  never take events from `evaluation_reports` or the repository, which also contain held units.
+- REVIEW, REJECT, held and pending units are never in the file. A correction that arrives later appears in the file of the
   **next** run over the same inputs and repository; files of finished runs are not rewritten. Level 2 should therefore
   upsert by the unit key.
 
@@ -93,7 +134,8 @@ Read `level2_input.jsonl`. PASS units only, one row per unit; the key is `packet
 3. Run again with the same repository, queue and `--correction-responses`. The response is evaluated by G1-G8 once;
    repeating the run changes nothing. A response is only valid for the prediction it was requested for.
 
-At most 2 attempts per article and model.
+At most 2 attempts per article and model. A correction can remove an unsupported event; it cannot release an article
+whose events were lost upstream, and an unresolved uncertainty stays REVIEW (a person decides).
 
 ## E. Repository -> Loop 2
 
@@ -119,7 +161,8 @@ Integrity: identical inputs are recorded once and resumed; malformed lines are s
 `feedback_summary.json`); a write failure is an error (HTTP 503; exit code 1 in a batch run, whose Level 2 file still
 holds the original PASS units). Threads are safe and readers see new lines at once, but only **one process may write** at
 a time: do not run a batch while the API is writing to the same file. A repository written by v1.0 stays readable; its
-records have no fingerprint, so the first v1.1 run over the same articles records them once more.
+records have no fingerprint, so the first v1.1 run over the same articles records them once more. v1.2 has another
+configuration: evaluate into a new repository, so that v1.1 and v1.2 decisions of one article are not mixed.
 
 ### Persistent local mode (PowerShell, from the repository root)
 

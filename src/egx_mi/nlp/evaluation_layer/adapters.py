@@ -34,6 +34,7 @@ from egx_mi.nlp.evaluation_layer.contracts import (
     PredictionPacket,
 )
 from egx_mi.nlp.evaluation_layer.evidence import normalize_orthographic
+from egx_mi.nlp.evaluation_layer.generation_status import generation_state
 
 SUPPORTED_NEWS_TYPE = "direct"
 NEWS_TYPE_KEYS = ("news_type", "news_origin")
@@ -283,6 +284,7 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
     }
 
     conf_info: dict | None = None
+    gen_info: dict | None = None
 
     def pk(kind, event_index=None, target=None, ev=None, comp=None, errors=None, cid=None, norm=None, raw=None,
            transform=None):
@@ -290,7 +292,8 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
                                 company_id=cid, event_index=event_index, article=art, event=ev, company=comp,
                                 laya=laya_record, versions=versions, attempt_count=attempt_count,
                                 input_errors=list(errors or []), normalized_event=norm,
-                                article_confidence=conf_info, raw_company=raw, intensity_transform=transform)
+                                article_confidence=conf_info, raw_company=raw, intensity_transform=transform,
+                                generation=gen_info)
 
     if not has_llm_output:
         # Laya-only run: every article still yields one auditable record (missing Laya -> G1 missing_laya_record)
@@ -323,6 +326,8 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         art_errors.append(_g1("article_id_mismatch", "article_id",
                               f"extraction record article_id {envelope['article_id']!r} != {article_id!r}",
                               correctable=False, cls="E5"))
+    usable = not out_errors and isinstance(parsed, dict) and isinstance(parsed.get("events"), list)
+    gen_info = generation_state(envelope, parsed["events"] if usable else None)
     if out_errors:
         return [pk("event_company", errors=art_errors + out_errors)]
 

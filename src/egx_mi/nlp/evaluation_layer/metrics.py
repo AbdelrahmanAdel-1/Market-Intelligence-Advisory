@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from typing import Iterable, Optional
 
 from egx_mi.nlp.evaluation_layer.contracts import GuardrailEvaluationReport
+from egx_mi.nlp.evaluation_layer.taxonomy import is_compatibility_flag
 
 LABELS = ("positive", "negative", "neutral")
 NOT_APPLICABLE_FEEDBACK = "Feedback Layer (Loop 1/Loop 2) is out of scope: no corrections are made"
@@ -115,7 +116,9 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
     per_g = {g: _guardrail_counts(reports, g) for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")}
     errs = Counter(e.code for r in reports for e in r.errors)
     classes = Counter(e.error_class for r in reports for e in r.errors)
-    flags = Counter(f for r in reports for f in r.conflict_flags)
+    flags = Counter(f for r in reports for f in r.conflict_flags if not is_compatibility_flag(f))
+    compat = Counter(f for r in reports for f in r.conflict_flags if is_compatibility_flag(f))
+    releases = {str(r.article_id): r.article_release for r in reversed(reports) if r.article_release}
     by_article = defaultdict(list)
     for r in reports:
         by_article[str(r.article_id)].append(r)
@@ -219,6 +222,13 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
             "company_event_coverage": ratio(len(passed(company)), len(company)),
         },
         "level2_records": sum(r.enters_level2 for r in reports),
+        "finding_types": dict(Counter(e.finding_type for r in reports for e in r.errors)),
+        "article_release": {
+            "article_decisions": dict(Counter(v["article_decision"] for v in releases.values())),
+            "level2_status": dict(Counter(v["level2_status"] for v in releases.values())),
+            "held_pass_units": sum(r.decision.value == "PASS" and not r.enters_level2 for r in reports),
+            "generation_states": dict(Counter(str(v["generation_state"]) for v in releases.values())),
+            "articles_missing_metadata": dict(Counter(f for v in releases.values() for f in v["missing_metadata"]))},
         "per_guardrail": per_g,
         "g5_financial_logic": {"status": "disabled (deferred)", "executed": 0,
                                "note": "financial semantic correctness is not verified; no contradiction or "
@@ -239,6 +249,7 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
         "error_codes": dict(errs.most_common()),
         "error_classes": dict(sorted(classes.items())),
         "flags": dict(flags.most_common()),
+        "compatibility_notes": dict(compat.most_common()),
         "confidence": _summary(confs),
         "article_confidence": {**(_summary(list(art_conf.values())) or {}), "scope": "article",
                                "n_articles": len(art_conf), "source_by_unit": dict(sorted(conf_src.items()))},

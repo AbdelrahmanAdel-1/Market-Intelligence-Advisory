@@ -24,6 +24,7 @@
     "constraints",
     "correction_attempt_number",
     "max_correction_attempts",
+    "remaining_attempts",
     "previous_attempts",
     "provenance"
   ],
@@ -32,7 +33,7 @@
       "type": "string"
     },
     "schema_version": {
-      "const": "feedback-packet-v0.9.0"
+      "const": "feedback-packet-v1.2.0"
     },
     "created_at": {
       "type": "string"
@@ -116,7 +117,9 @@
                 "suspected_origin",
                 "root_cause_certainty",
                 "supporting_evidence",
-                "corrective_instruction"
+                "corrective_instruction",
+                "finding_type",
+                "why_questionable"
               ],
               "properties": {
                 "error_code": {
@@ -170,6 +173,17 @@
                   }
                 },
                 "corrective_instruction": {
+                  "type": "string"
+                },
+                "finding_type": {
+                  "enum": [
+                    "error",
+                    "material_uncertainty",
+                    "missing_information"
+                  ],
+                  "description": "v1.2: confirmed error, material uncertainty or missing validation information; all three prevent PASS"
+                },
+                "why_questionable": {
                   "type": "string"
                 }
               }
@@ -332,6 +346,11 @@
         "analysis_version",
         "routing_version"
       ]
+    },
+    "remaining_attempts": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1
     }
   }
 }

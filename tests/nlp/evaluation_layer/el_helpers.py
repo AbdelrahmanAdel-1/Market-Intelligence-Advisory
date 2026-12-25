@@ -68,6 +68,17 @@ def packets_for(event=None, company=None, article=None, laya="default", output=N
                          envelope=envelope)
 
 
+# Metadata with which an empty events array is a verified "no event" result (v1.2).
+NO_EVENT = {"generation_status": "success", "pipeline_completeness": {
+    "status": "complete", "candidate_events": 0, "emitted_events": 0, "dropped": []}}
+
+
+def without_evidence_attribution(cfg):
+    """Tests of other rules whose second evidence passage does not name the company."""
+    cfg["guardrails"]["G2_target_grounding"]["evidence_attribution"]["enabled"] = False
+    return cfg
+
+
 def without_mention_check(cfg):
     """Tests of other guardrails whose fixture text does not name every target company: the G2 mention check is
     switched off explicitly (entity_mention not_applicable) instead of silently lacking a reference."""

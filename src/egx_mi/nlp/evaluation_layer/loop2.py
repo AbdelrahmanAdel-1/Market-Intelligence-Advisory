@@ -21,7 +21,7 @@ from typing import Any
 from . import taxonomy as tx
 from .error_analysis import FAILURE_DROP_REASONS
 
-LOOP2_VERSION = "loop2-v1.0.0"
+LOOP2_VERSION = "loop2-v1.2.0"
 TARGETS = ("component_g", "component_h", "component_g_and_h", "entity_layer", "reference_data", "infrastructure",
            "upstream_model_owner", "human_verification", "evaluation_layer", "monitoring_only")
 CERTAINTY_ORDER = ("undetermined", "possible", "probable", "confirmed")
@@ -112,7 +112,8 @@ def analyze_patterns(records: list[dict], cfg: dict | None = None, *, include_sy
     ver = {v.get("pattern_key") or v.get("pattern_id"): v for v in verifications or []}
     groups: dict[tuple, dict] = defaultdict(lambda: {"articles": set(), "occurrences": 0, "codes": Counter(),
                                                      "categories": set(), "certainty": [], "evidence": [],
-                                                     "by_version": Counter(), "by_month": Counter()})
+                                                     "by_version": Counter(), "by_month": Counter(),
+                                                     "finding_types": Counter()})
     denom_version: Counter = Counter()
     for L in lins:
         vkey = (L["model_name"], L["model_version"], L["prompt_version"])
@@ -128,6 +129,7 @@ def analyze_patterns(records: list[dict], cfg: dict | None = None, *, include_sy
                 g["codes"][e["error_code"]] += 1
                 g["categories"].add(e["taxonomy_category"])
                 g["certainty"].append(e["root_cause_certainty"])
+                g["finding_types"][e.get("finding_type") or "error"] += 1
                 g["by_month"][_month(L["published_at"])] += 1
                 if len(g["evidence"]) < 3:
                     g["evidence"].append({"article_id": L["article_id"], "code": e["error_code"],
@@ -173,6 +175,10 @@ def analyze_patterns(records: list[dict], cfg: dict | None = None, *, include_sy
                "certainty_distribution": dict(Counter(g["certainty"])),
                "supporting_article_ids": sorted(g["articles"], key=lambda x: (len(x), x)), "occurrences": g["occurrences"],
                "distinct_articles": n, "applicable_denominator": denom, "frequency": freq,
+               # "rule_confirmed": found by a deterministic rule, not verified by a person; kept apart from open suspicions
+               "evidence_status": ("rule_confirmed_errors" if not set(g["finding_types"]) - {"error"} else
+                                   "unverified_suspicions" if "error" not in g["finding_types"] else "mixed"),
+               "finding_types": dict(g["finding_types"]),
                "model_name": model, "model_version": mver, "prompt_version": pver,
                "temporal_distribution": dict(sorted(g["by_month"].items())),
                "representative_evidence": g["evidence"],
@@ -190,7 +196,38 @@ def analyze_patterns(records: list[dict], cfg: dict | None = None, *, include_sy
     _version_specific(patterns, c["version_specific_ratio"])
     return {"loop2_version": LOOP2_VERSION, "record_counts": data["record_counts"], "lineages": len(lins),
             "thresholds": {k: c[k] for k in ("pattern_min_distinct_articles", "pattern_min_frequency")},
-            "patterns": patterns, "below_threshold": below, "temporal_trends": _temporal(lins)}
+            "patterns": patterns, "below_threshold": below, "observations": _observations(lins),
+            "temporal_trends": _temporal(lins)}
+
+
+def _observations(lins: list[dict]) -> list[dict]:
+    """Informational observations of the first evaluation, counted apart from errors: they are no patterns, no evidence
+    of an error and never reach Component G or H. Compatibility notes are one aggregated line each."""
+    groups: dict[tuple, dict] = defaultdict(lambda: {"articles": set(), "occurrences": 0, "examples": []})
+    units = 0
+
+    def add(kind, name, aid):
+        g = groups[(kind, name)]
+        g["articles"].add(aid)
+        g["occurrences"] += 1
+        if len(g["examples"]) < 3 and aid not in g["examples"]:
+            g["examples"].append(aid)
+    for L in lins:
+        first = L["analyses"][0] if L["analyses"] else {}
+        for u in first.get("units", []):
+            units += 1
+            for o in u.get("observations") or []:
+                add("compatibility" if tx.is_compatibility_flag(o["flag"]) else "observation", o["flag"], L["article_id"])
+            for f in u.get("compatibility_notes") or []:
+                add("compatibility", f, L["article_id"])
+        for f in (first.get("generation") or {}).get("missing_metadata") or []:
+            add("missing_metadata", f, L["article_id"])
+    articles = len({L["article_id"] for L in lins})
+    return [{"kind": k, "name": n, "distinct_articles": len(g["articles"]), "occurrences": g["occurrences"],
+             "applicable_denominator": {"articles": articles, "units": units},
+             "article_frequency": len(g["articles"]) / articles, "examples": g["examples"],
+             "evidence_status": "informational", "destination": "extraction pipeline owner" if k == "missing_metadata"
+             else "monitoring_only"} for (k, n), g in sorted(groups.items())]
 
 
 def _version_specific(patterns: list[dict], ratio: float) -> None:
@@ -227,6 +264,9 @@ def improvement_route(pattern: dict, context: dict | None = None) -> dict:
     G candidate that was tried and rejected for the same pattern."""
     ctx = context or {}
     pat, origin, cert = pattern["pattern"], pattern["responsible_component"], pattern["root_cause_certainty"]
+    if pat == "missing_generation_metadata":
+        return {"target": "infrastructure", "reason": "the extraction pipeline does not deliver generation status / "
+                "pipeline_completeness: integration contract, not a model error"}
     if origin == "generation_infrastructure":
         return {"target": "infrastructure", "reason": "generation / GPU / input-length failure: not a model-weight "
                 "or prompt problem; never a fine-tuning candidate"}

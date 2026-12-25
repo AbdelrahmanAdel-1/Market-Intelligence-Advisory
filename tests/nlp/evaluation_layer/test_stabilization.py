@@ -93,10 +93,11 @@ class TestCorrectedOutputReachesLevel2:
         two = {"events": [make_event(), make_event(event_type="earnings", event_status="maybe")], "confidence": 0.9}
         fixed = {"events": [make_event(), make_event(event_type="earnings")], "confidence": 0.9}
         _, l2 = batch.run(two)
-        assert [r["packet_id"][-3:] for r in l2] == ["|a0"]
+        assert l2 == []                       # v1.2: the passed unit is held while its article is unresolved
         batch.respond(fixed)
         _, l2 = batch.run(two)
         assert sorted((r["packet_id"][-3:], "correction" in r) for r in l2) == [("|a0", False), ("|a1", True)]
+        assert "released_after_article_resolution" in next(r for r in l2 if "correction" not in r)
         assert len({r["packet_id"].rsplit("|a", 1)[0] for r in l2}) == 2
 
     def test_partial_correction_continues_from_the_accepted_attempt(self, batch):

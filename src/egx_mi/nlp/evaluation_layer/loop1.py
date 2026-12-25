@@ -28,6 +28,7 @@ from typing import Any
 
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
 from egx_mi.nlp.evaluation_layer.adapters import build_packets, parse_llm_output
+from egx_mi.nlp.evaluation_layer.article_release import article_release
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
 from egx_mi.nlp.evaluation_layer.config import active_profile
 from egx_mi.nlp.evaluation_layer.correction import (
@@ -62,7 +63,7 @@ from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
 from egx_mi.nlp.evaluation_layer.routing import route_article
 
-LOOP1_VERSION = "loop1-v1.1.0"
+LOOP1_VERSION = "loop1-v1.2.0"
 VERSION_KEYS = ("model_name", "model_version", "prompt_version", "codebook_version", "architecture_id",
                 "architecture_version")
 # attempt outcome classes
@@ -78,7 +79,7 @@ def input_fingerprint(article: dict, env: dict, reports: list[dict], cfg: dict) 
     return hashlib.sha256(json.dumps([
         sha256_text(article.get("article_text")), article.get("published_at"), article.get("effective_trade_date"),
         list(article.get("company_ids") or article.get("candidate_company_ids") or []),
-        env.get("output"), env.get("run_error"), env.get("pipeline_completeness"),
+        env.get("output"), env.get("run_error"), env.get("pipeline_completeness"), env.get("generation_status"),
         [env.get(k) for k in VERSION_KEYS], cfg.get("_config_hash"),
         sorted([unit_key(r["packet_id"]), r["decision"], sorted(e["code"] for e in r.get("errors") or [])]
                for r in reports)], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:16]
@@ -228,15 +229,21 @@ class Loop1Orchestrator:
         return rid if not seen - {None, pid} else request_id(lineage, attempt, f"{fb['feedback_id']}|{pid}")
 
     @staticmethod
-    def _released(final: list[dict], reports: list[dict], initial: dict, attempts: list[dict]) -> list[dict]:
-        """Units that became PASS through an accepted correction. Units that already passed keep their original
-        prediction (protected: never replaced, never released twice)."""
+    def _released(final: list[dict], reports: list[dict], initial: dict, attempts: list[dict],
+                  original: list[dict]) -> list[dict]:
+        """Units Loop 1 makes available to Level 2: those that became PASS through an accepted correction, and those
+        that had passed but were held by the article-level protection until the article was resolved. The latter keep
+        their ORIGINAL prediction (never replaced, never released twice)."""
+        late = {unit_key(r["packet_id"]): r for r in original if r["decision"] == "PASS" and not r["enters_level2"]}
+        last = next((a["request_id"] for a in reversed(attempts) if a.get("accepted")), None)
         rep = {unit_key(r["packet_id"]): r for r in reports}
         by_n = {a["attempt_number"]: a for a in attempts if a.get("accepted")}
         return [{"unit_key": u["unit_key"], "report": rep[u["unit_key"]], "attempt": u["source_attempt"],
                  "request_id": by_n[u["source_attempt"]]["request_id"]}
                 for u in final if u["level2_eligible"] and u["source_attempt"] in by_n
-                and initial.get(u["unit_key"]) != "PASS"]
+                and initial.get(u["unit_key"]) != "PASS"] + \
+               [{"unit_key": u["unit_key"], "report": late[u["unit_key"]], "attempt": 0, "request_id": last,
+                 "held_original": True} for u in final if u["level2_eligible"] and u["unit_key"] in late]
 
     def evaluate(self, article: dict, output: Any, envelope: dict, laya: dict | None, attempt: int) -> list[dict]:
         versions = {k: envelope.get(k) for k in VERSION_KEYS if envelope.get(k) is not None}
@@ -287,7 +294,7 @@ class Loop1Orchestrator:
         last = self._finished(stored, self.providers.get(model))
         if last is not None:
             return {**{k: v for k, v in last.items() if k != "attempts_all"}, "resumed": True, "corrected_units":
-                    self._released(last["final_units"], resumed or reports, last["initial_decisions"], good)}
+                    self._released(last["final_units"], resumed or reports, last["initial_decisions"], good, reports)}
         if not stored.get("evaluation"):
             self._rec("evaluation", {"attempt": 0, "prediction_id": prediction_id(aid, model, original_output),
                                      "original_prediction": original_output, "reports": reports,
@@ -381,7 +388,9 @@ class Loop1Orchestrator:
             new_out, perrs = parse_llm_output(copy.deepcopy(resp.output))
             contract_valid = not perrs
             prov = (resp.metadata or {}).get("provenance")       # a mock response declared as such is refused by G1
+            # an OK response is a successful generation; events lost in the ORIGINAL extraction stay lost
             new_env = {**{k: v for k, v in env.items() if k not in ("output", "run_error")},
+                       "generation_status": "success", "correction_attempt": attempt,
                        **({"provenance": prov} if isinstance(prov, dict) else {}),
                        "model_version": resp.model_version or env.get("model_version"),
                        "attempt_count": attempt}
@@ -410,7 +419,7 @@ class Loop1Orchestrator:
             if cmp["outcome"] == NO_PROGRESS:
                 stop = "no_progress"
                 break
-        final = self._finalize(base_reports, stop, targeted, used, routes_last)
+        final, release = self._finalize(base_reports, stop, targeted, used, routes_last)
         outcome = {"loop1_version": LOOP1_VERSION, "input_fingerprint": fp, "lineage_id": lineage, "article_id": aid,
                    "originating_model": model, "synthetic": self.synthetic, "stop_reason": stop,
                    "attempts_used": used, "max_attempts": self.max_attempts, "attempts": [
@@ -418,7 +427,7 @@ class Loop1Orchestrator:
                                               "attempt_consumed", "provider_latency_ms", "error")} for a in attempts],
                    "initial_decisions": initial, "final_units": final, "targeted_codes": sorted(targeted_codes),
                    "final_decisions": {u["unit_key"]: u["final_decision"] for u in final},
-                   "level2_units": [u["unit_key"] for u in final if u["level2_eligible"]],
+                   "level2_units": [u["unit_key"] for u in final if u["level2_eligible"]], "article_release": release,
                    "original_prediction_unchanged": json.dumps(original_output, sort_keys=True, default=str)
                    == json.dumps(env.get("output"), sort_keys=True, default=str),
                    "evaluation_ms": eval_ms,
@@ -428,6 +437,9 @@ class Loop1Orchestrator:
                    "final_routes": {r["unit_key"]: r["primary_route"] for r in routes_last}}
         self._rec("lineage_outcome", {**outcome, "attempts_all": [
             {k: a.get(k) for k in ("request_id", "attempt_consumed")} for a in attempts]}, lineage, aid)
+        if {**release} != {k: v for k, v in (stored.get("article_release") or [{}])[-1].items()
+                           if k != "input_fingerprint"}:
+            self._rec("article_release", release, lineage, aid)
         already = {p["unit_key"] for p in stored.get("level2_release") or []}
         for u in final:
             if u["level2_eligible"] and u["unit_key"] not in already:
@@ -436,22 +448,34 @@ class Loop1Orchestrator:
                                              "source_attempt": u["source_attempt"],
                                              "isolated_test_release": self.synthetic}, lineage, aid)
         return {**outcome, "resumed": bool(stored),
-                "corrected_units": self._released(final, base_reports, initial, attempts)}
+                "corrected_units": self._released(final, base_reports, initial, attempts, reports)}
 
-    def _finalize(self, reports: list[dict], stop: str, targeted: set, used: int, routes: list[dict]) -> list[dict]:
+    def _finalize(self, reports: list[dict], stop: str, targeted: set, used: int, routes: list[dict]
+                  ) -> tuple[list[dict], dict]:
+        """Final unit decisions, then the article decision and release recomputed from them."""
         route_of = {r["unit_key"]: r for r in routes}
         out = []
         for r in reports:
             uk = unit_key(r["packet_id"])
             dec, reason = r["decision"], r["decision_reason"]
             rt = route_of.get(uk, {})
-            if dec != "PASS" and stop in UNRESOLVED_STOPS and uk in targeted:
+            route = rt.get("primary_route")
+            uncertain = bool(rt.get("finding_types")) and "error" not in rt["finding_types"]
+            if dec == "REVIEW" and stop in UNRESOLVED_STOPS and uk in targeted and uncertain:
+                reason, route = f"still uncertain after {used} correction attempt(s): {stop}", tx.HUMAN
+            elif dec != "PASS" and stop in UNRESOLVED_STOPS and uk in targeted:
                 dec, reason = "REJECT", f"unresolved after {used} correction attempt(s): {stop}"
             elif dec != "PASS" and rt.get("primary_route") == tx.TERMINAL:
                 dec, reason = "REJECT", rt.get("reason") or reason
             out.append({"unit_key": uk, "packet_id": r["packet_id"], "evaluation_id": r.get("evaluation_id"),
                         "final_decision": dec, "final_reason": reason, "source_attempt": r.get("attempt_count", 0),
-                        "final_route": tx.TERMINAL if dec == "REJECT" else rt.get("primary_route"),
-                        "pending": dec == "REVIEW",
-                        "level2_eligible": dec == "PASS" and bool(r.get("enters_level2", True))})
-        return out
+                        "final_route": tx.TERMINAL if dec == "REJECT" else route, "pending": dec == "REVIEW"})
+        first = (reports[0].get("article_release") or {}) if reports else {}
+        codes = {unit_key(r["packet_id"]): sorted({e["code"] for e in r.get("errors") or []}) for r in reports}
+        rel = article_release([{"unit_key": u["unit_key"], "decision": u["final_decision"], "codes": codes[u["unit_key"]],
+                                "reason": u["final_reason"]} for u in out],
+                              {"state": first.get("generation_state"), "findings": first.get("article_findings"),
+                               "missing_metadata": first.get("missing_metadata")}, self.cfg)
+        for u in out:
+            u["level2_eligible"] = u["final_decision"] == "PASS" and u["unit_key"] not in rel["held_units"]
+        return out, rel

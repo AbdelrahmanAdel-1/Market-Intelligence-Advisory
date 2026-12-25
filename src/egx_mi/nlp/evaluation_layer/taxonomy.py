@@ -21,7 +21,7 @@ from typing import Any
 
 from egx_mi.nlp.evaluation_layer.contracts import ERROR_CLASSES
 
-TAXONOMY_VERSION = "error-taxonomy-v0.9.0"
+TAXONOMY_VERSION = "error-taxonomy-v1.2.0"
 
 CATEGORIES = {
     "E1": {"name": "structural", "description": "output contract: JSON, required fields, types, categories, ranges, "
@@ -92,6 +92,12 @@ POLICY = _rc("attribution_policy", "NLP lead", "parent / subsidiary, brokerage a
                                                "commentary attribution is not decided")
 ATTR = _rc(M, "NLP extraction model (JAIS)", "the model attributed the event to a company the evidence does "
                                             "not support")
+METADATA = _rc("record_integration", "extraction pipeline owner (JAIS)", "the pipeline does not state whether generation "
+                                                                       "succeeded and which events were dropped")
+PIPELINE_LOSS = _rc("generation_infrastructure", "extraction pipeline owner (JAIS)", "candidate events were dropped inside "
+                                                                                   "the extraction pipeline")
+GROUP = _rc("attribution_policy", "NLP lead", "whether an event of a group entity concerns the assigned company is not "
+                                              "decided")
 INTEGRATION = _rc("record_integration", "pipeline owner", "records were joined or repeated incorrectly")
 
 T = "terminal"
@@ -178,6 +184,28 @@ CATALOGUE: dict[str, dict[str, Any]] = {e["code"]: e for e in [
          constraint="company_id resolves to one canonical company") for s in ("ambiguous", "unknown", "invalid")],
     _e("company_id_not_valid_as_of", ["G2"], "E2", recover="upstream_fix", route=UPSTREAM, causes=(REF,),
        constraint="alias record valid on the publication date"),
+    # v1.2 evidence attribution: the company is in the article, but does the cited evidence support it?
+    _e("evidence_names_other_company", ["G2"], "E2", causes=(ATTR, REF),
+       constraint="the cited evidence names or refers to the assigned company", pattern="evidence_company_mismatch",
+       note="another known company is named in the evidence and the assigned one is not"),
+    _e("evidence_target_unverified", ["G2"], "E2", causes=(ATTR, REF),
+       constraint="the cited evidence names or refers to the assigned company", pattern="evidence_target_unverified",
+       note="material uncertainty: market-wide evidence, or evidence that identifies no known company"),
+    _e("company_reference_ambiguous", ["G2"], "E2", recover="policy_decision", route=HUMAN, causes=(GROUP, REF),
+       constraint="the evidence refers unambiguously to the assigned company", pattern="ambiguous_company_reference",
+       note="material uncertainty: a group entity (subsidiary / parent) or an undefined ambiguous alias"),
+    # v1.2 generation status and completeness (generation_status.py)
+    _e("generation_failed_empty_output", ["G1"], "E1", recover="upstream_fix", route=UPSTREAM, causes=(INFRA,),
+       constraint="a failed generation is never delivered as an empty events array",
+       pattern="recurring_generation_failure"),
+    _e("generation_status_unverified", ["G1"], "E1", recover="upstream_fix", route=UPSTREAM, causes=(METADATA,),
+       constraint="an empty events array comes with valid pipeline_completeness metadata",
+       pattern="missing_generation_metadata", note="missing information, not a prediction error"),
+    _e("event_extraction_loss", ["G1"], "E2", recover="upstream_fix", route=UPSTREAM, causes=(PIPELINE_LOSS,),
+       constraint="no candidate event is dropped by a pipeline failure",
+       note="the pattern is counted once, as hidden_event_loss, from pipeline_completeness"),
+    _e("generation_metadata_inconsistent", ["G1"], "E1", recover="upstream_fix", route=UPSTREAM, causes=(METADATA,),
+       constraint="generation status and event counts agree with the delivered output"),
     # ---------------- E3 semantic and financial (G3, G4 when blocking, G5 when enabled)
     _e("missing_evidence", ["G3"], "E3", constraint="evidence_text present"),
     _e("evidence_not_in_article", ["G3"], "E3", constraint="evidence is a span of the article",
@@ -189,6 +217,12 @@ CATALOGUE: dict[str, dict[str, Any]] = {e["code"]: e for e in [
        causes=(_rc(M, "NLP lead", "LLM and Laya disagree; neither is ground truth"),),
        constraint="only blocking when conflict_blocks_pass is true (default false)",
        note="never corrected towards the other model (no cross-model correction)"),
+    _e("material_sentiment_disagreement", ["G4"], "E3", recover="uncertain", route=HUMAN,
+       causes=(_rc(M, "NLP lead", "the extraction model may have the direction wrong"),
+               _rc("laya_model", "Laya pipeline owner", "Laya may have the direction wrong")),
+       constraint="no opposite direction where event-company and article sentiment are comparable",
+       pattern="material_sentiment_disagreement",
+       note="material uncertainty; neither model is ground truth and neither is corrected towards the other"),
     _e("financial_direction_contradiction", ["G5"], "E3", recover="uncertain", route=HUMAN,
        causes=(MODEL_FIX, _rc("evaluation_rule", "NLP lead", "rule engine not validated (G5 disabled)")),
        constraint="G5 is disabled in the PoC: not emitted"),
@@ -225,6 +259,7 @@ FLAGS: dict[str, dict[str, Any]] = {f: {"flag": f, "category": c, "route": INFO,
      "candidate events dropped before the output (needs pipeline_completeness metadata)"),
 ]}
 # Flags with a variable suffix
+# "legacy_*": compatibility notes, aggregated in reports, routing and Loop 2 (never one entry per unit)
 FLAG_PREFIXES = {"legacy_": ("E1", "legacy field ignored"), "output_extra_top_level_fields:": ("E1", "extra field")}
 
 
@@ -237,6 +272,10 @@ LAYA_FIELDS = ("laya", "predicted_sentiment", "sentiment_positive_probability", 
 
 def is_laya_field(fld: Any) -> bool:
     return isinstance(fld, str) and any(fld == f or fld.startswith(f) for f in LAYA_FIELDS)
+
+
+def is_compatibility_flag(flag: Any) -> bool:
+    return isinstance(flag, str) and flag.startswith("legacy_")
 
 
 def lookup(code: str) -> dict[str, Any]:

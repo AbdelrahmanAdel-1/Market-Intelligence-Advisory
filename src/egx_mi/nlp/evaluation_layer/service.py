@@ -239,7 +239,7 @@ def run_loop1_batch(service: FeedbackService, articles: list[dict], extractions:
         dup = any(e.get("code") == "duplicate_article" for e in r.get("errors") or [])
         rest.append(r) if dup else by_art.setdefault(str(r["article_id"]), []).append(r)
     providers = service.providers()
-    outcomes, level2 = [], []
+    outcomes, level2, releases = [], [], {}
     for art in articles:
         reps = by_art.pop(str(art.get("article_id")), None)        # first occurrence only
         if reps:
@@ -247,6 +247,7 @@ def run_loop1_batch(service: FeedbackService, articles: list[dict], extractions:
             o = service.loop1(art, extractions.get(aid), laya.get(aid), initial_reports=reps, providers=providers)
             outcomes.append(o)
             level2 += corrected_level2_records(o, run_id, reps)
+            releases[aid] = o.get("article_release")
     rest += [r for v in by_art.values() for r in v]
     key = lambda r: (r["packet_id"], r.get("packet_occurrence"), r["decision"], r.get("config_hash"))
     known = {key(r) for rec in service.repository.records("evaluation") if rec["lineage_id"] is None
@@ -261,4 +262,4 @@ def run_loop1_batch(service: FeedbackService, articles: list[dict], extractions:
             "final_decisions": dict(Counter(d for o in outcomes for d in o["final_decisions"].values())),
             "resumed_articles": sum(bool(o.get("resumed")) for o in outcomes),
             "corrected_level2_records": len(level2), "reports_without_lineage": len(rest),
-            "storage": service.storage(), "level2_records": level2}
+            "storage": service.storage(), "level2_records": level2, "article_releases": releases}

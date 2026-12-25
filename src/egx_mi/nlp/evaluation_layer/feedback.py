@@ -21,7 +21,7 @@ from egx_mi.nlp.evaluation_layer.config import active_profile
 from egx_mi.nlp.evaluation_layer.error_analysis import ANALYSIS_VERSION, _uid
 from egx_mi.nlp.evaluation_layer.routing import ROUTING_VERSION
 
-FEEDBACK_SCHEMA_VERSION = "feedback-packet-v0.9.0"
+FEEDBACK_SCHEMA_VERSION = "feedback-packet-v1.2.0"
 REQUIRED_KEYS = ("feedback_id", "schema_version", "lineage_id", "article_id", "original_prediction_id",
                  "evaluation_ids", "originating_model", "targets", "error_codes", "taxonomy_categories",
                  "failed_guardrails", "affected_fields", "original_prediction", "article_context",
@@ -60,6 +60,12 @@ def _instruction(e: dict, event_index: Any, company_id: Any) -> str:
                 "If the article does not support the attribution, correct or remove it; attribute only companies "
                 "from constraints.allowed_company_candidates, and re-check that company's evidence, polarity and "
                 "intensity.")
+    if code in ("evidence_names_other_company", "evidence_target_unverified"):
+        return (f"{where}: the cited evidence does not establish this company. Guardrail G2 found: "
+                f"{e['supporting_evidence'][0]} Re-read the article. If it supports the event for this company, cite the "
+                "passage that names or clearly refers to it; if not, correct or remove the attribution. Attribute only "
+                "companies from constraints.allowed_company_candidates, and re-check that company's evidence, polarity "
+                "and intensity.")
     if code in ("evidence_not_in_article", "evidence_not_verbatim", "evidence_too_short", "missing_evidence"):
         return (f"{where}: the evidence_text does not satisfy '{e['expected_constraint']}'. Select a verbatim "
                 "span of the article that supports the event; reconsider the event fields only if the supported "
@@ -102,7 +108,8 @@ def build_feedback_packet(*, article: dict, output: dict | None, envelope: dict 
                         "event_index": a["event_index"], "company_id": a["company_id"], "errors": [
                             {k: e[k] for k in ("error_code", "taxonomy_category", "guardrail", "affected_field",
                                                "observed_value", "expected_constraint", "suspected_origin",
-                                               "root_cause_certainty", "supporting_evidence")}
+                                               "root_cause_certainty", "supporting_evidence", "finding_type")}
+                            | {"why_questionable": e["supporting_evidence"][0]}
                             | {"corrective_instruction": _instruction(e, a["event_index"], a["company_id"])}
                             for e in errs]})
         for e in errs:
@@ -157,6 +164,7 @@ def build_feedback_packet(*, article: dict, output: dict | None, envelope: dict 
         },
         "correction_attempt_number": attempt_number,
         "max_correction_attempts": int(cfg["decision"]["max_correction_attempts"]),
+        "remaining_attempts": int(cfg["decision"]["max_correction_attempts"]) - attempt_number,
         "previous_attempts": list(history or []),
         "provenance": {"config_version": cfg.get("config_version"), "taxonomy_version": tx.TAXONOMY_VERSION,
                        "analysis_version": ANALYSIS_VERSION, "routing_version": ROUTING_VERSION,

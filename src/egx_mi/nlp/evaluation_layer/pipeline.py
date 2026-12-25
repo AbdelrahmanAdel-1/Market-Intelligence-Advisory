@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import time as _time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+from egx_mi.nlp.evaluation_layer.article_release import HELD, article_release
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
 from egx_mi.nlp.evaluation_layer.contracts import (GuardrailEvaluationReport, GuardrailStatus as S,
                                                    PredictionPacket)
 from egx_mi.nlp.evaluation_layer.decision import blocking_errors, decide, enters_level2, max_severity
+from egx_mi.nlp.evaluation_layer.error_analysis import unit_key
 from egx_mi.nlp.evaluation_layer.evidence import normalize_orthographic
 from egx_mi.nlp.evaluation_layer.guardrails import COMPANY, build_vector_9d, mention_matcher, run_guardrails
 
@@ -94,6 +96,30 @@ def article_polarities(packets: list[PredictionPacket]) -> dict:
     return dict(out)
 
 
+def article_targets(packets: list[PredictionPacket]) -> dict:
+    """article_id -> number of event-company targets (G4: one target = article-level sentiment is comparable)."""
+    return dict(Counter(str(p.article_id) for p in packets if p.record_kind == COMPANY))
+
+
+def apply_article_release(packets: list[PredictionPacket], reports: list[GuardrailEvaluationReport], cfg: dict,
+                          audit: AuditLogger) -> None:
+    """Article-level release protection: unit decisions stay as they are, enters_level2 is withdrawn from PASS units of
+    an article with an unresolved unit or finding. One article occurrence = one shared article record."""
+    groups: dict[tuple, list] = {}
+    for p, r in zip(packets, reports):
+        groups.setdefault((id(p.article), str(p.article_id), p.attempt_count), []).append((p, r))
+    for members in groups.values():
+        rel = article_release([{"unit_key": unit_key(r.packet_id), "decision": r.decision.value,
+                                "codes": sorted({e.code for e in r.errors}), "reason": r.decision_reason}
+                               for _, r in members], members[0][0].generation, cfg)
+        for _, r in members:
+            r.article_release = rel
+            if rel["level2_status"] == HELD:
+                r.enters_level2 = False
+        if rel["level2_status"] == HELD:
+            audit.log("article_release_held", article_id=members[0][0].article_id, **rel)
+
+
 def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Optional[dict] = None,
                      audit: Optional[AuditLogger] = None) -> list[GuardrailEvaluationReport]:
     packets = list(packets)
@@ -106,6 +132,7 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
     conflicting_ids = {str(packets[i].article_id) for i, d in art_dup.items() if d["content_conflict"]}
     context["article_polarities"] = article_polarities(
         [p for i, p in enumerate(packets) if i not in art_dup])     # later occurrences never shape G4 context
+    context["article_targets"] = article_targets([p for i, p in enumerate(packets) if i not in art_dup])
     g5 = cfg["guardrails"]["G5_financial_logic"]
     audit.log("run_start", n_packets=len(packets), config_version=cfg["config_version"],
               config_hash=cfg.get("_config_hash"), schema_profile=cfg["active_schema_profile"],
@@ -192,6 +219,7 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
                            "correctable": e.correctable} for e in all_errors],
                   flags=rep.conflict_flags, decision=decision.value, reason=reason, reason_type=reason_type,
                   versions=rep.versions, processing_ms=rep.processing_ms)
+    apply_article_release(packets, reports, cfg, audit)
     audit.log("run_end", n_reports=len(reports),
               decisions={d: sum(r.decision.value == d for r in reports) for d in ("PASS", "REVIEW", "REJECT")})
     return reports

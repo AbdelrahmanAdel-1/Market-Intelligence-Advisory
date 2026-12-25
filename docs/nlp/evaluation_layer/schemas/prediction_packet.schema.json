@@ -156,6 +156,13 @@
         "null"
       ],
       "description": "v0.8: original and normalized intensity, convention, method and status."
+    },
+    "generation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v1.2 generation state derived from the envelope (generation_status.py); null for a Laya-only run"
     }
   }
 }

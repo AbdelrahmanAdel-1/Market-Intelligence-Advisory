@@ -8,6 +8,8 @@ Synthetic texts and hand-written outputs; no model produced them. Start the API 
 | `01_pass.json` | `POST /v1/evaluation/evaluate` | `{"PASS": 1}` |
 | `02_review.json` | `POST /v1/evaluation/evaluate`, `/analyze`, `/route`, `/v1/feedback/packet` | `{"REVIEW": 1}`, route `loop1_correction` |
 | `03_reject.json` | `POST /v1/evaluation/evaluate` | `{"REJECT": 1}` (`invalid_published_at`) |
+| `05_held_article.json` | `POST /v1/evaluation/evaluate` | one PASS and one REVIEW unit; `article_release.level2_status: held` |
+| `06_unverified_empty.json` | `POST /v1/evaluation/evaluate` | `{"REVIEW": 1}`, `generation_status_unverified` |
 | `04_correction.json` | `POST /v1/feedback/loop1` | `pending_external: true`, no Level 2 record |
 
 Mock correction, after `04_correction.json` was posted once:
