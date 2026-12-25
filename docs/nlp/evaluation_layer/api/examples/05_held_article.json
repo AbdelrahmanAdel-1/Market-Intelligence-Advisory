@@ -1,0 +1,65 @@
+{
+  "article": {
+    "article_id": "DEMO-HELD",
+    "article_text": "ابوقير للاسمدة\n\nاقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه عن العام المالي 2020-2021 بواقع كوبون 1.2 جنيه للسهم.",
+    "published_at": "2021-09-01T10:00:00+02:00",
+    "effective_trade_date": "2021-09-01",
+    "collected_at": "2021-09-01T11:00:00+02:00",
+    "source": "synthetic example",
+    "url": "https://example.test/17407",
+    "company_ids": [
+      "EGXCO_EGS38191C010"
+    ]
+  },
+  "extraction": {
+    "article_id": "DEMO-HELD",
+    "model_name": "jais3-7b-sft",
+    "model_version": "test",
+    "prompt_version": "p",
+    "output": {
+      "events": [
+        {
+          "event_type": "dividends",
+          "event_status": "proposed",
+          "evidence_text": "اقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه",
+          "time_horizon": "short",
+          "affected_companies": [
+            {
+              "company_id": "EGXCO_EGS38191C010",
+              "sentiment_polarity": "positive",
+              "sentiment_intensity": 0.6
+            }
+          ],
+          "confidence": 0.9
+        },
+        {
+          "event_type": "earnings",
+          "event_status": "maybe",
+          "evidence_text": "اقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه",
+          "time_horizon": "short",
+          "affected_companies": [
+            {
+              "company_id": "EGXCO_EGS38191C010",
+              "sentiment_polarity": "positive",
+              "sentiment_intensity": 0.6
+            }
+          ],
+          "confidence": 0.9
+        }
+      ],
+      "confidence": 0.9
+    },
+    "pipeline_stage_retry_limit": 3
+  },
+  "laya": {
+    "article_id": "DEMO-HELD",
+    "sentiment_positive_probability": 0.7,
+    "sentiment_negative_probability": 0.1,
+    "sentiment_neutral_probability": 0.2,
+    "predicted_sentiment": "positive",
+    "model_id": "laya",
+    "model_version": "v1",
+    "prompt_version": "laya-sentiment-v1",
+    "processing_status": "success"
+  }
+}

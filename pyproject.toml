@@ -20,8 +20,12 @@ model = ["lightgbm==4.7.0", "scikit-learn==1.10.0", "optuna==5.1.0"]
 qlib = ["pyqlib==0.9.7"]
 scrape = ["requests", "beautifulsoup4", "lxml"]
 nlp = ["transformers", "torch"]
+# Evaluation Layer: HTTP API (api.py) and the Excel report that every batch run writes by default.
+evaluation = ["fastapi", "uvicorn", "openpyxl"]
+# Its tests: httpx for fastapi.testclient (range from Starlette's metadata), jsonschema >= 4.18 for `referencing`.
+evaluation-test = ["egx_mi[evaluation]", "httpx>=0.27,<0.29", "jsonschema>=4.18"]
 dev = ["pytest", "ruff"]
-all = ["egx_mi[model,qlib,scrape,nlp,dev]"]
+all = ["egx_mi[model,qlib,scrape,nlp,evaluation-test,dev]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

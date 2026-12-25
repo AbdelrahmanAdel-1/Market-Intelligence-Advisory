@@ -1,0 +1,266 @@
+# Evaluation & Guardrail Layer configuration (EGX Insight, Figure 3).
+#
+# Every value marked `provisional: true` (or listed under `provisional_values`) has NOT
+# been validated experimentally. The architecture requires "experimentally validated
+# thresholds" for G6; none exist yet, so these are placeholders to be replaced once
+# human-labelled data is available. Changing any value here = a new config_version.
+config_version: evaluation-layer-config-v1.3.0-direct-only-provisional
+
+# Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
+# Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
+# by G1 (unsupported_news_scope) and never reaches Level 2.
+#
+# LLM output schema. Official contract: Loop page "Expected Output from the LLM" (read 2026-12-22).
+# Raw output = {"events": [...]}; Python normalization adds article_id (string) and impact_scope = firm_level.
+# The normalized record carries no news-origin field (removed 2026-12-23, Direct-only PoC).
+# v0.8 contract alignment (approved design decisions, 2026-12-24):
+# * confidence is ARTICLE-level: one value per article (top-level "confidence"). When only event-level values are
+#   given, the article value is their arithmetic mean over distinct events, computed only when every distinct event
+#   carries a valid value; otherwise no value is derived (G1). The threshold of G6 is unchanged.
+# * time_horizon "unclear" is a supported value (never converted to short/medium/long or a duration).
+# * sentiment_intensity is UNSIGNED in [0, 1] inside the layer and at Level 2; direction is carried by
+#   sentiment_polarity only. Inputs following the signed convention (JAIS: negative polarity -> negative intensity)
+#   are normalized with abs() in Record Integration before G1, after validating the original value.
+active_schema_profile: llm_poc_numeric
+
+schema_profiles:
+  llm_poc_numeric:
+    event_types: [earnings, capital_increase, capital_decrease, dividends, acquisition,
+                  sale_of_stake, financing, project, board_decision, regulatory_approval,
+                  analysis_financial, stock_exchange_decision, other]
+    event_statuses: [proposed, announced, approved, completed, cancelled, rejected, unclear]
+    time_horizons: [short, medium, long, unclear]
+    impact_scopes: [firm_level]
+    sentiment_polarities: [positive, negative, neutral]
+    neutral_intensity: 0.0
+    required_event_fields: [event_type, event_status, evidence_text, time_horizon, affected_companies]
+    confidence_scope: article            # one confidence per article (v0.8); see adapters.article_confidence
+    # Convention of the incoming sentiment_intensity: signed (JAIS: sign follows polarity; normalized with abs()
+    # after validation) or unsigned (already in [0, 1]; no transformation).
+    input_intensity_convention: signed
+    required_company_fields: [company_id, sentiment_polarity, sentiment_intensity]
+
+
+# Input provenance (permanent protection). Only genuine model outputs are evaluated. An input whose model id
+# (extraction model_name/model_version, Laya model_id/model_version) starts with a marker below, or whose envelope
+# provenance.kind is anything but "real", is rejected (simulated_input_in_production, E5) and never reaches Level 2.
+# The temporary simulation-testing mode was removed: no configuration accepts such inputs.
+input_provenance:
+  rejected_model_markers: [simulated]
+
+guardrails:
+  G1_schema:
+    enabled: true
+    mandatory: true
+    probability_sum_tolerance: 0.001     # same as Laya's own aggregation check (abs_tol 1e-3)
+    aggregation_match_tolerance: 0.000001  # top-level vs selected aggregation result
+    # Laya output for an event-company record. The official documentation does not say whether Laya is required
+    # (TEAM DECISION PENDING). false (current PoC policy): a missing Laya record leaves G4 not_evaluated, flagged
+    # laya_record_missing when a Laya file was supplied, and the record may PASS with empty D7-D9. true: a missing
+    # Laya record is REVIEW (missing_laya_record). Malformed Laya is always REVIEW; empty events + no Laya is
+    # always an article-level REVIEW record. Probabilities are never filled in.
+    laya_required: false
+    # v1.2 Generation status (generation_status.py). An empty events array passes only when the extraction pipeline
+    # shows that the article really has no event (pipeline_completeness). review = REVIEW, routed to the extraction
+    # owner; pass = v1.1 behaviour. event_loss_policy: events lost inside the pipeline hold the article's release
+    # (hold) or are recorded only (note). A NON-EMPTY output without this metadata is evaluated normally: its events
+    # are checked one by one by G1-G7; the gap is recorded on the article (missing_metadata), it does not block.
+    generation_completeness:
+      empty_events_policy: review          # review | pass
+      event_loss_policy: hold              # hold | note
+  G2_target_grounding:
+    enabled: true
+    mandatory: true
+    # Canonical EGXCO_<ISIN> format, Company Master / resolver (historical validity for tickers and
+    # aliases only), Entity Layer candidates, and the company name/ticker in the article (alias table).
+    require_alias_in_text: true
+    # v0.7 Option D mention matching (company_mentions.py): whole-word / phrase, Arabic clitics, alias validity,
+    # ambiguity, context rules. Aliases are data (--aliases CSV), never code. A ticker must be upper case and
+    # have one of these cues within the window (or a .CA suffix). Missing / ambiguous mention -> REVIEW.
+    mention_matching:
+      ticker_market_cues: [سهم, اسهم, البورصه, رمز, كود, egx, ticker, shares, stock]
+      ticker_cue_window_chars: 60
+    # v1.2 The cited evidence must support the assigned company (evidence_attribution.py): by name, by a short form the
+    # article defines, or by one of these references when the headline names the company. Another known company named
+    # instead = error; anything else = material uncertainty. Both -> REVIEW.
+    evidence_attribution:
+      enabled: true
+      contextual_references: [الشركة, المجموعة, البنك, المصرف, العمومية, الجمعية, مجلس الإدارة, المجلس,
+                              النظام الأساسي, القوائم المالية]
+      market_wide_terms: [البورصة, المؤشر, المؤشرات, الأسهم, السوق, قطاع, القطاع, شركات, الشركات]
+  G3_evidence_grounding:
+    enabled: true
+    mandatory: true
+    # Match levels (evidence.py): exact, normalized (invisible/orthographic only: NFKC, diacritics, tatweel,
+    # bidi, digits, quotes, whitespace), loose (letter variants + punctuation), segmented ("..."-joined
+    # verbatim pieces), approximate (token alignment), not_found. The contract requires ONE verbatim
+    # passage, so only exact and normalized pass; the others are recoverable (REVIEW).
+    pass_levels: [exact, normalized]
+    approx_min_coverage: 0.8             # token share for "approximate" (reporting only, never a pass)
+    min_evidence_chars: 15               # provisional
+  G4_independent_signals:
+    enabled: true
+    mandatory: false
+    # Informational only, two sub-checks: LLM-vs-Laya direction where comparable, and Laya aggregation stability.
+    # Never blocks (no cross-model correction). A comparison is made only when the article's LLM company
+    # targets share one polarity (mixed news is not comparable with one article-level label).
+    conflict_blocks_pass: false
+    compare_only_single_direction_articles: true
+    # v1.2 (explicit policy, G4 itself stays informational): an OPPOSITE direction on an article with exactly one
+    # event-company target and a stable Laya label is a material uncertainty -> REVIEW, human verification. flag = v1.1.
+    # neutral-vs-directional and aggregation differences stay informational.
+    comparable_opposite_direction: review   # review | flag
+  G5_financial_logic:
+    # DEFERRED (2026-12-22): the context-aware rule engine (financial_logic.py, FL-01..FL-16) applied to only
+    # 23/112 records (20.5%) in the development test. It is kept for a separate research phase but NOT executed:
+    # status "disabled" in every report, never counted as a passed check, never affects PASS/REVIEW/REJECT.
+    enabled: false
+    mandatory: false
+    status: deferred
+    affects_decision: false
+    lexicon: null
+  G6_confidence:
+    enabled: true
+    mandatory: true
+    min_confidence: 0.5                  # provisional: no experimentally validated threshold yet
+    calibration: none                    # none = raw model confidence; calibration deferred (P08)
+    # Raw LLM confidence is a self-reported score, NOT calibrated accuracy: no labelled data exists to calibrate it.
+    # Laya diagnostics (max probability, top-2 margin, entropy, aggregation agreement, Jensen-Shannon)
+    # are reported in details for monitoring only. No weights, no combined score, no threshold.
+  G7_temporal_and_duplicates:
+    enabled: true
+    mandatory: true
+    market_timezone: Africa/Cairo
+    # Investment decision cutoff (project rule, config/settings.yaml market.session_close and R__views.sql):
+    # published before 14:30 Cairo on a trading day -> that session; at/after -> next session. This is the
+    # Quant Layer's routing rule, NOT the exchange's closing time (to be confirmed by the Quant Layer owner):
+    # in Ramadan 2022 the EGX closed at 13:30, so G7 flags published_after_session_close when verified session
+    # hours (trading_calendar.session_hours) show the market closed before the cutoff. Must equal
+    # trading_calendar.ranking_cutoff (validated).
+    session_cutoff_local: "14:30"        # provisional
+    # Publication with a date but no time cannot be placed before the cutoff:
+    # next_session = conservative (same-day effective date is a look-ahead error); flag = record only.
+    date_only_policy: next_session
+    assume_timezone_if_missing: Africa/Cairo
+    require_effective_trade_date: true
+    # Same story at a different article_id (same evidence + company + event type) -> flag only.
+    flag_cross_article_duplicates: true
+  G8_monitoring:
+    enabled: true
+    mandatory: false
+
+# ---------------------------------------------------------------------------
+# Generation budget for the UPSTREAM Direct-news Qwen event extraction (NLP Level 1). Recorded here
+# so the extractor and the Evaluation Layer share one versioned value; the extractor itself lives
+# in the team notebook.
+# Evidence (P06): at num_predict 900, 14/15 previously failed articles stopped with
+# done_reason=length; prompts used 1.2k-2.0k tokens, so num_ctx must hold prompt + output.
+# ---------------------------------------------------------------------------
+upstream_generation:
+  direct_event_extraction:
+    num_predict: 4096          # was 900 in the smoke harness
+    num_ctx: 8192              # >= prompt tokens (~2k) + num_predict
+    truncation_signal: done_reason == "length"   # passed to G1 as model_output_truncated
+
+# ---------------------------------------------------------------------------
+# Which guardrails apply to which evaluation unit. mandatory | optional | not_applicable.
+# Omitted = use guardrails.<G>.mandatory. not_applicable never blocks; a mandatory guardrail that could
+# not be evaluated never passes.
+#   event_company      one (article, event, company) target
+#   article_sentiment  Laya-only record (the LLM found no event): audited, no company-level signal
+# ---------------------------------------------------------------------------
+guardrail_applicability:
+  event_company: {}
+  article_sentiment: {G2: not_applicable, G3: not_applicable, G6: not_applicable}
+
+# Historical EGX trading calendar for G7 (trading_calendar.py). No library ships an EGX
+# calendar; sessions come from observed market data (PostgreSQL trading_calendar or a CSV
+# export of it). source: none -> G7 uses a calendar-free lower bound and flags no_trading_calendar.
+trading_calendar:
+  source: none                  # none | csv
+  csv_path: null                # relative to the working directory, e.g. data/processed/trading_calendar.csv
+  date_column: null             # default: trade_date, else date
+  official_holidays_csv: null   # optional list of verified holidays (date column); --official-holidays overrides
+  timezone: Africa/Cairo        # IANA history via zoneinfo (no retroactive DST)
+  weekend_days: [4, 5]          # Python weekday numbers: Friday, Saturday
+  ranking_cutoff: "14:30"       # keep equal to G7 session_cutoff_local
+  coverage_start: null          # default: first observed session
+  coverage_end: null            # default: last observed session
+  # Session hours (first matching period wins). They never change the effective date; a verified close earlier
+  # than the decision cutoff raises the G7 flag published_after_session_close. Verified for the PoC period
+  # (v0.7 calendar research): regular session 10:00-14:30 (EGX hours from 31 May 2020), Ramadan 1443 10:00-13:30.
+  # Other periods are provisional.
+  session_hours:
+    - {from: "2022-04-03", to: "2022-04-28", open: "10:00", close: "13:30", provisional: false}
+    - {from: "2021-08-01", to: "2022-07-31", open: "10:00", close: "14:30", provisional: false}
+    - {from: null, to: null, open: "10:00", close: "14:30", provisional: true}
+
+# ---------------------------------------------------------------------------
+# Decision engine (deterministic). Order: REJECT rules, then REVIEW, then PASS.
+# v0.9: REVIEW records enter the Feedback Layer (feedback_layer below); they never enter Level 2 unless a
+# corrected prediction passes G1-G8 again.
+# ---------------------------------------------------------------------------
+decision:
+  max_correction_attempts: 2            # architecture: Loop 1 allows at most two attempts
+  # Error classes that make data unrecoverable -> REJECT with reason type invalid_data.
+  unrecoverable_error_classes: [E5]
+  # Specific error codes that are always unrecoverable, whatever their class.
+  # A wrong company attribution is recoverable (REVIEW) per Figure 3, so it is not listed.
+  unrecoverable_error_codes: [missing_article_id, duplicate_packet, invalid_input_json]
+  # Optional policy from Figure 2: flagged (REVIEW) records may continue only if allowed.
+  allow_review_to_level2: false
+  # v1.2 A PASS unit is not released to Level 2 while another unit of its article is in REVIEW, or the article lost
+  # events in extraction. Unit decisions are unchanged (audit); a REJECT unit is terminal and holds nothing.
+  article_release_protection: true
+
+# ---------------------------------------------------------------------------
+# Feedback Layer and Loop 1 (v0.9; architecture Figure 3, B + D). Error Analysis (taxonomy E1-E6), routing and the
+# Loop 1 correction of REVIEW predictions by the SAME model. The evaluation decision above is unchanged: routing only
+# chooses where a unit goes next. The correction budget is decision.max_correction_attempts per lineage (one article
+# output of one model; the initial inference and JAIS's internal stage retries are not correction attempts).
+# Loop 2 (G + H) is NOT implemented: E6 patterns are recorded as candidates only.
+# ---------------------------------------------------------------------------
+feedback_layer:
+  enabled: true
+  min_pattern_occurrences: 3         # E6 candidate when the same pattern + origin recurs in >= N articles (provisional)
+  correction_timeout_s: 600
+  # v1.3 responses of NLP Level 1 without model inference (recovered metadata, events, candidates) per ticket; then the
+  # ticket waits for a person. Model attempts keep their own limit (decision.max_correction_attempts).
+  max_upstream_resolutions: 5
+  # Feedback Loop 2 (pattern analysis, Component G / H, release). Thresholds are PROVISIONAL: a pattern is a candidate
+  # for human verification, never proof of a model defect.
+  loop2:
+    enabled: true
+    pattern_min_distinct_articles: 3     # distinct articles (default = min_pattern_occurrences)
+    pattern_min_frequency: 0.0           # share of applicable articles (denominator per pattern type)
+    version_specific_ratio: 2.0          # frequency ratio between prompt / model versions to flag version-specific
+    release:
+      min_validation_articles: 50
+      max_regression: 0.0
+      require_verified_labels: true      # guardrail metrics alone never release a candidate
+    training:
+      accepted_label_sources: [gold, silver, verified_correction]
+  # Declared correction capability per originating model (model_name of the extraction record / Laya model_id).
+  # A capability is not an execution environment: execution needs a registered CorrectionProvider.
+  correction_capabilities:
+    jais3-7b-sft:
+      supports_correction: true
+      interface: structured_corrective_prompt
+      execution: external            # genuine inference runs in the extraction owner's GPU environment (Kaggle)
+    convaiinnovations/laya-multilingual:
+      supports_correction: false
+      interface: none
+      reason: fixed sentiment classifier without a corrective prompting interface; a rerun is an upstream task
+
+provisional_values:
+  - guardrails.G3_evidence_grounding.min_evidence_chars
+  - guardrails.G3_evidence_grounding.approx_min_coverage
+  - guardrails.G7_temporal_and_duplicates.session_cutoff_local
+  - trading_calendar.session_hours
+  - guardrails.G6_confidence.min_confidence
+  - feedback_layer.min_pattern_occurrences
+
+reporting:
+  formats: [json, csv, xlsx, md]
+  # Fields never written to logs or reports.
+  redact_keys: [password, passwd, secret, token, api_key, apikey, dsn, pg_dsn, authorization]

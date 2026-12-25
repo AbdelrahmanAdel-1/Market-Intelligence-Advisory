@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,evaluation-test]"
       # The team installs requirements.txt on Python 3.10; fail if any pin cannot resolve there.
       - run: pip install --dry-run --quiet -r requirements.txt
       - run: ruff check src tests --select E9,F63,F7,F82   # real errors only, not style nitpicks
