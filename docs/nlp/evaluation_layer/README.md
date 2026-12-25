@@ -1,4 +1,6 @@
-# Evaluation & Feedback Layer (v1.0, Direct-only PoC)
+# Evaluation & Feedback Layer (v1.1, Direct-only PoC)
+
+Contracts for the other teams, storage and the PostgreSQL proposal: [INTEGRATION.md](INTEGRATION.md).
 
 The layer sits between NLP Level 1 and NLP Level 2. It evaluates **Direct Financial News only**; Indirect News is
 outside the current Proof of Concept.
@@ -53,8 +55,9 @@ python -m egx_mi.nlp.evaluation_layer.run \
   overlay).
 - `--feedback-repository` runs the Feedback Layer on the run's reports (Error Analysis, routing, Loop 1) and writes
   `feedback_summary.json`. Loop 1 requests go to `--correction-queue` for the model owner (no inference in the run);
-  genuine responses recorded in `--correction-responses` are replayed and re-evaluated. `level2_input.jsonl` is
-  written before this step and is never changed by it.
+  genuine responses recorded in `--correction-responses` are replayed and re-evaluated. This step runs before
+  `level2_input.jsonl` is written, so an accepted correction is delivered (with a `correction` field). Repeating a run
+  on the same repository resumes: nothing is recorded or queued twice.
 - `--out` must be a new or empty directory. A directory that already holds run outputs is refused (exit code 2)
   unless `--overwrite` is given; `--overwrite` deletes the previous run's files first.
 
@@ -63,7 +66,7 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | 0 | OK |
-| 1 | a report format failed to write |
+| 1 | a report format failed to write, or the feedback storage failed (`feedback_summary.json`: `storage_failed`) |
 | 2 | bad configuration or input: unreadable file, alias file without usable aliases, malformed `--decision-cutoff`, output directory in use |
 
 The layer only reads files and never writes to the database. `TradingCalendar.from_database(conn)` and
@@ -157,7 +160,7 @@ Every run records the reference data it used and the dependencies it lacked in `
 | File | Content |
 |---|---|
 | `evaluation_reports.{json,csv,xlsx}` | one `GuardrailEvaluationReport` per unit (schema `schemas/guardrail_evaluation_report.schema.json`): `evaluation_id`, `packet_id`, `packet_occurrence`, per-guardrail status / errors / flags / details, `skipped_checks`, `decision`, `decision_reason`, `reason_type`, `enters_level2`, `vector_9d`, diagnostics, `versions`, config version and hash |
-| `level2_input.jsonl` | PASS units only, unique by `packet_id`: `run_id`, `packet_id`, `article_id`, `record_kind`, `company_id`, `canonical_company_id`, `event` (type, status, time horizon, `impact_scope: firm_level`, evidence level), `decision`, `vector_9d`, `confidence_scope`, `intensity_convention: unsigned`, `evidence`, `versions` |
+| `level2_input.jsonl` | PASS units only (including accepted Loop 1 corrections), one row per unit: `run_id`, `packet_id`, `article_id`, `record_kind`, `company_id`, `canonical_company_id`, `event` (type, status, time horizon, `impact_scope: firm_level`, evidence level), `decision`, `vector_9d`, `confidence_scope`, `intensity_convention: unsigned`, `evidence`, `versions` |
 | `audit_log.jsonl` | one line per event; `packet_evaluated` lines carry `evaluation_id`, `packet_id`, `packet_occurrence`, raw and normalized inputs (`raw_company` with the original intensity, `normalized_company`, `intensity_transform`, `article_confidence`), every guardrail result, errors, flags, decision and versions. Secrets are redacted and article text is omitted |
 | `evaluation_metrics.json`, `evaluation_report.md` | label-free metrics with explicit denominators, plus label-based metrics when labels are given |
 | `run_manifest.json` | `run_id`, schema and config version and hash, inputs, `decision_cutoff`, `session_cutoff_local`, `market_timezone`, reference sources, `missing_reference_data`, `laya_required`, files written, the Level-2 file and its record count, decision counts |
@@ -430,7 +433,9 @@ python -m uvicorn egx_mi.nlp.evaluation_layer.api:app --app-dir src --host 127.0
 ```
 
 Paths come from environment variables: `EGX_FEEDBACK_REPOSITORY` (JSONL; in-memory when unset),
-`EGX_CORRECTION_QUEUE`, `EGX_CORRECTION_RESPONSES`, `EGX_ALIAS_REFERENCE`, `EGX_PROMPT_REGISTRY`.
+`EGX_CORRECTION_QUEUE`, `EGX_CORRECTION_RESPONSES`, `EGX_ALIAS_REFERENCE`, `EGX_PROMPT_REGISTRY`. The other reference
+files of a batch run (`EGX_TRADING_CALENDAR`, `EGX_OFFICIAL_HOLIDAYS`, `EGX_COMPANY_MASTER`, `EGX_RESOLVER_ALIASES`,
+`EGX_RESOLVER_COMPANIES`, `EGX_DECISION_CUTOFF`) give the same results as the batch run. Examples: `api/examples/`.
 
 | Endpoint | Purpose |
 |---|---|
@@ -441,7 +446,12 @@ Paths come from environment variables: `EGX_FEEDBACK_REPOSITORY` (JSONL; in-memo
 | `POST /v1/feedback/packet` | Structured Feedback Packet (validated) |
 | `POST /v1/feedback/loop1` | run Loop 1: queue a correction request (`pending_external`) or evaluate a recorded response |
 | `GET /v1/feedback/loop1/{request_id}` | correction status (`pending_external`, `evaluated`, ...) |
-| `GET /v1/feedback/records` | repository records (`kind`, `lineage_id`, `limit`) |
+| `GET /v1/feedback/records` | repository records (`kind`, `lineage_id`, `article_id`, `limit`, `offset`) |
+| `GET /v1/feedback/records/{record_id}` | one record |
+| `GET /v1/feedback/units` | search evaluated units: article, company, event, error code / category / origin, guardrail, route, decision, model and prompt version, correction and verification status, dates |
+| `GET /v1/feedback/statistics` | frequencies, distinct articles and rates for the same filters |
+| `GET /v1/feedback/articles/{article_id}/history` | original prediction, attempts, corrected predictions, outcome |
+| `GET /v1/feedback/loop2/patterns` | patterns stored by earlier analyses |
 | `POST /v1/feedback/loop2/analyze` | Loop 2 pattern analysis |
 | `GET /v1/feedback/loop2/candidates` | patterns routed to an improvement target |
 | `POST /v1/feedback/loop2/prompt-proposal` | Component G proposal (409 if the pattern is not a G target) |
@@ -530,7 +540,8 @@ and recomputed `methods_agree`. These are reliability diagnostics, not accuracy.
 pytest -q tests/nlp/evaluation_layer
 ```
 
-All layer tests live in one file, `test_evaluation_layer.py`, with one class per area:
+`test_stabilization.py` covers corrections reaching Level 2, restart and replay, retrieval and API / batch equality.
+The other tests live in `test_evaluation_layer.py`, with one class per area:
 
 | Class | Covers |
 |---|---|

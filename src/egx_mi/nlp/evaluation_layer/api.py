@@ -7,25 +7,30 @@ logic lives here. No endpoint runs model inference or training: Loop 1 correctio
 Start (repository root):  python -m uvicorn egx_mi.nlp.evaluation_layer.api:app --app-dir src --host 127.0.0.1 --port 8000
 then open http://127.0.0.1:8000/docs
 Paths come from EGX_FEEDBACK_REPOSITORY, EGX_CORRECTION_QUEUE, EGX_CORRECTION_RESPONSES, EGX_ALIAS_REFERENCE,
-EGX_PROMPT_REGISTRY (without a repository path an in-memory repository is used).
+EGX_PROMPT_REGISTRY; guardrail reference data from EGX_TRADING_CALENDAR, EGX_OFFICIAL_HOLIDAYS, EGX_COMPANY_MASTER,
+EGX_RESOLVER_ALIASES, EGX_RESOLVER_COMPANIES, EGX_DECISION_CUTOFF (give the batch run's files for equal decisions).
+Without EGX_FEEDBACK_REPOSITORY the service is an in-memory DEMO: records are lost when it stops (GET /health).
 """
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import LAYER_VERSION
 from .prompt_optimization import NotEligible
+from .run import corrected_level2_records
 from .service import FeedbackService
 
 MAX_TEXT = 200_000
 
 
 class Article(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    # the saved JAIS / PoC files carry integer article ids: accepted and handled as strings
+    model_config = ConfigDict(extra="allow", coerce_numbers_to_str=True)
     article_id: str = Field(min_length=1, max_length=64)
     article_text: str = Field(max_length=MAX_TEXT)
     published_at: str = Field(description="ISO-8601 with UTC offset")
@@ -97,6 +102,8 @@ class Loop1Response(BaseModel):
     max_attempts: int
     final_decisions: dict[str, str]
     level2_units: list[str]
+    level2_records: list[dict] = Field(default_factory=list, description="Level 2 rows of accepted corrections")
+    resumed: bool = Field(default=False, description="stored state of the same input was used")
     pending_external: bool
     queued_request_ids: list[str]
     note: str
@@ -120,6 +127,28 @@ class DatasetRequest(BaseModel):
     test_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class UnitFilter(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+    article_id: str | None = None
+    company_id: str | None = Field(default=None, description="raw or canonical company id")
+    event_id: str | None = Field(default=None, description="<article_id>|e<event index>")
+    error_code: str | None = None
+    error_category: str | None = Field(default=None, description="E1-E5")
+    guardrail: str | None = Field(default=None, description="G1-G8")
+    error_origin: str | None = None
+    route: str | None = Field(default=None, description="primary or secondary route")
+    decision: Literal["PASS", "REVIEW", "REJECT"] | None = None
+    final_decision: Literal["PASS", "REVIEW", "REJECT", "SUPERSEDED"] | None = None
+    model_name: str | None = None
+    model_version: str | None = None
+    prompt_version: str | None = None
+    correction_status: Literal["not_needed", "corrected", "pending_external", "failed", "not_attempted"] | None = None
+    verification_status: str | None = None
+    lineage_id: str | None = None
+    date_from: str | None = Field(default=None, description="publication date, inclusive")
+    date_to: str | None = Field(default=None, description="publication date, inclusive")
+
+
 def _strip_text(obj: Any) -> Any:
     if isinstance(obj, dict):
         return {k: ("<redacted>" if k in ("article_text", "clean_body") else _strip_text(v)) for k, v in obj.items()}
@@ -135,11 +164,18 @@ def create_app(service: FeedbackService | None = None) -> FastAPI:
                               "(same-model correction, queued externally) and Loop 2 (patterns, Component G proposals, "
                               "Component H dataset preparation). No endpoint runs inference or training.")
 
+    @app.exception_handler(OSError)
+    def storage_error(_request: Request, exc: OSError) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": f"storage unavailable, nothing was recorded: "
+                                                                f"{type(exc).__name__}"})
+
     @app.get("/health", tags=["service"])
     def health() -> dict:
         return {"status": "ok", "layer_version": LAYER_VERSION, "config_version": svc.cfg["config_version"],
                 "repository": type(svc.repository).__name__, "correction_queue_configured": svc.queue_path is not None,
-                "alias_reference_loaded": "company_aliases" in svc.ctx}
+                "alias_reference_loaded": "company_aliases" in svc.ctx,
+                "reference_data_loaded": sorted(k for k in svc.ctx if k not in ("now", "laya_supplied")),
+                "storage": svc.storage()}
 
     @app.post("/v1/evaluation/evaluate", response_model=EvaluateResponse, tags=["evaluation"])
     def evaluate(req: UnitRequest) -> dict:
@@ -170,14 +206,18 @@ def create_app(service: FeedbackService | None = None) -> FastAPI:
     @app.post("/v1/feedback/loop1", response_model=Loop1Response, tags=["feedback loop 1"])
     def loop1(req: UnitRequest) -> dict:
         art, env, laya = req.parts()
-        o = svc.loop1(art, env, laya)
-        qids = [r["payload"]["request_id"] for r in svc.repository.records("correction_attempt", o["lineage_id"])
-                if r["payload"].get("provider_status") == "pending_external"]
+        reps = svc.evaluate(art, env, laya)
+        o = svc.loop1(art, env, laya, initial_reports=reps)
+        state = {r["payload"]["request_id"]: r["payload"].get("provider_status")          # last state per request
+                 for r in svc.repository.records("correction_attempt", o["lineage_id"])}
+        waiting = o["stop_reason"] == "pending_external"
+        qids = [k for k, v in state.items() if waiting and v == "pending_external"]
         pending = o["stop_reason"] == "pending_external"
         note = ("correction request queued for genuine execution by the model owner; no output was generated here"
                 if pending else "no correction was queued" if not o["attempts_used"] else "evaluated recorded responses")
         return {**{k: o[k] for k in ("article_id", "lineage_id", "stop_reason", "attempts_used", "max_attempts",
                                      "final_decisions", "level2_units")},
+                "level2_records": corrected_level2_records(o, "api", reps), "resumed": bool(o.get("resumed")),
                 "pending_external": pending, "queued_request_ids": qids, "note": note}
 
     @app.get("/v1/feedback/loop1/{request_id}", tags=["feedback loop 1"])
@@ -188,18 +228,60 @@ def create_app(service: FeedbackService | None = None) -> FastAPI:
         return s
 
     @app.get("/v1/feedback/records", tags=["feedback repository"])
-    def records(kind: str | None = None, lineage_id: str | None = None,
-                limit: int = Query(100, ge=1, le=1000)) -> dict:
+    def records(kind: str | None = None, lineage_id: str | None = None, article_id: str | None = None,
+                limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)) -> dict:
+        """Raw stored records, the newest ``limit`` ones (oldest first); ``offset`` skips the newest records."""
         try:
-            recs = svc.records(kind, lineage_id, limit)
+            recs = svc.records(kind, lineage_id, len(svc.repository.records()) or 1)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-        return {"count": len(recs), "records": _strip_text(recs)}
+        recs = [r for r in recs if article_id is None or r["article_id"] == article_id]
+        page = recs[max(len(recs) - offset - limit, 0):max(len(recs) - offset, 0)]
+        return {"count": len(page), "total": len(recs), "records": _strip_text(page)}
+
+    @app.get("/v1/feedback/records/{record_id}", tags=["feedback repository"])
+    def record(record_id: str) -> dict:
+        rec = next((r for r in svc.repository.records() if r["record_id"] == record_id), None)
+        if rec is None:
+            raise HTTPException(404, f"unknown record {record_id}")
+        return _strip_text(rec)
+
+    @app.get("/v1/feedback/units", tags=["feedback repository"])
+    def units(f: Annotated[UnitFilter, Query()], limit: int = Query(100, ge=1, le=1000),
+              offset: int = Query(0, ge=0)) -> dict:
+        """Search stored evaluation units (filters are combined with AND)."""
+        try:
+            rows = svc.search(**f.model_dump())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"total": len(rows), "offset": offset, "units": rows[offset:offset + limit]}
+
+    @app.get("/v1/feedback/statistics", tags=["feedback repository"])
+    def statistics(f: Annotated[UnitFilter, Query()]) -> dict:
+        """Error frequencies, distinct articles, rates with denominators, versions, months, correction results."""
+        try:
+            return svc.statistics(**f.model_dump())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/v1/feedback/articles/{article_id}/history", tags=["feedback repository"])
+    def history(article_id: str) -> dict:
+        """Original prediction, every correction attempt and the final outcome of an article."""
+        h = svc.history(article_id)
+        if not h:
+            raise HTTPException(404, f"no stored evaluation of article {article_id}")
+        return {"article_id": article_id, "evaluations": _strip_text(h)}
 
     @app.post("/v1/feedback/loop2/analyze", tags=["feedback loop 2"])
     def loop2_analyze(req: Loop2Request) -> dict:
         return svc.loop2_analyze(req.verifications, {"rejected_g_patterns": set(req.rejected_g_patterns),
                                                      "eligible_training_examples": req.eligible_training_examples})
+
+    @app.get("/v1/feedback/loop2/patterns", tags=["feedback loop 2"])
+    def loop2_patterns() -> dict:
+        """Patterns stored by earlier analyses (latest version of each)."""
+        p = {r["payload"].get("pattern_id"): r["payload"] for r in svc.repository.records("pattern_candidate")}
+        return {"count": len(p), "patterns": list(p.values())}
 
     @app.get("/v1/feedback/loop2/candidates", tags=["feedback loop 2"])
     def loop2_candidates() -> dict:

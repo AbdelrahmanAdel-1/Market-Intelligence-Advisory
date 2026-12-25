@@ -3,7 +3,7 @@
  "info": {
   "title": "EGX Insight — Evaluation & Feedback Layer",
   "description": "G1–G8 evaluation, Error Analysis (B), Routing (D), Structured Feedback, Loop 1 (same-model correction, queued externally) and Loop 2 (patterns, Component G proposals, Component H dataset preparation). No endpoint runs inference or training.",
-  "version": "1.0.0"
+  "version": "1.1.0"
  },
  "paths": {
   "/health": {
@@ -286,6 +286,7 @@
      "feedback repository"
     ],
     "summary": "Records",
+    "description": "Raw stored records, the newest ``limit`` ones (oldest first); ``offset`` skips the newest records.",
     "operationId": "records_v1_feedback_records_get",
     "parameters": [
      {
@@ -321,6 +322,22 @@
       }
      },
      {
+      "name": "article_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Article Id"
+      }
+     },
+     {
       "name": "limit",
       "in": "query",
       "required": false,
@@ -330,6 +347,17 @@
        "minimum": 1,
        "default": 100,
        "title": "Limit"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
       }
      }
     ],
@@ -342,6 +370,830 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Records V1 Feedback Records Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/records/{record_id}": {
+   "get": {
+    "tags": [
+     "feedback repository"
+    ],
+    "summary": "Record",
+    "operationId": "record_v1_feedback_records__record_id__get",
+    "parameters": [
+     {
+      "name": "record_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Record Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Record V1 Feedback Records  Record Id  Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/units": {
+   "get": {
+    "tags": [
+     "feedback repository"
+    ],
+    "summary": "Units",
+    "description": "Search stored evaluation units (filters are combined with AND).",
+    "operationId": "units_v1_feedback_units_get",
+    "parameters": [
+     {
+      "name": "article_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Article Id"
+      }
+     },
+     {
+      "name": "company_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "raw or canonical company id",
+       "title": "Company Id"
+      },
+      "description": "raw or canonical company id"
+     },
+     {
+      "name": "event_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "<article_id>|e<event index>",
+       "title": "Event Id"
+      },
+      "description": "<article_id>|e<event index>"
+     },
+     {
+      "name": "error_code",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error Code"
+      }
+     },
+     {
+      "name": "error_category",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "E1-E5",
+       "title": "Error Category"
+      },
+      "description": "E1-E5"
+     },
+     {
+      "name": "guardrail",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "G1-G8",
+       "title": "Guardrail"
+      },
+      "description": "G1-G8"
+     },
+     {
+      "name": "error_origin",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error Origin"
+      }
+     },
+     {
+      "name": "route",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "primary or secondary route",
+       "title": "Route"
+      },
+      "description": "primary or secondary route"
+     },
+     {
+      "name": "decision",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASS",
+          "REVIEW",
+          "REJECT"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Decision"
+      }
+     },
+     {
+      "name": "final_decision",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASS",
+          "REVIEW",
+          "REJECT",
+          "SUPERSEDED"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Final Decision"
+      }
+     },
+     {
+      "name": "model_name",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model Name"
+      }
+     },
+     {
+      "name": "model_version",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model Version"
+      }
+     },
+     {
+      "name": "prompt_version",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Prompt Version"
+      }
+     },
+     {
+      "name": "correction_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "not_needed",
+          "corrected",
+          "pending_external",
+          "failed",
+          "not_attempted"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Correction Status"
+      }
+     },
+     {
+      "name": "verification_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Verification Status"
+      }
+     },
+     {
+      "name": "lineage_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Lineage Id"
+      }
+     },
+     {
+      "name": "date_from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "publication date, inclusive",
+       "title": "Date From"
+      },
+      "description": "publication date, inclusive"
+     },
+     {
+      "name": "date_to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "publication date, inclusive",
+       "title": "Date To"
+      },
+      "description": "publication date, inclusive"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000,
+       "minimum": 1,
+       "default": 100,
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Units V1 Feedback Units Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/statistics": {
+   "get": {
+    "tags": [
+     "feedback repository"
+    ],
+    "summary": "Statistics",
+    "description": "Error frequencies, distinct articles, rates with denominators, versions, months, correction results.",
+    "operationId": "statistics_v1_feedback_statistics_get",
+    "parameters": [
+     {
+      "name": "article_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Article Id"
+      }
+     },
+     {
+      "name": "company_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "raw or canonical company id",
+       "title": "Company Id"
+      },
+      "description": "raw or canonical company id"
+     },
+     {
+      "name": "event_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "<article_id>|e<event index>",
+       "title": "Event Id"
+      },
+      "description": "<article_id>|e<event index>"
+     },
+     {
+      "name": "error_code",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error Code"
+      }
+     },
+     {
+      "name": "error_category",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "E1-E5",
+       "title": "Error Category"
+      },
+      "description": "E1-E5"
+     },
+     {
+      "name": "guardrail",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "G1-G8",
+       "title": "Guardrail"
+      },
+      "description": "G1-G8"
+     },
+     {
+      "name": "error_origin",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error Origin"
+      }
+     },
+     {
+      "name": "route",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "primary or secondary route",
+       "title": "Route"
+      },
+      "description": "primary or secondary route"
+     },
+     {
+      "name": "decision",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASS",
+          "REVIEW",
+          "REJECT"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Decision"
+      }
+     },
+     {
+      "name": "final_decision",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "PASS",
+          "REVIEW",
+          "REJECT",
+          "SUPERSEDED"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Final Decision"
+      }
+     },
+     {
+      "name": "model_name",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model Name"
+      }
+     },
+     {
+      "name": "model_version",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model Version"
+      }
+     },
+     {
+      "name": "prompt_version",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Prompt Version"
+      }
+     },
+     {
+      "name": "correction_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "not_needed",
+          "corrected",
+          "pending_external",
+          "failed",
+          "not_attempted"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Correction Status"
+      }
+     },
+     {
+      "name": "verification_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Verification Status"
+      }
+     },
+     {
+      "name": "lineage_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Lineage Id"
+      }
+     },
+     {
+      "name": "date_from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "publication date, inclusive",
+       "title": "Date From"
+      },
+      "description": "publication date, inclusive"
+     },
+     {
+      "name": "date_to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "publication date, inclusive",
+       "title": "Date To"
+      },
+      "description": "publication date, inclusive"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Statistics V1 Feedback Statistics Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/articles/{article_id}/history": {
+   "get": {
+    "tags": [
+     "feedback repository"
+    ],
+    "summary": "History",
+    "description": "Original prediction, every correction attempt and the final outcome of an article.",
+    "operationId": "history_v1_feedback_articles__article_id__history_get",
+    "parameters": [
+     {
+      "name": "article_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Article Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response History V1 Feedback Articles  Article Id  History Get"
         }
        }
       }
@@ -395,6 +1247,30 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback/loop2/patterns": {
+   "get": {
+    "tags": [
+     "feedback loop 2"
+    ],
+    "summary": "Loop2 Patterns",
+    "description": "Patterns stored by earlier analyses (latest version of each).",
+    "operationId": "loop2_patterns_v1_feedback_loop2_patterns_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Loop2 Patterns V1 Feedback Loop2 Patterns Get"
         }
        }
       }
@@ -795,6 +1671,21 @@
       },
       "type": "array",
       "title": "Level2 Units"
+     },
+     "level2_records": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Level2 Records",
+      "description": "Level 2 rows of accepted corrections"
+     },
+     "resumed": {
+      "type": "boolean",
+      "title": "Resumed",
+      "description": "stored state of the same input was used",
+      "default": false
      },
      "pending_external": {
       "type": "boolean",

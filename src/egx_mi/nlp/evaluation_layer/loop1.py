@@ -20,6 +20,7 @@ Loop 1 works at inference time only and never changes model weights.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import time
 from datetime import datetime
@@ -50,20 +51,37 @@ from egx_mi.nlp.evaluation_layer.feedback import (
     build_feedback_packet,
     lineage_id,
     prediction_id,
+    sha256_text,
     validate_feedback_packet,
 )
-from egx_mi.nlp.evaluation_layer.feedback_repository import FeedbackRepository
+from egx_mi.nlp.evaluation_layer.feedback_repository import (
+    FeedbackRepository,
+    FeedbackStorageError,
+)
 from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
 from egx_mi.nlp.evaluation_layer.routing import route_article
 
-LOOP1_VERSION = "loop1-v0.9.0"
+LOOP1_VERSION = "loop1-v1.1.0"
 VERSION_KEYS = ("model_name", "model_version", "prompt_version", "codebook_version", "architecture_id",
                 "architecture_version")
 # attempt outcome classes
 RESOLVED, PARTIAL, NO_PROGRESS, REGRESSION, INVALID, INTEGRITY = (
     "resolved", "partial", "no_progress", "regression", "invalid_response", "integrity_violation")
 UNRESOLVED_STOPS = ("no_progress", "budget_exhausted", "integrity_violation")
+RETRY_STOPS = ("provider_failure", "timeout", "no_progress")        # a later run may use the remaining budget
+
+
+def input_fingerprint(article: dict, env: dict, reports: list[dict], cfg: dict) -> str:
+    """Identity of one evaluated input: same article, same prediction, same metadata, same configuration and same
+    initial decisions. Stored with every record of the lineage so that a later run resumes instead of repeating."""
+    return hashlib.sha256(json.dumps([
+        sha256_text(article.get("article_text")), article.get("published_at"), article.get("effective_trade_date"),
+        list(article.get("company_ids") or article.get("candidate_company_ids") or []),
+        env.get("output"), env.get("run_error"), env.get("pipeline_completeness"),
+        [env.get(k) for k in VERSION_KEYS], cfg.get("_config_hash"),
+        sorted([unit_key(r["packet_id"]), r["decision"], sorted(e["code"] for e in r.get("errors") or [])]
+               for r in reports)], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:16]
 
 
 def _paths(a: Any, b: Any) -> list[str]:
@@ -171,7 +189,54 @@ class Loop1Orchestrator:
 
     # ------------------------------------------------------------------ helpers
     def _rec(self, kind: str, payload: dict, lineage: str, aid: str) -> dict:
-        return self.repo.append(kind, payload, lineage_id=lineage, article_id=aid, synthetic=self.synthetic)
+        # every record names the exact input it belongs to: a late response stays with ITS prediction and version
+        return self.repo.append(kind, {"input_fingerprint": self._fp, **payload}, lineage_id=lineage, article_id=aid,
+                                synthetic=self.synthetic)
+
+    def _stored(self, lineage: str, fp: str) -> dict[str, list[dict]]:
+        """Payloads already recorded for this lineage and exactly this input, by kind."""
+        out: dict[str, list[dict]] = {}
+        for r in self.repo.records(None, lineage):
+            if (r["payload"] or {}).get("input_fingerprint") == fp:
+                out.setdefault(r["kind"], []).append(r["payload"])
+        return out
+
+    def _finished(self, stored: dict, provider: Any) -> dict | None:
+        """The recorded outcome when a new run could not add anything: completed, or still waiting for the same
+        external response / provider. None = process (first run, new response, or budget left after a failure)."""
+        last = (stored.get("lineage_outcome") or [None])[-1]
+        n_done = sum(bool(a.get("attempt_consumed")) for a in stored.get("correction_attempt") or [])
+        if last is None or n_done > sum(bool(a.get("attempt_consumed")) for a in last.get("attempts_all") or []):
+            return None                                      # interrupted before the outcome was recorded
+        stop = last.get("stop_reason")
+        if stop == "pending_external":
+            rid = stored["correction_attempt"][-1].get("request_id")
+            has = getattr(provider, "has_response", None)
+            return None if provider is not None and (has is None or has(rid)) else last
+        if stop == "provider_unavailable":
+            return None if provider is not None else last
+        return None if stop in RETRY_STOPS and provider is not None else last
+
+    def _request_id(self, lineage: str, attempt: int, fb: dict, provider: Any) -> str:
+        """Deterministic; bound to the prediction: a request id already used for ANOTHER prediction of this article
+        gets the prediction id added, so an old response can never correct a new prediction."""
+        rid, pid = request_id(lineage, attempt, fb["feedback_id"]), fb["original_prediction_id"]
+        seen = {((r["payload"].get("request") or {}).get("feedback_packet") or {}).get("original_prediction_id")
+                for r in self.repo.records("correction_attempt", lineage) if r["payload"].get("request_id") == rid}
+        queued = getattr(provider, "queued_prediction", None)
+        seen.add(queued(rid) if queued else None)
+        return rid if not seen - {None, pid} else request_id(lineage, attempt, f"{fb['feedback_id']}|{pid}")
+
+    @staticmethod
+    def _released(final: list[dict], reports: list[dict], initial: dict, attempts: list[dict]) -> list[dict]:
+        """Units that became PASS through an accepted correction. Units that already passed keep their original
+        prediction (protected: never replaced, never released twice)."""
+        rep = {unit_key(r["packet_id"]): r for r in reports}
+        by_n = {a["attempt_number"]: a for a in attempts if a.get("accepted")}
+        return [{"unit_key": u["unit_key"], "report": rep[u["unit_key"]], "attempt": u["source_attempt"],
+                 "request_id": by_n[u["source_attempt"]]["request_id"]}
+                for u in final if u["level2_eligible"] and u["source_attempt"] in by_n
+                and initial.get(u["unit_key"]) != "PASS"]
 
     def evaluate(self, article: dict, output: Any, envelope: dict, laya: dict | None, attempt: int) -> list[dict]:
         versions = {k: envelope.get(k) for k in VERSION_KEYS if envelope.get(k) is not None}
@@ -212,17 +277,40 @@ class Loop1Orchestrator:
         reports = [r if isinstance(r, dict) else r.to_dict() for r in initial_reports] if initial_reports \
             else self.evaluate(article, copy.deepcopy(original_output), env, laya, 0)
         eval_ms = [round((time.perf_counter() - t0) * 1000, 3)]
-        self._rec("evaluation", {"attempt": 0, "prediction_id": prediction_id(aid, model, original_output),
-                                 "original_prediction": original_output, "reports": reports,
-                                 "envelope": {k: v for k, v in env.items() if k != "output"},
-                                 "article_meta": {k: article.get(k) for k in ("published_at", "effective_trade_date",
-                                                                              "source", "company_ids")}},
-                  lineage, aid)
+        fp = input_fingerprint(article, env, reports, self.cfg)
+        self._fp = fp
+        stored = self._stored(lineage, fp)
+        done = [a for a in stored.get("correction_attempt") or [] if a.get("attempt_consumed")]
+        good = [a for a in done if a.get("accepted")]
+        resumed = next((e["reports"] for e in reversed(stored.get("re_evaluation") or [])
+                        if good and e["attempt"] == good[-1]["attempt_number"]), None)
+        last = self._finished(stored, self.providers.get(model))
+        if last is not None:
+            return {**{k: v for k, v in last.items() if k != "attempts_all"}, "resumed": True, "corrected_units":
+                    self._released(last["final_units"], resumed or reports, last["initial_decisions"], good)}
+        if not stored.get("evaluation"):
+            self._rec("evaluation", {"attempt": 0, "prediction_id": prediction_id(aid, model, original_output),
+                                     "original_prediction": original_output, "reports": reports,
+                                     "envelope": {k: v for k, v in env.items() if k != "output"},
+                                     "article_meta": {k: article.get(k) for k in (
+                                         "published_at", "effective_trade_date", "source", "company_ids")}},
+                      lineage, aid)
         initial = {unit_key(r["packet_id"]): r["decision"] for r in reports}
         base_reports, base_out, base_raw = reports, out0, original_output
         used = self.repo.attempts_used(lineage)
         attempts, history, targeted, stop, routes_last, routes_first = [], [], set(), None, [], None
         targeted_codes: set = set()
+        for a in done:                          # resume: earlier attempts on this same prediction, from the repository
+            attempts.append(a)
+            targeted |= set(a.get("targets") or [])
+            if a.get("comparison"):
+                history.append({"attempt_number": a["attempt_number"], "outcome": a["outcome"],
+                                **{k: a["comparison"][k] for k in ("blocking_resolved", "blocking_remaining",
+                                                                   "blocking_introduced")}})
+            targeted_codes |= set(((a.get("request") or {}).get("feedback_packet") or {}).get("error_codes") or [])
+        if resumed:
+            base_reports, base_raw = resumed, copy.deepcopy(good[-1]["corrected_output"])
+            base_out, _ = parse_llm_output(copy.deepcopy(base_raw))
         evidence_ok = bool(article.get("article_text")) and original_output is not None
         while True:
             aa = analyze_article(base_reports, output=base_out, envelope=env, cfg=self.cfg)
@@ -259,13 +347,15 @@ class Loop1Orchestrator:
                 break
             targeted |= {r["unit_key"] for r in loop1}
             targeted_codes |= {c for r in loop1 for c in r["correction_targets"]}
-            req = CorrectionRequest(request_id(lineage, attempt, fb["feedback_id"]), lineage, aid,
+            req = CorrectionRequest(self._request_id(lineage, attempt, fb, provider), lineage, aid,
                                     fb["originating_model"], attempt, fb, copy.deepcopy(base_raw),
                                     article.get("article_text") or "",
                                     float((self.cfg.get("feedback_layer") or {}).get("correction_timeout_s", 600)))
             t1 = time.perf_counter()
             try:
                 resp = provider.correct(req)
+            except FeedbackStorageError:
+                raise                        # storage, not the model: no attempt is consumed
             except TimeoutError as exc:
                 resp = CorrectionResponse(TIMEOUT, model_name=getattr(provider, "model_name", None), error=str(exc))
             except Exception as exc:  # noqa: BLE001  provider errors never crash the evaluation
@@ -290,7 +380,9 @@ class Loop1Orchestrator:
             integrity = self._integrity(resp, model, aid, article)
             new_out, perrs = parse_llm_output(copy.deepcopy(resp.output))
             contract_valid = not perrs
+            prov = (resp.metadata or {}).get("provenance")       # a mock response declared as such is refused by G1
             new_env = {**{k: v for k, v in env.items() if k not in ("output", "run_error")},
+                       **({"provenance": prov} if isinstance(prov, dict) else {}),
                        "model_version": resp.model_version or env.get("model_version"),
                        "attempt_count": attempt}
             t2 = time.perf_counter()
@@ -302,8 +394,8 @@ class Loop1Orchestrator:
                                       contract_valid=contract_valid, integrity=integrity)
             att.update(outcome=cmp["outcome"], comparison=cmp, contract_errors=[e.code for e in perrs],
                        corrected_output=resp.output, accepted=cmp["outcome"] in (RESOLVED, PARTIAL))
-            self._rec("correction_attempt", att, lineage, aid)
             self._rec("re_evaluation", {"attempt": attempt, "reports": new_reports}, lineage, aid)
+            self._rec("correction_attempt", att, lineage, aid)
             self._rec("comparison", cmp, lineage, aid)
             attempts.append(att)
             history.append({"attempt_number": attempt, "outcome": cmp["outcome"],
@@ -319,7 +411,7 @@ class Loop1Orchestrator:
                 stop = "no_progress"
                 break
         final = self._finalize(base_reports, stop, targeted, used, routes_last)
-        outcome = {"loop1_version": LOOP1_VERSION, "lineage_id": lineage, "article_id": aid,
+        outcome = {"loop1_version": LOOP1_VERSION, "input_fingerprint": fp, "lineage_id": lineage, "article_id": aid,
                    "originating_model": model, "synthetic": self.synthetic, "stop_reason": stop,
                    "attempts_used": used, "max_attempts": self.max_attempts, "attempts": [
                        {k: a.get(k) for k in ("attempt_number", "provider_status", "outcome", "accepted",
@@ -334,13 +426,17 @@ class Loop1Orchestrator:
                                       "secondary": sorted({s["route"] for s in r["secondary_routes"]})}
                                       for r in routes_first or []},
                    "final_routes": {r["unit_key"]: r["primary_route"] for r in routes_last}}
-        self._rec("lineage_outcome", outcome, lineage, aid)
+        self._rec("lineage_outcome", {**outcome, "attempts_all": [
+            {k: a.get(k) for k in ("request_id", "attempt_consumed")} for a in attempts]}, lineage, aid)
+        already = {p["unit_key"] for p in stored.get("level2_release") or []}
         for u in final:
-            if u["level2_eligible"]:
+            if u["level2_eligible"] and u["unit_key"] not in already:
                 self._rec("level2_release", {"unit_key": u["unit_key"], "packet_id": u["packet_id"],
+                                             "evaluation_id": u["evaluation_id"],
                                              "source_attempt": u["source_attempt"],
                                              "isolated_test_release": self.synthetic}, lineage, aid)
-        return outcome
+        return {**outcome, "resumed": bool(stored),
+                "corrected_units": self._released(final, base_reports, initial, attempts)}
 
     def _finalize(self, reports: list[dict], stop: str, targeted: set, used: int, routes: list[dict]) -> list[dict]:
         route_of = {r["unit_key"]: r for r in routes}

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from egx_mi.nlp.evaluation_layer.error_analysis import _uid
+from egx_mi.nlp.evaluation_layer.feedback_repository import FeedbackStorageError, read_jsonl
 
 OK, FAILED, TIMEOUT, UNSUPPORTED, PENDING = "ok", "provider_failure", "timeout", "unsupported", "pending_external"
 
@@ -108,22 +109,40 @@ class ExternalQueueCorrectionProvider:
     def __init__(self, model_name: str, queue_path: str | Path, responses_path: str | Path | None = None):
         self.model_name = model_name
         self.queue_path = Path(queue_path)
-        self.responses: dict[str, dict] = {}
-        if responses_path and Path(responses_path).exists():
-            for line in Path(responses_path).read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    r = json.loads(line)
-                    self.responses[str(r["request_id"])] = r
+        rows, self.response_errors = read_jsonl(responses_path)      # malformed lines: reported, request stays pending
+        self.responses: dict[str, dict] = {str(r["request_id"]): r for r in rows if r.get("request_id")}
+
+    def has_response(self, request_id: str) -> bool:
+        return request_id in self.responses
+
+    def _queued(self, request_id: str) -> dict | None:
+        return next((q for q in read_jsonl(self.queue_path)[0] if q.get("request_id") == request_id), None)
+
+    def queued_prediction(self, request_id: str) -> str | None:
+        """original_prediction_id the queued request was made for (a response is valid for that prediction only)."""
+        return ((self._queued(request_id) or {}).get("feedback_packet") or {}).get("original_prediction_id")
 
     def correct(self, request: CorrectionRequest) -> CorrectionResponse:
         r = self.responses.get(request.request_id)
         if r is not None:
-            return CorrectionResponse(r.get("status", OK), output=r.get("output"), model_name=r.get("model_name"),
+            status = r.get("status", OK)                          # response file format: ok | failed | timeout
+            status = FAILED if status == "failed" else status
+            error = r.get("error")
+            if status not in (OK, FAILED, TIMEOUT):
+                status, error = FAILED, f"unknown response status {r.get('status')!r}"
+            meta = r.get("metadata")
+            return CorrectionResponse(status, output=r.get("output"), model_name=r.get("model_name"),
                                       model_version=r.get("model_version"), latency_s=r.get("latency_s"),
-                                      cost=r.get("cost"), error=r.get("error"), metadata=r.get("metadata") or {})
-        self.queue_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.queue_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(request.to_dict(include_text=True), ensure_ascii=False, default=str) + "\n")
+                                      cost=r.get("cost"), error=error, metadata=meta if isinstance(meta, dict) else {})
+        try:
+            if self._queued(request.request_id) is None:                        # one queue entry per request
+                self.queue_path.parent.mkdir(parents=True, exist_ok=True)
+                raw = self.queue_path.read_bytes() if self.queue_path.exists() else b""
+                line = json.dumps(request.to_dict(include_text=True), ensure_ascii=False, default=str) + "\n"
+                with self.queue_path.open("ab") as fh:
+                    fh.write((b"\n" if raw and not raw.endswith(b"\n") else b"") + line.encode("utf-8"))
+        except OSError as exc:              # a storage failure is not a model attempt: never consumes the budget
+            raise FeedbackStorageError(f"correction queue {self.queue_path} is not writable: {exc}") from exc
         return CorrectionResponse(PENDING, model_name=self.model_name,
                                   error="queued for genuine execution in the model owner's environment")
 

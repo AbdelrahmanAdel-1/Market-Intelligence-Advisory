@@ -8,10 +8,11 @@ Safety: no request triggers model inference or training. Loop 1 corrections go t
 from __future__ import annotations
 
 import copy
-import json
 import os
+import threading
 from pathlib import Path
 
+from . import retrieval
 from .config import load_config
 from .correction import (
     ExternalQueueCorrectionProvider,
@@ -20,7 +21,11 @@ from .correction import (
 )
 from .error_analysis import analyze_article
 from .feedback import build_feedback_packet, lineage_id, validate_feedback_packet
-from .feedback_repository import InMemoryFeedbackRepository, JsonlFeedbackRepository
+from .feedback_repository import (
+    InMemoryFeedbackRepository,
+    JsonlFeedbackRepository,
+    read_jsonl,
+)
 from .fine_tuning import prepare_dataset
 from .loop1 import Loop1Orchestrator
 from .loop2 import analyze_patterns
@@ -31,32 +36,43 @@ from .routing import route_article
 ENV_VARS = {"repository": "EGX_FEEDBACK_REPOSITORY", "queue": "EGX_CORRECTION_QUEUE",
             "responses": "EGX_CORRECTION_RESPONSES", "aliases": "EGX_ALIAS_REFERENCE",
             "prompt_registry": "EGX_PROMPT_REGISTRY"}
+# Reference data of the batch run (same files, same loader: run.build_context) -> same decisions over HTTP.
+REFERENCE_ENV = {"company_master_path": "EGX_COMPANY_MASTER", "trading_calendar_path": "EGX_TRADING_CALENDAR",
+                 "official_holidays_path": "EGX_OFFICIAL_HOLIDAYS", "decision_cutoff": "EGX_DECISION_CUTOFF"}
+RESOLVER_ENV = ("EGX_RESOLVER_ALIASES", "EGX_RESOLVER_COMPANIES")
 
 
 class FeedbackService:
     def __init__(self, cfg: dict | None = None, *, repository_path: str | Path | None = None,
                  queue_path: str | Path | None = None, responses_path: str | Path | None = None,
                  aliases_path: str | Path | list | None = None, prompt_registry_path: str | Path | None = None,
-                 context: dict | None = None):
+                 context: dict | None = None, references: dict | None = None):
         self.cfg = cfg or load_config()
         self.repository = JsonlFeedbackRepository(repository_path) if repository_path else InMemoryFeedbackRepository()
         self.queue_path = Path(queue_path) if queue_path else None
         self.responses_path = Path(responses_path) if responses_path else None
         self.ctx = dict(context or {})
-        if aliases_path and "company_aliases" not in self.ctx:
-            from .run import (
-                load_aliases,  # the run's own alias loader (no duplicate implementation)
-            )
-            self.ctx["company_aliases"] = load_aliases(aliases_path if isinstance(aliases_path, list) else [aliases_path],
-                                                       self.cfg)
+        if aliases_path or references:
+            from .run import build_context           # the batch run's own loader (no duplicate implementation)
+            paths = aliases_path if isinstance(aliases_path, list) or not aliases_path else [aliases_path]
+            self.ctx = {**build_context(self.cfg, aliases_path=paths, **(references or {})), **self.ctx}
+        self._lock = threading.RLock()               # one Loop 1 lineage update at a time (API worker threads)
         self.prompts = VersionRegistry("prompt", prompt_registry_path)
         self.last_loop2: dict | None = None
+        self._loop2_args: tuple = (None, None)
+        self._loop2_seen = -1
 
     @classmethod
     def from_env(cls) -> FeedbackService:
         g = lambda k: os.environ.get(ENV_VARS[k]) or None
+        refs = {k: os.environ[v] for k, v in REFERENCE_ENV.items() if os.environ.get(v)}
+        if os.environ.get(RESOLVER_ENV[0]):
+            from .company_identifiers import CompanyResolver
+            refs["resolver"] = CompanyResolver.from_csv(os.environ[RESOLVER_ENV[0]], os.environ.get(RESOLVER_ENV[1]))
+        aliases = g("aliases")
         return cls(repository_path=g("repository"), queue_path=g("queue"), responses_path=g("responses"),
-                   aliases_path=g("aliases"), prompt_registry_path=g("prompt_registry"))
+                   aliases_path=aliases.split(os.pathsep) if aliases else None,
+                   prompt_registry_path=g("prompt_registry"), references=refs)
 
     # ------------------------------------------------------------------ providers
     def providers(self) -> ProviderRegistry:
@@ -68,13 +84,16 @@ class FeedbackService:
                 reg.register(model, UnsupportedCorrectionProvider(model, cap.get("reason") or "no correction capability"))
         return reg
 
-    def orchestrator(self, providers: ProviderRegistry | None = None) -> Loop1Orchestrator:
-        return Loop1Orchestrator(self.cfg, self.ctx, self.repository, providers or self.providers())
+    def orchestrator(self, providers: ProviderRegistry | None = None, laya: dict | None = None) -> Loop1Orchestrator:
+        cut = self.ctx.get("decision_cutoff")
+        return Loop1Orchestrator(self.cfg, {"laya_supplied": bool(laya), **self.ctx}, self.repository,
+                                 self.providers() if providers is None else providers,
+                                 decision_cutoff=cut.isoformat() if hasattr(cut, "isoformat") else cut)
 
     # ------------------------------------------------------------------ evaluation, B, D
     def evaluate(self, article: dict, envelope: dict | None, laya: dict | None = None) -> list[dict]:
         env = envelope or {}
-        return self.orchestrator(ProviderRegistry()).evaluate(article, copy.deepcopy(env.get("output")), env, laya,
+        return self.orchestrator(ProviderRegistry(), laya).evaluate(article, copy.deepcopy(env.get("output")), env, laya,
                                                               int(env.get("attempt_count") or 0))
 
     def analyze(self, article: dict, envelope: dict | None, laya: dict | None = None,
@@ -111,27 +130,27 @@ class FeedbackService:
 
     # ------------------------------------------------------------------ Loop 1
     def loop1(self, article: dict, envelope: dict | None, laya: dict | None = None,
-              initial_reports: list[dict] | None = None) -> dict:
-        return self.orchestrator().process_article(article, envelope, laya, initial_reports=initial_reports)
+              initial_reports: list[dict] | None = None, providers: ProviderRegistry | None = None) -> dict:
+        with self._lock:
+            return self.orchestrator(providers, laya).process_article(article, envelope, laya,
+                                                                     initial_reports=initial_reports)
 
     def loop1_status(self, request_id: str) -> dict:
         queued = None
-        if self.queue_path and self.queue_path.exists():
-            for line in self.queue_path.read_text(encoding="utf-8").splitlines():
-                if line.strip() and json.loads(line).get("request_id") == request_id:
-                    q = json.loads(line)
-                    queued = {k: q.get(k) for k in ("request_id", "lineage_id", "article_id", "attempt_number")}
+        for q in read_jsonl(self.queue_path)[0]:
+            if q.get("request_id") == request_id:
+                queued = {k: q.get(k) for k in ("request_id", "lineage_id", "article_id", "attempt_number")}
         response = None
-        if self.responses_path and self.responses_path.exists():
-            for line in self.responses_path.read_text(encoding="utf-8").splitlines():
-                if line.strip() and json.loads(line).get("request_id") == request_id:
-                    response = {k: json.loads(line).get(k) for k in ("status", "model_name", "model_version")}
+        for r in read_jsonl(self.responses_path)[0]:
+            if r.get("request_id") == request_id:
+                response = {k: r.get(k) for k in ("status", "model_name", "model_version")}
         attempts = [r for r in self.repository.records("correction_attempt")
                     if (r["payload"] or {}).get("request_id") == request_id]
         last = attempts[-1]["payload"] if attempts else None
         if queued is None and last is None:
             return {"request_id": request_id, "status": "unknown"}
         status = ("evaluated" if last and last.get("provider_status") == "ok" else
+                  last["provider_status"] if last and last.get("attempt_consumed") else      # provider_failure | timeout
                   "response_recorded_not_yet_replayed" if response else "pending_external")
         return {"request_id": request_id, "status": status, "queued": queued, "response": response,
                 "outcome": (last or {}).get("outcome"), "accepted": (last or {}).get("accepted")}
@@ -142,18 +161,56 @@ class FeedbackService:
             raise ValueError(f"unknown record kind {kind!r}; one of {list(KINDS)}")
         return self.repository.records(kind, lineage)[-limit:]
 
+    def search(self, **filters) -> list[dict]:
+        return retrieval.search_units(retrieval.unit_rows(self.repository.records()), **filters)
+
+    def statistics(self, **filters) -> dict:
+        return retrieval.statistics(self.search(**filters))
+
+    def history(self, article_id: str) -> list[dict]:
+        return retrieval.article_history(self.repository.records(), article_id)
+
+    def storage(self) -> dict:
+        """Where the data lives and whether every stored line is readable (no paths of credentials, no secrets)."""
+        n = len(self.repository.records())
+        return {"mode": "persistent_jsonl" if self.repository.persistent else "in_memory_demo",
+                "repository_path": str(getattr(self.repository, "path", "")) or None, "records": n,
+                "malformed_repository_lines": self.repository.load_errors,
+                "correction_queue_path": str(self.queue_path) if self.queue_path else None,
+                "correction_responses_path": str(self.responses_path) if self.responses_path else None,
+                "malformed_queue_lines": read_jsonl(self.queue_path)[1],
+                "malformed_response_lines": read_jsonl(self.responses_path)[1]}
+
     # ------------------------------------------------------------------ Loop 2, G, H
     def loop2_analyze(self, verifications: list[dict] | None = None, context: dict | None = None) -> dict:
-        self.last_loop2 = analyze_patterns(self.repository.records(), self.cfg, verifications=verifications,
-                                           context=context)
+        """Analyse the stored records (nothing is re-evaluated) and store new or changed patterns."""
+        stored = {r["payload"]["pattern_id"]: r["payload"] for r in self.repository.records("pattern_candidate")
+                  if r["payload"].get("pattern_id")}
+        # human pattern verifications given earlier are read back from the store (they survive a restart)
+        verifications = [p["verification"] for p in stored.values() if p.get("verification")] + list(verifications or [])
+        self._loop2_args = (verifications, context)
+        recs = self.repository.records()
+        res = analyze_patterns(recs, self.cfg, verifications=verifications, context=context)
+        for p in res["patterns"]:
+            old = stored.get(p["pattern_id"]) or {}
+            if any(old.get(k) != p.get(k) for k in ("supporting_article_ids", "applicable_denominator", "status",
+                                                    "improvement")):
+                self.repository.append("pattern_candidate", p)
+        self.last_loop2, self._loop2_seen = res, len(self.repository.records())
+        return res
+
+    def _loop2_current(self) -> dict:
+        """The last analysis, recomputed when records were added since."""
+        if self.last_loop2 is None or self._loop2_seen != len(self.repository.records()):
+            return self.loop2_analyze(*self._loop2_args)
         return self.last_loop2
 
     def loop2_candidates(self) -> list[dict]:
-        res = self.last_loop2 or self.loop2_analyze()
+        res = self._loop2_current()
         return [p for p in res["patterns"] if p["improvement"]["target"].startswith("component_")]
 
     def prompt_proposal(self, pattern_id: str, current_prompt_version: str, register: bool = False) -> dict:
-        res = self.last_loop2 or self.loop2_analyze()
+        res = self._loop2_current()
         pat = next((p for p in res["patterns"] if p["pattern_id"] == pattern_id), None)
         if pat is None:
             raise KeyError(pattern_id)
@@ -170,18 +227,38 @@ class FeedbackService:
 
 
 def run_loop1_batch(service: FeedbackService, articles: list[dict], extractions: dict, laya: dict,
-                    reports: list[dict]) -> dict:
-    """Feedback Layer step of a batch run: every article with an extraction goes through B, D and Loop 1, reusing
-    the reports already computed. Never changes the Level 2 file of the run (corrections are pending externally)."""
+                    reports: list[dict], run_id: str = "") -> dict:
+    """Feedback Layer step of a batch run: every evaluated article goes through B, D and Loop 1, reusing the reports
+    already computed. ``level2_records`` are the Level 2 rows of accepted corrections. Reports that belong to no
+    lineage (a repeated occurrence of an article, a record without article_id) are stored without one: no evaluation
+    record is lost, and they never shape the lineage of the first occurrence."""
+    from .run import corrected_level2_records
     by_art: dict[str, list] = {}
+    rest = []
     for r in reports:
-        by_art.setdefault(str(r["article_id"]), []).append(r)
-    outcomes = []
+        dup = any(e.get("code") == "duplicate_article" for e in r.get("errors") or [])
+        rest.append(r) if dup else by_art.setdefault(str(r["article_id"]), []).append(r)
+    providers = service.providers()
+    outcomes, level2 = [], []
     for art in articles:
-        aid = str(art.get("article_id"))
-        if aid in by_art and aid in extractions:
-            outcomes.append(service.loop1(art, extractions[aid], laya.get(aid), initial_reports=by_art[aid]))
+        reps = by_art.pop(str(art.get("article_id")), None)        # first occurrence only
+        if reps:
+            aid = str(art["article_id"])
+            o = service.loop1(art, extractions.get(aid), laya.get(aid), initial_reports=reps, providers=providers)
+            outcomes.append(o)
+            level2 += corrected_level2_records(o, run_id, reps)
+    rest += [r for v in by_art.values() for r in v]
+    key = lambda r: (r["packet_id"], r.get("packet_occurrence"), r["decision"], r.get("config_hash"))
+    known = {key(r) for rec in service.repository.records("evaluation") if rec["lineage_id"] is None
+             for r in rec["payload"].get("reports") or []}
+    for r in rest:
+        if key(r) not in known:
+            service.repository.append("evaluation", {"attempt": 0, "without_lineage": True, "reports": [r]},
+                                      article_id=r["article_id"])
     from collections import Counter
     return {"articles": len(outcomes), "stop_reasons": dict(Counter(o["stop_reason"] for o in outcomes)),
             "queued_requests": sum(o["stop_reason"] == "pending_external" for o in outcomes),
-            "final_decisions": dict(Counter(d for o in outcomes for d in o["final_decisions"].values()))}
+            "final_decisions": dict(Counter(d for o in outcomes for d in o["final_decisions"].values())),
+            "resumed_articles": sum(bool(o.get("resumed")) for o in outcomes),
+            "corrected_level2_records": len(level2), "reports_without_lineage": len(rest),
+            "storage": service.storage(), "level2_records": level2}

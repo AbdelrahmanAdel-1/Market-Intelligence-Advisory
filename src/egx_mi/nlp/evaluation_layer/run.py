@@ -121,26 +121,12 @@ def load_labels(path: str | Path) -> list[dict]:
     return rows
 
 
-def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, labels_path=None,
-                   company_master_path=None, aliases_path=None, decision_cutoff: Optional[str] = None,
-                   config_path=None, overrides: Optional[dict] = None,
-                   trading_calendar_path=None, resolver: Optional[CompanyResolver] = None,
-                   trading_calendar: Optional[TradingCalendar] = None,
-                   company_exposures: Optional[dict] = None, overwrite: bool = False,
-                   run_id: Optional[str] = None, official_holidays_path=None,
-                   feedback_repository_path=None, correction_queue_path=None,
-                   correction_responses_path=None) -> dict:
-    cfg = load_config(config_path, overrides)
-    out = prepare_output_dir(out_dir, overwrite)
-    audit = AuditLogger(out / "audit_log.jsonl", run_id=run_id,
-                        redact_keys=cfg.get("reporting", {}).get("redact_keys") or ())
-    articles = read_json_records(articles_path)
-    extractions: dict = {}
-    for r in (read_json_records(extractions_path) if extractions_path else []):
-        if isinstance(r, dict) and r.get("article_id") not in (None, ""):
-            extractions.setdefault(str(r["article_id"]), r)
-    laya = index_by_article(read_json_records(laya_path)) if laya_path else {}
-    ctx = {"laya_supplied": bool(laya_path)}
+def build_context(cfg: dict, *, laya_supplied: bool | None = None, trading_calendar_path=None, trading_calendar=None,
+                  official_holidays_path=None, resolver=None, company_exposures=None, company_master_path=None,
+                  aliases_path=None, decision_cutoff: str | None = None) -> dict:
+    """Reference data of the guardrails. One implementation for the batch run and the HTTP service, so that equal
+    inputs and equal reference files give equal decisions."""
+    ctx: dict = {} if laya_supplied is None else {"laya_supplied": laya_supplied}
     cal_cfg = dict(cfg.get("trading_calendar") or {})
     if official_holidays_path:
         if trading_calendar is not None:
@@ -170,6 +156,58 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
         if cut is None:
             raise ValueError(f"--decision-cutoff {decision_cutoff!r} is not ISO-8601")
         ctx["decision_cutoff"] = cut
+    return ctx
+
+
+def level2_record(r: dict, run_id: str, correction: dict | None = None) -> dict:
+    """One Level 2 input row from a report (dict form). ``correction`` is present only on an accepted Loop 1
+    correction: where the row comes from and which original evaluation it replaces."""
+    row = {"run_id": run_id, "packet_id": r["packet_id"], "article_id": r["article_id"],
+           "record_kind": r["record_kind"], "company_id": r["company_id"],
+           "canonical_company_id": r["canonical_company_id"], "event": r["event"],
+           "decision": r["decision"], "vector_9d": r["vector_9d"],
+           # v0.8: D6 is the article confidence; D2 is UNSIGNED, the direction is D1 only
+           # (never apply the sign twice); D5 may be "unclear" (no duration).
+           "confidence_scope": r["confidence_scope"], "intensity_convention": "unsigned",
+           "evidence": r["evidence"], "versions": r["versions"]}
+    return {**row, "correction": correction} if correction else row
+
+
+def corrected_level2_records(outcome: dict, run_id: str, initial_reports: list[dict]) -> list[dict]:
+    """Level 2 rows of the units an accepted same-model correction turned into PASS."""
+    first = {r["packet_id"].rsplit("|a", 1)[0]: r.get("evaluation_id") for r in initial_reports}
+    return [level2_record(c["report"], run_id, {
+        "lineage_id": outcome["lineage_id"], "request_id": c["request_id"], "attempt": c["attempt"],
+        "evaluation_id": c["report"].get("evaluation_id"), "original_evaluation_id": first.get(c["unit_key"])})
+        for c in outcome.get("corrected_units") or []]
+
+
+def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, labels_path=None,
+                   company_master_path=None, aliases_path=None, decision_cutoff: Optional[str] = None,
+                   config_path=None, overrides: Optional[dict] = None,
+                   trading_calendar_path=None, resolver: Optional[CompanyResolver] = None,
+                   trading_calendar: Optional[TradingCalendar] = None,
+                   company_exposures: Optional[dict] = None, overwrite: bool = False,
+                   run_id: Optional[str] = None, official_holidays_path=None,
+                   feedback_repository_path=None, correction_queue_path=None,
+                   correction_responses_path=None) -> dict:
+    cfg = load_config(config_path, overrides)
+    out = prepare_output_dir(out_dir, overwrite)
+    audit = AuditLogger(out / "audit_log.jsonl", run_id=run_id,
+                        redact_keys=cfg.get("reporting", {}).get("redact_keys") or ())
+    articles = read_json_records(articles_path)
+    extractions: dict = {}
+    for r in (read_json_records(extractions_path) if extractions_path else []):
+        if isinstance(r, dict) and r.get("article_id") not in (None, ""):
+            extractions.setdefault(str(r["article_id"]), r)
+    laya = index_by_article(read_json_records(laya_path)) if laya_path else {}
+    ctx = build_context(cfg, laya_supplied=bool(laya_path), trading_calendar_path=trading_calendar_path,
+                        trading_calendar=trading_calendar, official_holidays_path=official_holidays_path,
+                        resolver=resolver, company_exposures=company_exposures,
+                        company_master_path=company_master_path, aliases_path=aliases_path,
+                        decision_cutoff=decision_cutoff)
+    trading_calendar = ctx.get("trading_calendar")
+    holidays_source = official_holidays_path or (cfg.get("trading_calendar") or {}).get("official_holidays_csv")
     packets, latencies, no_event = [], [], 0
     convention = active_profile(cfg).get("input_intensity_convention", "signed")
     for art in articles:
@@ -218,40 +256,42 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                                                          ("company_master", company_master_path)) if v is None]
     if matcher is None and extractions_path:
         log.warning("no --aliases reference: company-targeted records cannot be grounded and will be REVIEW")
+    feedback, corrected = None, []
+    if feedback_repository_path:
+        # Feedback Layer: B, D and Loop 1 on this run's reports, BEFORE Level 2 is written, so that an accepted
+        # correction is delivered. Corrections without a recorded response stay pending_external and out of Level 2.
+        from egx_mi.nlp.evaluation_layer.service import FeedbackService, run_loop1_batch
+        try:
+            svc = FeedbackService(cfg, repository_path=feedback_repository_path, queue_path=correction_queue_path,
+                                  responses_path=correction_responses_path, context=ctx)
+            feedback = run_loop1_batch(svc, [a for a in articles if isinstance(a, dict)], extractions, laya,
+                                       [r.to_dict() for r in reports], run_id=audit.run_id)
+            corrected = feedback.pop("level2_records")
+        except OSError as exc:                       # explicit; the evaluation itself is still delivered
+            log.error("feedback step stopped: %s", exc)
+            feedback = {"status": "storage_failed", "error": str(exc)}
+        (out / "feedback_summary.json").write_text(json.dumps(feedback, ensure_ascii=False, indent=2), encoding="utf-8")
     # Level 2 receives PASS units only (REVIEW only if decision.allow_review_to_level2). Direct-only: every record is
     # a company-targeted event unit or an article-level Laya record (no company signal is fabricated for it).
     l2_name = "level2_input.jsonl"
-    written_ids: set = set()
+    written_ids: set = set()                         # units (packet_id without the attempt): never two rows per unit
+    n_corrected = 0
     with (out / l2_name).open("w", encoding="utf-8") as fh:
-        for r in reports:
-            if r.enters_level2:
-                if r.packet_id in written_ids:       # never two Level 2 records for one evaluation unit
-                    continue
-                written_ids.add(r.packet_id)
-                fh.write(json.dumps({"run_id": audit.run_id, "packet_id": r.packet_id, "article_id": r.article_id,
-                                     "record_kind": r.record_kind, "company_id": r.company_id,
-                                     "canonical_company_id": r.canonical_company_id, "event": r.event,
-                                     "decision": r.decision.value, "vector_9d": r.vector_9d,
-                                     # v0.8: D6 is the article confidence; D2 is UNSIGNED, the direction is D1 only
-                                     # (never apply the sign twice); D5 may be "unclear" (no duration).
-                                     "confidence_scope": r.confidence_scope, "intensity_convention": "unsigned",
-                                     "evidence": r.evidence, "versions": r.versions},
-                                    ensure_ascii=False, default=str) + "\n")
+        for row in [level2_record(r.to_dict(), audit.run_id) for r in reports if r.enters_level2] + corrected:
+            unit = row["packet_id"].rsplit("|a", 1)[0]
+            if unit in written_ids:
+                continue
+            written_ids.add(unit)
+            fh.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+            if row.get("correction"):
+                n_corrected += 1
+                audit.log("level2_corrected_release", packet_id=row["packet_id"], **row["correction"])
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)
     audit.log("reports_written", **rep)
-    feedback = None
-    if feedback_repository_path:
-        # v0.9 Feedback Layer: B, D and Loop 1 on this run's reports. Corrections are queued for the model owner
-        # (pending_external); the Level 2 file above is never changed by this step.
-        from egx_mi.nlp.evaluation_layer.service import FeedbackService, run_loop1_batch
-        svc = FeedbackService(cfg, repository_path=feedback_repository_path, queue_path=correction_queue_path,
-                              responses_path=correction_responses_path, context=ctx)
-        feedback = run_loop1_batch(svc, [a for a in articles if isinstance(a, dict)], extractions, laya,
-                                   [r.to_dict() for r in reports])
-        (out / "feedback_summary.json").write_text(json.dumps(feedback, ensure_ascii=False, indent=2), encoding="utf-8")
     manifest = {**run_meta, "files": sorted(n for n in RUN_OUTPUT_FILES if (out / n).exists()) + ["run_manifest.json"],
-                "level2_file": l2_name, "level2_records": len(written_ids), "n_reports": len(reports),
+                "level2_file": l2_name, "level2_records": len(written_ids),
+                "level2_corrected_records": n_corrected, "n_reports": len(reports),
                 "decisions": metrics["label_free"]["decisions"]}
     (out / "run_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2, default=str),
                                            encoding="utf-8")
@@ -301,7 +341,7 @@ def main(argv=None) -> int:
         return 2
     lf = res["metrics"]["label_free"]
     print(json.dumps({"decisions": lf["decisions"], "written": res["written"]}, ensure_ascii=False, indent=2))
-    return 1 if res["written"]["failed"] else 0
+    return 1 if res["written"]["failed"] or (res["feedback"] or {}).get("status") == "storage_failed" else 0
 
 
 if __name__ == "__main__":

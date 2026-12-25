@@ -3074,7 +3074,7 @@ class TestEvaluationFeedbackAPI:
     def test_health_and_swagger(self, client):
         c, _, _ = client
         assert c.get("/health").json()["status"] == "ok"
-        assert c.get("/docs").status_code == 200 and len(c.get("/openapi.json").json()["paths"]) == 12
+        assert c.get("/docs").status_code == 200 and len(c.get("/openapi.json").json()["paths"]) == 17
 
     def test_evaluate_route_and_analyze_never_echo_article_text(self, client):
         c, _, _ = client

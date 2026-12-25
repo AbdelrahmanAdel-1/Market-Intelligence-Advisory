@@ -45,7 +45,10 @@ def _pid(*parts: Any) -> str:
 def ingest(records: list[dict], *, include_synthetic: bool = False) -> dict:
     """Group repository records by lineage (article x model). Keeps original predictions, guardrail results,
     analyses, routes, correction history, outcomes, versions and verification status."""
-    lin: dict[str, dict] = {}
+    lin: dict[Any, dict] = {}
+    # (lineage, input fingerprint) -> (model_version, prompt_version): errors of one version are never attributed to
+    # another version of the same model. Records written before v1.1 have no fingerprint: the latest evaluation counts.
+    block: dict[tuple, tuple] = {}
     counts = Counter()
     for r in records:
         if r.get("synthetic") and not include_synthetic:
@@ -53,7 +56,13 @@ def ingest(records: list[dict], *, include_synthetic: bool = False) -> dict:
             continue
         if r.get("kind") == "pattern_candidate" or not r.get("lineage_id"):
             continue
-        L = lin.setdefault(r["lineage_id"], {"lineage_id": r["lineage_id"], "article_id": str(r.get("article_id")),
+        fp = (r.get("payload") or {}).get("input_fingerprint")
+        if r.get("kind") == "evaluation":
+            env = (r.get("payload") or {}).get("envelope") or {}
+            for f in (fp, None):
+                block[(r["lineage_id"], f)] = (env.get("model_version"), env.get("prompt_version"))
+        version = block.get((r["lineage_id"], fp), block.get((r["lineage_id"], None)))
+        L = lin.setdefault((r["lineage_id"], version), {"lineage_id": r["lineage_id"], "article_id": str(r.get("article_id")),
                                             "synthetic": bool(r.get("synthetic")), "analyses": [], "routes": [],
                                             "attempts": [], "comparisons": [], "outcome": None, "envelope": {},
                                             "article_meta": {}, "original_prediction": None, "reports": None,
