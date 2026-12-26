@@ -132,6 +132,11 @@ def validate_config(cfg: Any) -> dict:
         _require(not ea.get("enabled") or (isinstance(ea.get(k), list) and ea[k]
                                            and all(isinstance(x, str) and x.strip() for x in ea[k])),
                  f"G2 evidence_attribution.{k} must be a non-empty list of strings")
+    for k in ("transaction_terms", "comparison_terms", "implied_subject_verbs", "market_list_terms",
+              "company_action_terms", "profit_taking_terms"):
+        v = ea.get(k, [])
+        _require(isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v),
+                 f"G2 evidence_attribution.{k} must be a list of strings")
     _require(g["G4_independent_signals"].get("comparable_opposite_direction", "flag") in ("review", "flag"),
              "G4 comparable_opposite_direction must be review or flag")
     _require(g["G4_independent_signals"].get("unexplained_disagreement", "flag")

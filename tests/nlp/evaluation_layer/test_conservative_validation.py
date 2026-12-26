@@ -136,8 +136,9 @@ ATTRIBUTION = [
     ("source_company_in_the_sentence_before_but_another_one_in_the_quote", ROUNDUP,
      f"{P_NEWS}. وأوضحت الشركة أن المصرية للاتصالات زادت أرباحها", "وأوضحت الشركة أن المصرية للاتصالات زادت أرباحها",
      PALM, OTHER, tx.LOOP1),
+    # v1.9: the place of "the company" in the quote does not matter; the nearest named organisation does
     ("noun_does_not_open_the_quote", ROUNDUP, f"{P_NEWS}. ارتفعت أسعار مواد البناء عالميا وقالت الشركة إنها مستعدة",
-     "ارتفعت أسعار مواد البناء عالميا وقالت الشركة إنها مستعدة", PALM, UNCERTAIN_T, tx.LOOP1),
+     "ارتفعت أسعار مواد البناء عالميا وقالت الشركة إنها مستعدة", PALM, None, None),
     ("two_companies_in_the_sentence_before", ROUNDUP,
      "تراجع سهم بالم هيلز وصعد سهم أبو قير للأسمدة. وأوضحت الشركة في بيان أن الأرباح زادت",
      "وأوضحت الشركة في بيان أن الأرباح زادت", PALM, UNCERTAIN_T, tx.LOOP1),

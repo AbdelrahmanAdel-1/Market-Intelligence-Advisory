@@ -45,7 +45,7 @@ Every evaluation unit gets exactly one decision: **PASS**, **REVIEW** or **REJEC
 | Item | Location |
 |---|---|
 | Code | `src/egx_mi/nlp/evaluation_layer/` |
-| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v1.8.0-direct-only-provisional`) |
+| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v1.9.0-direct-only-provisional`) |
 | HTTP API | `api.py` (FastAPI, Swagger at `/docs`); schema `api/evaluation_feedback.openapi.json` |
 | Schemas | `schemas/` (contract `evaluation-layer-contract-v1.2.0`); `schemas/v1.4/` the four feedback schemas and the NLP response |
 | Tests | `tests/nlp/evaluation_layer/` |
@@ -322,14 +322,32 @@ Flags never change a decision. When only uncertainties or missing information ar
 
 `require_alias_in_text: false` switches the check off explicitly; it is then reported as `not_applicable`.
 
-### G2 evidence attribution (v1.2)
+### G2 evidence attribution (v1.9)
 
-Runs when the company is named in the article. The cited evidence supports it when it holds: a verified name
-(`explicit`); a short form the article itself defines next to the verified name, e.g. «هيرميس» (`alias_in_article`); or
-a reference such as "الشركة" or "العمومية" under a headline that names the company and no other one (`contextual`).
-Otherwise: `other_company`, `subsidiary_or_parent`, `ambiguous_reference`, `market_wide`, `insufficient`. The class,
-the match and the reason are in `details.evidence_attribution`. No alias is invented and no group event is assumed to
-affect the parent. Limit: a subsidiary that is not in the reference (e.g. «هيرميس باكستان») reads as the parent.
+Runs when the company is named in the article. Deterministic; no model is called. The class, the match, the sentence that
+decided and the reason are in `details.evidence_attribution`.
+
+| Class | The evidence | Result |
+|---|---|---|
+| `explicit` | holds a verified name of the company | supported |
+| `alias_in_article`, `shortened_name` | holds a short form that the article ties to the company, e.g. «هيرميس» | supported |
+| `contextual` | says "الشركة", "العمومية", ... or has no subject ("وأضافت أن ..."), and refers to the company | supported |
+| `multi_company` | "the company" and a named counterparty are the two sides of one deal that the headline names | supported |
+| `other_antecedent` (v1.9) | says "الشركة", but refers to another organisation | `evidence_target_unverified` |
+| `comparison_only` (v1.9) | is led by another company; ours is only its yardstick ("متفوقة على ...") or a former employer | `evidence_target_unverified` |
+| `other_company` | names another company, and the headline does not name ours | `evidence_names_other_company` |
+| `market_list` (v1.9) | names the company only in a price ranking or an index report, with no action or result of its own | `evidence_target_unverified` |
+| `shared_story`, `market_wide`, `insufficient` | does not show the company's part | `evidence_target_unverified` |
+| `subsidiary_or_parent`, `ambiguous_reference` | uses a name that may be another entity | `company_reference_ambiguous` |
+
+How "the company" is resolved since v1.9: an organisation named before it inside the quote; otherwise the nearest of the
+three sentences before the quote that names an organisation; otherwise the headline. An organisation outside the reference
+("شركة X", "بنك X") counts when it is the subject of its sentence. A sentence that names both companies counts for ours only
+when the headline names ours alone. A quote without a subject looks at one sentence only and never at the headline.
+
+Limits: the check reads names and word order, not meaning. A company named as background in another company's event still
+reads as `explicit` unless a `comparison_terms` phrase precedes it. A subsidiary that is not in the reference (e.g. «بالم هيلز
+للتعليم») reads as the parent. Executives, plants and lists of companies are not resolved and stay REVIEW.
 
 ### G4 sub-checks
 

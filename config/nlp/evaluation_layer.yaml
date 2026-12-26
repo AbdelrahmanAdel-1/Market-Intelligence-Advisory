@@ -4,7 +4,7 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v1.8.0-direct-only-provisional
+config_version: evaluation-layer-config-v1.9.0-direct-only-provisional
 
 # Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
 # Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
@@ -99,14 +99,33 @@ guardrails:
       ticker_market_cues: [سهم, اسهم, البورصه, رمز, كود, egx, ticker, shares, stock]
       ticker_cue_window_chars: 60
     # v1.2 The cited evidence must support the assigned company (evidence_attribution.py): by name, by a short form the
-    # article defines, or by one of these references when the headline names the company. Another known company named
-    # instead = error; anything else = material uncertainty. Both -> REVIEW.
+    # article defines, or by one of these references when the nearest organisation named before it (v1.9; the headline
+    # when there is none) is the company. Another known company named instead = error; anything else = material
+    # uncertainty. Both -> REVIEW.
     evidence_attribution:
       enabled: true
       contextual_references: [الشركة, المجموعة, البنك, المصرف, العمومية, الجمعية, مجلس الإدارة, المجلس,
                               النظام الأساسي, القوائم المالية]
       # v1.8: words of a contract or deal between two companies (class multi_company)
       transaction_terms: [عقد, عقدا, اتفاق, اتفاقية, بروتوكول, مذكرة, صفقة, شراكة, تعاون, استحواذ, معاوضة]
+      # v1.9: the assigned company after one of these, in a quote led by another company, is only a yardstick or a past job
+      comparison_terms: [متفوقة على, متفوقا على, مقارنة ب, مقابل, أعلى من, أقل من, أكبر من, بخلاف, باستثناء, على عكس,
+                         سابقا في, السابق ل, سابقا ب]
+      # v1.9: a quote that opens with one of these (after و or ف) and names nobody continues the sentence before it
+      implied_subject_verbs: [أضاف, أوضح, أشار, ذكر, أكد, لفت, تابع, حقق, سجل, ارتفع, انخفض, تراجع, بلغ, زاد, أعلن, قرر,
+                              وافق]
+      # v1.9: a quote with one of these and none of company_action_terms only lists the company in a price ranking or an
+      # index report. A price move reported for one company alone is not affected.
+      market_list_terms: [الأكثر ارتفاعا, الأكثر انخفاضا, الأكثر تراجعا, الأكثر صعودا, الأكثر هبوطا, الأكثر نشاطا,
+                          ليغلق عند, EGX30, EGX70, EGX100, مؤشر البورصة, المؤشر الرئيسي, البورصة تصعد, البورصة تهبط,
+                          البورصة ترتفع, البورصة تتراجع, البورصة المصرية تصعد, البورصة المصرية تهبط,
+                          البورصة المصرية ترتفع, البورصة المصرية تتراجع]
+      company_action_terms: [أرباح, أرباحها, أرباحه, صافي ربح, خسائر, إيرادات, إيراداتها, مبيعات, توزيع, توزيعات, كوبون,
+                             عقد, عقدا, عقود, اتفاق, اتفاقية, بروتوكول, مذكرة, صفقة, استحواذ, الاستحواذ, عرض شراء, قرض,
+                             تمويل, مشروع, مصنع, زيادة رأس المال, زيادة رأسمال, خفض رأس المال, مجلس إدارة,
+                             مجلس الإدارة, العمومية, أعلنت, أعلن, أفصحت, أفصح, قررت, قرر, تعتزم, وافقت, وافق, اشترت,
+                             باعت, أسهم خزينة, إيقاف, شطب, إدراج, انضمام, ينضم, استبعاد, القيمة العادلة, السعر المستهدف]
+      profit_taking_terms: [جني أرباح, جنى أرباح, جني الأرباح, جنى الأرباح]
       market_wide_terms: [البورصة, المؤشر, المؤشرات, الأسهم, السوق, قطاع, القطاع, شركات, الشركات]
   G3_evidence_grounding:
     enabled: true
