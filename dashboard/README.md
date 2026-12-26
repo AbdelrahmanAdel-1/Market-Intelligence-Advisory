@@ -56,13 +56,16 @@ Requirements: Node 20+ (tested on 24), Python 3.11+ (only for data preparation).
 
 ### First-time setup (teammates)
 
+> The full setup, including sign-in, Google, the API and the shared database copy, is in
+> [`docs/team_setup_auth_and_data.md`](../docs/team_setup_auth_and_data.md).
+
 The news data is **not in the repository**: its bulk-reuse rights aren't confirmed. Each teammate gets the raw file privately and generates the processed data locally:
 
 1. Clone the repo and run `npm install`.
 2. Get `EGX_News_100MB_Sample.json` from the team (shared privately, never through git).
 3. Put it at **`data/raw/EGX_News_100MB_Sample.json`** (create the `data/raw/` folder if it doesn't exist).
 4. Run **`npm run prepare-data`**. It writes everything under `data/processed/`.
-5. Run `npm run dev` and open http://localhost:3000.
+5. Run `npm run dev` and open http://localhost:3100 (sign-in expects this port).
 
 Until step 4 has run, the app has no data to read and pages fail to load. Both `data/raw/` and `data/processed/` are git-ignored, so don't force-add them.
 
@@ -73,7 +76,7 @@ npm run build
 npx next start -p 3100    # http://localhost:3100
 ```
 
-For development, use `npm run dev` (port 3000).
+For development, use `npm run dev` (port 3100, the address sign-in and Google are set up for).
 
 | Script | What it does |
 |---|---|
