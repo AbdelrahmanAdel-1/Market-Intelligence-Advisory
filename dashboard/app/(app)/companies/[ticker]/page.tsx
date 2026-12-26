@@ -2,296 +2,268 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { PageHeader } from "@/components/data/page-header";
-import { WatchButton } from "@/components/workspace/watch-button";
-import { Panel } from "@/components/data/panel";
-import { Delta } from "@/components/data/delta";
-import { PanelSkeleton } from "@/components/data/states";
+import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
-import { Legend, LineKey } from "@/components/charts/chart-parts";
-import { SERIES } from "@/components/charts/series";
-import { RankHistory, SentimentDynamics } from "@/components/company/company-charts";
-import { CompanyArticles, EventTimeline, Stat } from "@/components/company/company-parts";
-import { PriceNewsChart, type SessionNews } from "@/components/company/price-news-chart";
-import { SparkColumns } from "@/components/overview/kpi";
-import { hrefWith, resolveContext } from "@/lib/context";
-import { getCompany, getCompanyTimeseries, getMeta, getRankings, searchArticles } from "@/lib/data";
-import type { ArticleWithNlp, Provenance } from "@/lib/data/schemas";
-import { DASH, date, egp, int, month, num, rankDelta, session } from "@/lib/format";
-import { EVENT_LABEL } from "@/lib/labels";
+import { PriceChart, RankHistoryChart, ToneMonthsChart } from "@/components/company/poc-charts";
+import { Change, ToneTag } from "@/components/company/poc-parts";
+import { PageHeader } from "@/components/data/page-header";
+import { Panel } from "@/components/data/panel";
+import { SegmentedLinks } from "@/components/data/segmented-links";
+import { PanelSkeleton } from "@/components/data/states";
+import { KpiTile } from "@/components/overview/kpi";
+import { LIGHTS, RiskLightTag } from "@/components/risk-ranking/risk-light";
+import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
+import { WatchButton } from "@/components/workspace/watch-button";
+import { getPocCompany, listPocCompanies } from "@/lib/data";
+import type { PocCompanyDetail, Provenance } from "@/lib/data/schemas";
+import { DASH, date, egp, int, month, pct, session } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Company" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
-const MIXED: Provenance = {
-  kind: "mixed",
-  note: "Names, article titles, dates, links and news markers are real. Prices, sector, ranks, routes and sentiment are illustrative.",
-  sources: ["Al Mal", "Amwal Al Ghad"],
+const REAL: Provenance = {
+  kind: "real",
+  note: "Real EGX prices, the risk models' daily ranks and reasons, and Laya news tone for the POC year (1 Aug 2021 to 31 Jul 2022).",
+  sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
-const ILLU: Provenance = { kind: "illustrative", note: "Illustrative — pending backtest. Seeded generator over the real tickers; not a research result.", sources: [] };
+
+const TABS = [
+  { id: "summary", label: "Summary" },
+  { id: "price", label: "Price" },
+  { id: "risk", label: "Risk" },
+  { id: "news", label: "News" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
+const linkCls = "inline-flex items-center gap-1 text-dense font-medium text-link hover:underline";
 
 export default function CompanyPage({ params, searchParams }: { params: Promise<{ ticker: string }>; searchParams: Promise<SearchParams> }) {
   return (
-    <Suspense fallback={<CompanySkeleton />}>
-      <Company params={params} searchParams={searchParams} />
+    <Suspense fallback={<PanelSkeleton height={560} />}>
+      <CompanyBody params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-const MONTH_NUM: Record<string, string> = { Feb: "02", Aug: "08" };
-/** Al Mal snapshot label → first date it applies: "Post_Feb_2023" → 2023-02-01; "Pre_Feb_2022" → news start. */
-function snapshotStart(label: string): string {
-  const m = /^(Pre|Post)_(Feb|Aug)_(\d{4})$/.exec(label);
-  if (!m) return "9999-12-31";
-  return m[1] === "Pre" ? "2021-08-01" : `${m[3]}-${MONTH_NUM[m[2]]}-01`;
-}
-
-/** All of a company's articles (the data layer pages at 100). */
-async function allArticles(ticker: string): Promise<ArticleWithNlp[]> {
-  const first = (await searchArticles({ ticker, pageSize: 100, page: 1 })).data;
-  const pages = Math.ceil(first.total / 100);
-  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => searchArticles({ ticker, pageSize: 100, page: i + 2 })));
-  return [...first.items, ...rest.flatMap((r) => r.data.items)];
-}
-
-async function Company({ params, searchParams }: { params: Promise<{ ticker: string }>; searchParams: Promise<SearchParams> }) {
-  const [{ ticker: raw }, sp] = await Promise.all([params, searchParams]);
+async function CompanyBody({ params, searchParams }: { params: Promise<{ ticker: string }>; searchParams: Promise<SearchParams> }) {
+  const [{ ticker: raw }, query] = await Promise.all([params, searchParams]);
   const ticker = decodeURIComponent(raw).toUpperCase();
-  const [companyEnv, tsEnv, { data: meta }] = await Promise.all([getCompany(ticker), getCompanyTimeseries(ticker), getMeta()]);
-  if (!companyEnv || !tsEnv) notFound();
-  const c = companyEnv.data;
-  const ts = tsEnv.data;
-  const ctx = resolveContext(sp, meta);
-  const [{ data: ranking }, articlesAll] = await Promise.all([getRankings(ctx.asOf, ctx.model, ctx.k), allArticles(ticker)]);
-
-  // Point-in-time: nothing after the as-of session.
-  const asOf = ctx.asOf;
-  const newsFrom = meta.newsRange.from;
-  const prices = ts.prices.filter((p) => p.date <= asOf && p.date >= newsFrom).map((p) => ({ date: p.date, close: p.close }));
-  const sentiment = ts.sentiment.filter((p) => p.date <= asOf);
-  const events = ts.events.filter((e) => e.date <= asOf);
-  const rankHistory = ts.rankHistory.filter((r) => r.date <= asOf);
-  const articles = articlesAll.filter((a) => a.sessionDate <= asOf);
-
-  const titlesBySession = new Map<string, SessionNews>();
-  for (const a of articles) {
-    const s = titlesBySession.get(a.sessionDate) ?? { date: a.sessionDate, count: 0, titles: [] };
-    s.count += 1;
-    if (s.titles.length < 3) s.titles.push({ title: a.title, source: a.source });
-    titlesBySession.set(a.sessionDate, s);
-  }
-  const news = [...titlesBySession.values()].filter((n) => n.date >= newsFrom).sort((a, b) => a.date.localeCompare(b.date));
-
-  const months: string[] = [];
-  for (let d = new Date(`${newsFrom.slice(0, 7)}-01T00:00:00Z`); d.toISOString().slice(0, 7) <= asOf.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 7));
-  const monthly = months.map((m) => articles.filter((a) => a.sessionDate.startsWith(m)).length);
-
-  const row = ranking.rows.find((r) => r.ticker === ticker);
-  const latestSent = sentiment.at(-1);
-  const modelLabel = meta.models.find((m) => m.id === ctx.model)?.label ?? ctx.model;
-  const qs = (overrides: Record<string, string>) => hrefWith("/explainability", sp, overrides);
-  // Point-in-time coverage facts: computed from articles up to as-of, not the all-time totals.
-  const alias = articles.length ? articles.filter((a) => a.companies.find((x) => x.ticker === ticker)?.match === "alias").length / articles.length : 0;
-  const snapshotsSoFar = c.indexSnapshots.filter((label) => snapshotStart(label) <= asOf);
+  const [result, list] = await Promise.all([getPocCompany(ticker), listPocCompanies()]);
+  if (!result.ok && result.problem === "empty") notFound();
+  if (!result.ok) return <RiskUnavailable problem={result.problem} />;
+  const detail = result.data;
+  const { company: c } = detail;
+  const tab: Tab = TABS.some((t) => t.id === query.tab) ? (query.tab as Tab) : "summary";
+  const tickers = list.ok ? list.data.map((x) => x.ticker).sort() : [];
+  const href = (t: string) => (t === "summary" ? `/companies/${c.ticker}` : `/companies/${c.ticker}?tab=${t}`);
 
   return (
     <>
+      <Link href="/companies" className="mb-3 inline-flex items-center gap-1 text-dense text-muted-foreground hover:text-link">
+        <ArrowLeft className="size-3.5" aria-hidden /> All companies
+      </Link>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="num">{c.ticker}</span>
-            <span className="text-title-lg font-medium text-text-2">{c.nameEn ?? ""}</span>
-            {c.nameAr && (
-              <span dir="rtl" lang="ar" className="ar text-title-lg font-normal text-muted-foreground">
-                {c.nameAr}
-              </span>
-            )}
+        title={<>{c.ticker} <span className="font-normal text-muted-foreground">· {c.nameEn}</span></>}
+        description={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>{c.industry}</span>
+            {c.nameAr && <span dir="rtl" lang="ar" className="ar">{c.nameAr}</span>}
+            <span className="num text-caption text-subtle">ISIN {c.isin}</span>
           </span>
         }
-        description={
-          <>
-            {c.sector} (illustrative sector).{" "}
-            {row ? (
-              <>
-                EGX100 member at {date(asOf)}: ranked <span className="num font-medium text-foreground">#{row.rankNews}</span> of {ranking.members} by {modelLabel}
-                {row.inPortfolio ? ", in the portfolio" : ""}.
-              </>
-            ) : (
-              <>Not an EGX100 member at {date(asOf)} (point-in-time), so it has no rank on this date.</>
-            )}
-          </>
-        }
-        provenance={MIXED}
-        actions={
-          <>
-            <WatchButton ticker={c.ticker} />
-            {row && (
-              <Link href={qs({ ticker })} className="inline-flex h-8 items-center rounded-lg border border-border bg-surface-1 px-3 text-[13px] font-medium text-text-2 hover:border-border-strong">
-                Why #{row.rankNews}?
-              </Link>
-            )}
-          </>
-        }
+        provenance={REAL}
+        actions={<WatchButton ticker={c.ticker} />}
       />
 
-      <div className="grid grid-cols-12 gap-6">
-        <ChartPanel
-          id="price"
-          className="col-span-12 xl:col-span-8"
-          title="Price and news"
-          description={`Daily close up to ${date(asOf)}. The strip below counts articles about ${c.ticker} on each session they first affect.`}
-          provenance={MIXED}
-          legend={
-            <Legend
-              items={[
-                { key: "p", label: "Close, EGP (illustrative)", marker: <LineKey series={SERIES.quant} /> },
-                { key: "n", label: "Articles per session (real)", marker: <span aria-hidden className="inline-block h-2.5 w-1.5 rounded-[1px]" style={{ background: "var(--series-news)" }} /> },
-              ]}
-            />
-          }
-          table={
-            <DataTable
-              caption="Sessions with news, with the close on that day"
-              head={["Session", "Articles", "Close"]}
-              rows={[...news].reverse().map((n) => [session(n.date), int(n.count), egp(prices.find((p) => p.date === n.date)?.close)])}
-            />
-          }
-        >
-          <PriceNewsChart prices={prices} news={news} />
-        </ChartPanel>
-
-        <Panel id="snapshot" className="col-span-12 xl:col-span-4" title={`Snapshot at ${date(asOf)}`} provenance={MIXED}>
-          <dl>
-            <Stat label="Rank, with news">{row ? `#${row.rankNews} of ${ranking.members}` : DASH}</Stat>
-            <Stat label="Rank change from news">{row ? <Delta value={row.rankDelta} format={rankDelta} /> : DASH}</Stat>
-            <Stat label="PASS news, 20 sessions" hint="Only PASS records feed the features">{row ? (row.newsCount ? int(row.newsCount) : <span className="text-subtle">{DASH}</span>) : DASH}</Stat>
-            <Stat label="Sentiment average">{latestSent?.avg != null ? <Delta value={latestSent.avg} format={(v) => num(v, 2, true)} showIcon={false} /> : <span className="text-subtle" title="No PASS news (not neutral)">{DASH}</span>}</Stat>
-            <Stat label="Sentiment trend">{latestSent?.trend != null ? <Delta value={latestSent.trend} format={(v) => num(v, 2, true)} showIcon={false} /> : <span className="text-subtle">{DASH}</span>}</Stat>
-            <Stat label="Sentiment shock (z)">{latestSent?.shock != null ? <Delta value={latestSent.shock} format={(v) => num(v, 2, true)} showIcon={false} /> : <span className="text-subtle">{DASH}</span>}</Stat>
-          </dl>
-          <div className="mt-4 border-t border-border pt-4">
-            <div className="mb-1 flex items-baseline justify-between gap-2">
-              <span className="text-dense font-medium text-text-2">Coverage by month</span>
-              <span className="inline-flex items-center gap-1 text-caption text-muted-foreground">
-                <span className="num font-medium text-foreground">{int(articles.length)}</span> articles to {month(asOf)}
-              </span>
-            </div>
-            <SparkColumns values={monthly} height={44} label={`Articles per month from ${month(months[0])} to ${month(months.at(-1))}`} />
-            <div className="mt-1 flex justify-between text-[11px] text-subtle">
-              <span>{month(months[0])}</span>
-              <span>{month(months.at(-1))}</span>
-            </div>
-            <p className="mt-2 text-caption text-muted-foreground">
-              Real coverage. {alias > 0 ? `${Math.round(alias * 100)}% of these links are alias-derived (unverified).` : "All links come from source tags or title matches."}
-              {snapshotsSoFar.length > 0 && ` Tagged in ${snapshotsSoFar.length} Al Mal index ${snapshotsSoFar.length === 1 ? "snapshot" : "snapshots"} so far.`}
-            </p>
-          </div>
-        </Panel>
-
-        <ChartPanel
-          id="sentiment"
-          className="col-span-12 xl:col-span-8"
-          title="Sentiment dynamics"
-          description="PASS records only. Average over 20 sessions and its trend; gaps are periods with no PASS news, not neutral sentiment."
-          provenance={ILLU}
-          legend={
-            <Legend
-              items={[
-                { key: "a", label: "Average, 20 sessions", marker: <LineKey series={{ color: "var(--series-news)" }} /> },
-                { key: "t", label: "Trend vs prior 40", marker: <LineKey series={{ color: "var(--accent-light)", dash: "4 3" }} /> },
-              ]}
-            />
-          }
-          table={
-            <DataTable
-              caption="Sentiment features by session (sessions with PASS news only)"
-              head={["Session", "Average", "Trend", "Shock (z)"]}
-              rows={[...sentiment]
-                .reverse()
-                .filter((p) => p.avg != null)
-                .slice(0, 250)
-                .map((p) => [session(p.date), num(p.avg, 2, true), p.trend == null ? DASH : num(p.trend, 2, true), p.shock == null ? DASH : num(p.shock, 2, true)])}
-            />
-          }
-        >
-          <SentimentDynamics points={sentiment} />
-        </ChartPanel>
-
-        <ChartPanel
-          id="rank-history"
-          className="col-span-12 xl:col-span-4"
-          title="Rank history"
-          description="Rank at each rebalance (LambdaMART). Gaps: not an EGX100 member then."
-          provenance={ILLU}
-          legend={
-            <Legend
-              items={[
-                { key: "n", label: "+news", marker: <LineKey series={SERIES.news} /> },
-                { key: "q", label: "Quant-only", marker: <LineKey series={SERIES.quant} /> },
-                { key: "k", label: `Portfolio (top ${ctx.k})`, marker: <span aria-hidden className="inline-block size-2.5 rounded-[3px] border border-border" style={{ background: "var(--tint-violet)" }} /> },
-              ]}
-            />
-          }
-          table={
-            <DataTable
-              caption="Rank at each rebalance"
-              head={["Rebalance", "+news", "Quant", "Members"]}
-              rows={[...rankHistory].reverse().map((r) => [date(r.date), r.rankNews ?? DASH, r.rankQuant ?? DASH, r.members])}
-            />
-          }
-        >
-          <RankHistory points={rankHistory} k={ctx.k} asOf={asOf} />
-        </ChartPanel>
-
-        <ChartPanel
-          id="events"
-          className="col-span-12"
-          title="Event timeline"
-          description="Events extracted from PASS articles. ▲ positive, ▼ negative, ◆ mixed or unclear; the tail shows the expected horizon."
-          provenance={ILLU}
-          table={
-            <DataTable
-              caption="Events by session"
-              head={["Session", "Event", "Direction", "Horizon"]}
-              rows={[...events].reverse().map((e) => [session(e.date), EVENT_LABEL[e.type], e.direction, e.horizon])}
-            />
-          }
-        >
-          <EventTimeline events={events} from={newsFrom} to={asOf} />
-        </ChartPanel>
-
-        <Panel
-          id="articles"
-          className="col-span-12"
-          title={`Articles (${int(articles.length)})`}
-          description="Newest first, up to the as-of date. Titles, dates and links are real; route and sentiment are illustrative. Non-PASS articles never feed the features."
-          provenance={MIXED}
-          footnote={
-            articles.length > 25 ? (
-              <>
-                Showing the latest 25.{" "}
-                <Link href={`/news?company=${ticker}`} className="font-medium text-link hover:underline">
-                  See all {int(articles.length)} in News
-                </Link>
-              </>
-            ) : undefined
-          }
-        >
-          <CompanyArticles ticker={ticker} items={articles.slice(0, 25)} />
-        </Panel>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <SegmentedLinks label="Section" hideLabel options={[...TABS]} current={tab} href={href} />
+        {tickers.length > 0 && (
+          <nav aria-label="Other companies" className="flex flex-wrap gap-1">
+            {tickers.map((t) => (
+              <Link key={t} href={tab === "summary" ? `/companies/${t}` : `/companies/${t}?tab=${tab}`} aria-current={t === c.ticker ? "page" : undefined}
+                className={cn("num rounded-md border px-1.5 py-0.5 text-[11px] font-medium", t === c.ticker ? "border-primary/60 bg-surface-3 text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground")}>
+                {t}
+              </Link>
+            ))}
+          </nav>
+        )}
       </div>
+
+      {tab === "summary" && <Summary d={detail} href={href} />}
+      {tab === "price" && <PriceTab d={detail} />}
+      {tab === "risk" && <RiskTab d={detail} />}
+      {tab === "news" && <NewsTab d={detail} />}
     </>
   );
 }
 
-function CompanySkeleton() {
+function Summary({ d, href }: { d: PocCompanyDetail; href: (t: string) => string }) {
+  const { company: c, risk, news, prices } = d;
   return (
-    <div className="grid grid-cols-12 gap-6" aria-busy="true" aria-label="Loading the company">
-      <PanelSkeleton className="col-span-12 xl:col-span-8" height={320} />
-      <PanelSkeleton className="col-span-12 xl:col-span-4" height={320} />
-      <PanelSkeleton className="col-span-12 xl:col-span-8" height={280} />
-      <PanelSkeleton className="col-span-12 xl:col-span-4" height={280} />
+    <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile label="Last close" provenance={REAL} value={egp(c.lastClose)} sub={c.lastDate ? `On ${session(c.lastDate)}.` : undefined} />
+        <KpiTile label="Change over the year" provenance={REAL} value={<Change value={c.yearChange} className="text-[30px] leading-9 font-semibold [&_svg]:size-6" />} sub="1 Aug 2021 to 31 Jul 2022, adjusted for dividends and splits." />
+        <KpiTile label="Risk level" provenance={REAL} value={risk ? <span className="flex items-center gap-2">#{risk.rank}<span className="text-[15px] font-normal text-muted-foreground">of {risk.companies}</span></span> : DASH}
+          sub={risk ? <span className="flex flex-wrap items-center gap-1.5"><RiskLightTag light={risk.light} /> {LIGHTS[risk.light].meaning.toLowerCase()}.</span> : "No rank loaded."} />
+        <KpiTile label="News" provenance={REAL} value={news.articles ? `${int(news.articles)} articles` : DASH} sub={news.articles ? `${pct(news.negativeShare, 0)} read as negative by Laya, on ${int(news.newsDays)} days.` : "No articles in the POC year (not the same as neutral news)."} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+        {risk && (
+          <Panel id="why" className="lg:col-span-2" title="Why it ranks here" description={`The price model after the close of ${session(risk.asOf)}, for the next 20 sessions.`}
+            footnote={<Link href={href("risk")} className={linkCls}>Rank history and all reasons <ArrowRight className="size-3.5" aria-hidden /></Link>}>
+            <p className="text-[15px] font-semibold text-foreground">{risk.reason}</p>
+            <p className="mt-1 text-dense text-text-2">{risk.evidence}</p>
+            <p className="mt-3 text-caption text-muted-foreground">The rank measures expected price swings, not expected profit or loss. Rank 1 is the company expected to swing the most.</p>
+          </Panel>
+        )}
+        <Panel id="price-glance" className={risk ? "lg:col-span-3" : "lg:col-span-5"} title="Price over the year" description="Adjusted closing price, EGP."
+          footnote={<Link href={href("price")} className={linkCls}>Price details <ArrowRight className="size-3.5" aria-hidden /></Link>}>
+          <PriceChart prices={prices} height={180} />
+        </Panel>
+      </div>
+
+      <Panel id="latest-news" title="Latest news" description="The three most recent articles about the company, with Laya's tone."
+        footnote={<Link href={href("news")} className={linkCls}>News by month and more articles <ArrowRight className="size-3.5" aria-hidden /></Link>}>
+        <Headlines items={news.latest.slice(0, 3)} />
+      </Panel>
     </div>
+  );
+}
+
+function PriceTab({ d }: { d: PocCompanyDetail }) {
+  const { prices, company: c } = d;
+  if (prices.length === 0) return <Panel><p className="text-dense text-muted-foreground">No usable prices for this company in the POC year.</p></Panel>;
+  const hi = prices.reduce((a, b) => (b.adjClose > a.adjClose ? b : a));
+  const lo = prices.reduce((a, b) => (b.adjClose < a.adjClose ? b : a));
+  let peak = prices[0].adjClose;
+  let drawdown = 0;
+  for (const p of prices) {
+    peak = Math.max(peak, p.adjClose);
+    drawdown = Math.min(drawdown, p.adjClose / peak - 1);
+  }
+  const stats: [string, React.ReactNode, string][] = [
+    ["Change over the year", <Change key="c" value={c.yearChange} />, "First to last session, adjusted."],
+    ["Highest close", egp(hi.adjClose), session(hi.date)],
+    ["Lowest close", egp(lo.adjClose), session(lo.date)],
+    ["Largest fall from a peak", pct(drawdown, 1, true), "Worst drop from a previous high."],
+    ["Trading sessions", int(prices.length), "Sessions with a usable price."],
+  ];
+  return (
+    <div className="grid gap-6">
+      <ChartPanel id="price" title="Adjusted closing price" description="Every session of the POC year, adjusted for dividends and splits so the moves are comparable. Hover for the price as traded."
+        provenance={REAL}
+        table={<DataTable caption="Daily closing price" head={["Session", "Adjusted close (EGP)", "Close as traded (EGP)"]}
+          rows={[...prices].reverse().map((p) => [date(p.date), egp(p.adjClose), egp(p.close)])} />}
+        footnote="Missing sessions are left as gaps; no price is filled in.">
+        <PriceChart prices={prices} height={300} />
+      </ChartPanel>
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {stats.map(([term, value, note]) => (
+          <div key={term} className="rounded-lg border border-border bg-surface-1 p-3.5">
+            <dt className="text-caption font-medium text-muted-foreground">{term}</dt>
+            <dd className="num mt-1 text-[17px] font-semibold text-foreground">{value}</dd>
+            <dd className="mt-0.5 text-caption text-subtle">{note}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function RiskTab({ d }: { d: PocCompanyDetail }) {
+  const { risk, company: c } = d;
+  if (!risk) return <RiskUnavailable problem="empty" />;
+  const tested = risk.history.filter((h) => h.sentiment != null);
+  const last = tested.at(-1);
+  return (
+    <div className="grid gap-6">
+      <ChartPanel id="rank-history" title="Risk rank, day by day" description="Where each model placed the company among the 15, and where it actually ended up. Higher on the chart = riskier."
+        provenance={REAL}
+        table={<DataTable caption="Daily risk rank" head={["Session", "Price model", "Price + sentiment", "Actual"]}
+          rows={[...risk.history].reverse().map((h) => [date(h.date), h.price == null ? DASH : `#${h.price}`, h.sentiment == null ? DASH : `#${h.sentiment}`, h.actual == null ? DASH : `#${h.actual}`])} />}
+        footnote={<>The price + sentiment model was tested on its own schedule{last ? <>, up to {session(last.date)}</> : null}, so it has no rank on some days. The actual rank is known only 20 sessions later, so the last weeks have none.</>}>
+        <RankHistoryChart history={risk.history} />
+      </ChartPanel>
+
+      <Panel id="reasons" title={`What the price model saw on ${session(risk.asOf)}`} description="The model looks at four groups of price signals. The first line is the one that weighed most for this company."
+        footnote={
+          <span className="flex flex-wrap gap-x-5 gap-y-1">
+            <Link href={`/explainability?date=${risk.asOf}&ticker=${c.ticker}`} className={linkCls}>See how each signal pushed the rank <ArrowRight className="size-3.5" aria-hidden /></Link>
+            <Link href={`/risk-ranking?date=${risk.asOf}`} className={linkCls}>All 15 companies that day <ArrowRight className="size-3.5" aria-hidden /></Link>
+          </span>
+        }>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <RiskLightTag light={risk.light} />
+          <span className="text-dense text-text-2">#{risk.rank} of {risk.companies} · <span className="font-medium text-foreground">{risk.reason}</span></span>
+        </div>
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {risk.notes.map((n) => (
+            <li key={n.group} className="rounded-md border border-border/70 p-3">
+              <div className="text-caption font-medium text-muted-foreground">{n.group}</div>
+              <div className="mt-0.5 text-dense font-medium text-foreground">{n.headline}</div>
+              <div className="mt-1 text-caption text-text-2">{n.evidence}</div>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </div>
+  );
+}
+
+function NewsTab({ d }: { d: PocCompanyDetail }) {
+  const { news, company: c } = d;
+  const totals = news.months.reduce((a, m) => ({ positive: a.positive + m.positive, neutral: a.neutral + m.neutral, negative: a.negative + m.negative }), { positive: 0, neutral: 0, negative: 0 });
+  return (
+    <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {(["positive", "neutral", "negative"] as const).map((k) => (
+          <div key={k} className="flex items-center justify-between rounded-lg border border-border bg-surface-1 p-3.5">
+            <ToneTag tone={k} />
+            <span className="text-dense text-text-2"><span className="num text-[17px] font-semibold text-foreground">{int(totals[k])}</span> articles{news.articles ? <span className="text-muted-foreground"> · {pct(totals[k] / news.articles, 0)}</span> : null}</span>
+          </div>
+        ))}
+      </div>
+
+      <ChartPanel id="tone-months" title="News tone by month" description="Articles about the company each month, split by the tone Laya read in them."
+        provenance={REAL}
+        table={<DataTable caption="Articles per month by tone" head={["Month", "Positive", "Neutral", "Negative"]}
+          rows={news.months.map((m) => [month(`${m.month}-01`), int(m.positive), int(m.neutral), int(m.negative)])} />}
+        footnote="A month without articles is empty, not neutral.">
+        <ToneMonthsChart months={news.months} />
+      </ChartPanel>
+
+      <Panel id="headlines" title="Latest articles" description={`The ${news.latest.length} most recent of ${int(news.articles)}. Headline and link only; the full text stays with the publisher.`}
+        footnote={
+          <span className="flex flex-wrap gap-x-5 gap-y-1">
+            <Link href={`/news?company=${c.ticker}`} className={linkCls}>Search all of {c.ticker}&apos;s articles <ArrowRight className="size-3.5" aria-hidden /></Link>
+            <Link href={`/news-analysis/${c.ticker}`} className={linkCls}>Full news profile <ArrowRight className="size-3.5" aria-hidden /></Link>
+          </span>
+        }>
+        <Headlines items={news.latest} />
+      </Panel>
+    </div>
+  );
+}
+
+function Headlines({ items }: { items: PocCompanyDetail["news"]["latest"] }) {
+  if (items.length === 0) return <p className="text-dense text-muted-foreground">No articles about this company in the POC year.</p>;
+  return (
+    <ul className="divide-y divide-border/60">
+      {items.map((a) => (
+        <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+          <ToneTag tone={a.tone} />
+          <span className="num text-caption whitespace-nowrap text-muted-foreground">{date(a.date)} · {a.source}</span>
+          <a href={a.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar group ms-auto flex min-w-0 max-w-full flex-1 basis-[280px] items-center justify-end gap-1.5 text-right text-dense text-text-2 hover:text-link">
+            <span className="truncate group-hover:underline" title={a.title}>{a.title}</span>
+            <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+            <span className="sr-only">(opens the publisher&apos;s site)</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }

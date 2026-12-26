@@ -56,13 +56,16 @@ Requirements: Node 20+ (tested on 24), Python 3.11+ (only for data preparation).
 
 ### First-time setup (teammates)
 
+> The full setup, including sign-in, Google, the API and the shared database copy, is in
+> [`docs/team_setup_auth_and_data.md`](../docs/team_setup_auth_and_data.md).
+
 The news data is **not in the repository**: its bulk-reuse rights aren't confirmed. Each teammate gets the raw file privately and generates the processed data locally:
 
 1. Clone the repo and run `npm install`.
 2. Get `EGX_News_100MB_Sample.json` from the team (shared privately, never through git).
 3. Put it at **`data/raw/EGX_News_100MB_Sample.json`** (create the `data/raw/` folder if it doesn't exist).
 4. Run **`npm run prepare-data`**. It writes everything under `data/processed/`.
-5. Run `npm run dev` and open http://localhost:3000.
+5. Run `npm run dev` and open http://localhost:3100 (sign-in expects this port).
 
 Until step 4 has run, the app has no data to read and pages fail to load. Both `data/raw/` and `data/processed/` are git-ignored, so don't force-add them.
 
@@ -73,7 +76,7 @@ npm run build
 npx next start -p 3100    # http://localhost:3100
 ```
 
-For development, use `npm run dev` (port 3000).
+For development, use `npm run dev` (port 3100, the address sign-in and Google are set up for).
 
 | Script | What it does |
 |---|---|
@@ -85,6 +88,20 @@ For development, use `npm run dev` (port 3000).
 | `node scripts/screenshot.mjs /route name --full` | Screenshots at 1280px and 820px, dark and light (`OUT=<dir>`) |
 
 All of `data/processed/` is git-ignored. `articles-index.json` and the `articles/` shards contain article titles and excerpts, and the rest is derived from the same file. Regenerate it with `prepare-data`.
+
+### Risk ranking page (real results)
+
+`/risk-ranking` shows the daily risk ranking of the 15 POC companies. It always reads PostgreSQL through the risk API, whatever `DATA_SOURCE` is. From the project root, with the Python environment active:
+
+```bash
+docker compose up -d db
+python -m egx_mi.models.risk_daily        # builds the table and replaces this model's previous run
+uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000
+```
+
+`/explainability` uses the same API for its **Risk model (real)** view. The model is linear, so each company's pushes add up exactly to its score. The earlier illustrative charts are under **News comparison (sample)** (`?view=sample`).
+
+The API needs the `api` extra in `pyproject.toml`. If the API, database or data is missing, the page says what to start.
 
 **Sign-in** is a demo. Any email and password work, and pages don't require it, so you can open any link directly.
 
@@ -139,7 +156,11 @@ Two good live moments:
 ## 5. Page guide, section by section
 
 ### Overview (`/`)
-*The market pulse at the as-of date.*
+*Where the price risk is, what changed, and how far to trust the model.*
+
+**Risk model (real)** is the default tab. It reads the risk API and has its own date (`?date=`): the riskiest company, typical volatility, the High / Medium / Low groups with reasons, rank changes over 5 sessions, large falls by group on the unseen test, and the model's drivers.
+
+**News and portfolio (sample)** (`?view=sample`) holds the earlier panels, at the as-of date in the top bar:
 
 | Section | What it shows | How to read it | Data |
 |---|---|---|---|
@@ -247,15 +268,6 @@ An unknown ticker shows a "No company with that ticker" page.
 | Rules applied | Session mapping, alias stoplist (Arabic), reuse rights, report date | **Real** |
 
 Months and reviews after the as-of date are **greyed, not hidden**, because this is an audit page.
-
-### Methodology (`/methodology`)
-*How the system works.*
-- **System architecture:** an SVG diagram. Price stream (amber) and news stream (indigo) meet only at the company × session key. Dashed = designed, not yet run. REVIEW/REJECT never feed features.
-- **Three questions, measured separately:** correctness (NLP quality), coverage (Data & universe), usefulness (Model comparison), each linked.
-- **The rules we build by:** the 8 numbered rules, each with "Protects against …" (survivorship bias, wrong-company joins, look-ahead, mixed news, sentiment-only blind spots, borrowed US settings, self-grading, fake data).
-- **Following one article through the system:** an invented Al-Ofoq article, in Arabic and English, through 8 stages, from ingest to backtest.
-- **What counts as an answer:** both outcomes, and what is handed over at the end.
-- **Key choices:** Laya, Qwen3-8B, the LLM jury plus a 500-pair gold sample, learning-to-rank, and the two benchmarks, each with why.
 
 ### Workspace: Watchlists, Alerts, Settings, Sign-in
 - **Watchlists** (`/watchlists`):
@@ -378,7 +390,7 @@ app/
   (app)/                 every page inside the shell (sidebar, top bar, footer)
     page.tsx             Overview
     model-comparison/  explainability/  rankings/  companies/[ticker]/  news/
-    nlp-quality/  data-universe/  methodology/  watchlists/  alerts/  settings/
+    nlp-quality/  data-universe/  watchlists/  alerts/  settings/
     error.tsx            route error boundary
   sign-in/               demo sign-in (server actions in actions.ts)
   not-found.tsx  global-error.tsx  globals.css (tokens, light + dark)
@@ -387,7 +399,7 @@ components/
   data/                  Panel, PageHeader, ProvenanceTag, Delta, RouteChip, states
   charts/                ChartPanel (chart/table toggle), legends, series roles
   overview/ model-comparison/ explainability/ rankings/ company/ news/ nlp/
-  data-universe/ methodology/ workspace/   page-specific pieces
+  data-universe/ workspace/   page-specific pieces
   ui/                    shadcn/ui primitives
 lib/
   data/                  schemas.ts (Zod), source.ts (interface), index.ts (cached API),

@@ -1,11 +1,14 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Avatar, signOutNow } from "@/components/shell/top-bar-menus";
+import { authClient } from "@/lib/auth/client";
+import { fieldErrors, profileSchema, type FieldErrors } from "@/lib/auth/rules";
 import { Button } from "@/components/ui/button";
-import { WORKSPACES, useWorkspace } from "@/components/shell/top-bar-menus";
-import { clearLocalData, useAlerts, useWatchlists } from "@/lib/local-store";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 const useMounted = () =>
@@ -33,16 +36,14 @@ export function ThemeChoice() {
   return (
     <fieldset>
       <legend className="sr-only">Theme</legend>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2">
         {options.map((o) => (
-          <label key={o.id} className={optionCls(current === o.id)}>
+          <label key={o.id} className={cn(optionCls(current === o.id), "relative flex-col justify-center gap-1.5 px-2 py-3 text-center")}>
             <input type="radio" name="theme" value={o.id} checked={current === o.id} onChange={() => setTheme(o.id)} className="sr-only" />
-            <o.icon className="size-4 text-subtle" aria-hidden />
-            <span className="flex-1">
-              {o.label}
-              {o.note && <span className="ml-1.5 text-caption text-muted-foreground">{o.note}</span>}
-            </span>
-            {current === o.id && <Check className="size-4 text-accent-ink" aria-hidden />}
+            <o.icon className={cn("size-5", current === o.id ? "text-accent-ink" : "text-subtle")} aria-hidden />
+            <span className="leading-tight">{o.label}</span>
+            {o.note && <span className="text-[11px] leading-none text-muted-foreground">{o.note}</span>}
+            {current === o.id && <Check className="absolute top-1.5 right-1.5 size-3.5 text-accent-ink" aria-hidden />}
           </label>
         ))}
       </div>
@@ -50,54 +51,105 @@ export function ThemeChoice() {
   );
 }
 
-export function WorkspaceChoice() {
-  const [id, setId] = useWorkspace();
+export type ProfileUser = { name: string; email: string; image: string | null; jobTitle: string; organisation: string };
+
+type Editable = "name" | "jobTitle" | "organisation";
+const FIELDS: { id: Editable; label: string; autoComplete: string; max: number; required?: boolean; placeholder?: string }[] = [
+  { id: "name", label: "Full name", autoComplete: "name", max: 60, required: true },
+  { id: "jobTitle", label: "Job title", autoComplete: "organization-title", max: 60, placeholder: "e.g. Research analyst" },
+  { id: "organisation", label: "Organisation", autoComplete: "organization", max: 80, placeholder: "e.g. Your firm or university" },
+];
+
+/** Editable profile, saved to the account in the database (Better Auth updateUser, checked again on the server). */
+export function ProfileForm({ user }: { user: ProfileUser }) {
+  const router = useRouter();
+  const saved0 = { name: user.name, jobTitle: user.jobTitle, organisation: user.organisation };
+  const [draft, setDraft] = useState(saved0);
+  const [base, setBase] = useState(saved0);
+  const [errors, setErrors] = useState<FieldErrors<Editable>>({});
+  const [status, setStatus] = useState<"" | "saving" | "saved" | "failed">("");
+  const dirty = FIELDS.some((f) => draft[f.id].trim() !== base[f.id]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (status === "saving") return;
+    const parsed = profileSchema.safeParse(draft);
+    if (!parsed.success) {
+      setErrors(fieldErrors(parsed.error));
+      return;
+    }
+    setErrors({});
+    setStatus("saving");
+    const { error } = await authClient.updateUser(parsed.data);
+    if (error) {
+      setStatus("failed");
+      return;
+    }
+    setBase(parsed.data);
+    setDraft(parsed.data);
+    setStatus("saved");
+    router.refresh();
+  };
+
   return (
-    <fieldset>
-      <legend className="sr-only">Workspace</legend>
-      <div className="grid gap-2">
-        {WORKSPACES.map((w) => (
-          <label key={w.id} className={optionCls(id === w.id)}>
-            <input type="radio" name="workspace" value={w.id} checked={id === w.id} onChange={() => setId(w.id)} className="sr-only" />
-            <span className="flex-1">
-              <span className="block font-medium">{w.name}</span>
-              <span className="block text-caption text-muted-foreground">{w.plan}</span>
-            </span>
-            {id === w.id && <Check className="size-4 text-accent-ink" aria-hidden />}
-          </label>
+    <form onSubmit={submit} noValidate className="grid gap-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {FIELDS.map((f) => (
+          <div key={f.id} className="grid gap-1.5">
+            <label htmlFor={`profile-${f.id}`} className="text-caption font-medium text-muted-foreground">
+              {f.label}{!f.required && <span className="font-normal text-subtle"> (optional)</span>}
+            </label>
+            <Input
+              id={`profile-${f.id}`}
+              name={f.id}
+              autoComplete={f.autoComplete}
+              maxLength={f.max}
+              placeholder={f.placeholder}
+              value={draft[f.id]}
+              onChange={(e) => { setDraft({ ...draft, [f.id]: e.target.value }); if (status !== "saving") setStatus(""); }}
+              aria-invalid={errors[f.id] ? true : undefined}
+              aria-describedby={errors[f.id] ? `profile-${f.id}-error` : undefined}
+              className="h-9"
+            />
+            {errors[f.id] && <span id={`profile-${f.id}-error`} className="text-caption text-neg">{errors[f.id]}</span>}
+          </div>
         ))}
+        <div className="grid gap-1.5">
+          <label htmlFor="profile-email" className="text-caption font-medium text-muted-foreground">Email</label>
+          <Input id="profile-email" value={user.email} readOnly aria-describedby="profile-email-note" className="h-9 text-muted-foreground" />
+          <span id="profile-email-note" className="text-caption text-subtle">The address you sign in with.</span>
+        </div>
       </div>
-      <p className="mt-2 text-caption text-muted-foreground">Switching workspace changes watchlists and alert rules only. Research data is the same everywhere.</p>
-    </fieldset>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" disabled={!dirty || status === "saving"}>{status === "saving" ? "Saving…" : "Save changes"}</Button>
+        <Button type="button" variant="ghost" disabled={!dirty || status === "saving"} onClick={() => { setDraft(base); setErrors({}); }}>Cancel</Button>
+        <span role="status" aria-live="polite" className={cn("inline-flex items-center gap-1.5 text-caption", status === "failed" ? "text-neg" : "text-pos")}>
+          {status === "saved" && !dirty && <><Check className="size-3.5" aria-hidden /> Profile saved</>}
+          {status === "failed" && "Couldn't save. Check your connection and try again."}
+        </span>
+      </div>
+    </form>
   );
 }
 
-export function LocalData() {
-  const { lists } = useWatchlists();
-  const [rules] = useAlerts();
-  const mounted = useMounted();
+/** Who is signed in, with sign out. */
+export function ProfileHeader({ user }: { user: ProfileUser }) {
+  const [leaving, setLeaving] = useState(false);
+  const detail = [user.jobTitle, user.organisation].filter(Boolean).join(" · ");
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-dense text-muted-foreground">
-        {mounted ? (
-          <>
-            This workspace has <span className="num text-text-2">{lists.length}</span> {lists.length === 1 ? "watchlist" : "watchlists"} and{" "}
-            <span className="num text-text-2">{rules.length}</span> alert {rules.length === 1 ? "rule" : "rules"} in this browser.
-          </>
-        ) : (
-          "Watchlists and alert rules live in this browser."
-        )}{" "}
-        Clearing restores the demo defaults in every workspace.
-      </p>
-      <Button
-        variant="outline"
-        className="text-neg hover:text-neg"
-        onClick={() => {
-          if (window.confirm("Clear all watchlists and alert rules stored in this browser, for every workspace? This cannot be undone.")) clearLocalData();
-        }}
-      >
-        Clear local data
-      </Button>
-    </div>
+    <section aria-label="Your account" className="brand-glow relative isolate flex flex-wrap items-center gap-x-5 gap-y-4 overflow-hidden rounded-lg border border-border bg-surface-1 p-5">
+      <Avatar user={user} className="size-16 text-[22px]" />
+      <div className="min-w-[min(100%,14rem)] flex-1">
+        <div className="truncate text-[20px] leading-7 font-semibold text-foreground">{user.name}</div>
+        <div className="truncate text-dense text-text-2">{detail || "Add your job title and organisation below"}</div>
+        <div className="mt-0.5 truncate text-caption text-muted-foreground">{user.email}</div>
+      </div>
+      <div className="flex flex-col items-start gap-2 sm:items-end">
+        <span className="text-caption text-muted-foreground">Signed in on this browser · session lasts 7 days</span>
+        <Button variant="outline" disabled={leaving} onClick={() => { setLeaving(true); void signOutNow(); }}>
+          <LogOut className="size-4" aria-hidden /> {leaving ? "Signing out…" : "Sign out"}
+        </Button>
+      </div>
+    </section>
   );
 }

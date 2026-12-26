@@ -35,7 +35,7 @@ export function WatchButton({ ticker }: { ticker: string }) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="text-[12px] text-subtle">Watchlists in this workspace</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-[12px] text-subtle">Your watchlists</DropdownMenuLabel>
         {lists.map((l) => (
           <DropdownMenuCheckboxItem
             key={l.id}

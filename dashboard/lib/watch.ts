@@ -1,0 +1,97 @@
+/**
+ * Watchlist rows and alert matches from the real daily data of the 15 POC companies.
+ * Pure functions: the server pages and the client views share them.
+ */
+import type { PocDaily } from "@/lib/data/schemas";
+import type { AlertKind, AlertRule } from "@/lib/local-store";
+
+export type DailyCompany = PocDaily["companies"][number];
+
+export const HIGH_RISK_PLACES = 5;
+export const PRICE_WINDOW = 60;
+
+export interface WatchRow {
+  ticker: string;
+  name: string;
+  nameAr: string | null;
+  industry: string;
+  /** Adjusted closes for up to the last 60 ranked sessions, gaps left out. */
+  closes: number[];
+  rank: number | null;
+  rankPrev: number | null;
+  /** Laya net tone that session; null = no news (not neutral). */
+  net: number | null;
+  articles: number;
+  lastNews: string | null;
+}
+
+export function rowAt(c: DailyCompany, dates: string[], i: number): WatchRow {
+  let lastNews: string | null = null;
+  for (let k = i; k >= 0; k--) {
+    if (c.articles[k] > 0) {
+      lastNews = dates[k];
+      break;
+    }
+  }
+  return {
+    ticker: c.ticker,
+    name: c.nameEn,
+    nameAr: c.nameAr,
+    industry: c.industry,
+    closes: c.close.slice(Math.max(0, i - PRICE_WINDOW + 1), i + 1).filter((v): v is number => v != null),
+    rank: c.rank[i] ?? null,
+    rankPrev: i > 0 ? (c.rank[i - 1] ?? null) : null,
+    net: c.net[i] ?? null,
+    articles: c.articles[i] ?? 0,
+    lastNews,
+  };
+}
+
+/** Places moved towards #1 since the previous session: positive = riskier. Null when a rank is missing. */
+export const riskierBy = (r: Pick<WatchRow, "rank" | "rankPrev">) => (r.rank != null && r.rankPrev != null ? r.rankPrev - r.rank : null);
+
+export const KIND_TEXT: Record<AlertKind, { label: string; hint: string }> = {
+  "high-risk": { label: "Enters the high-risk group", hint: `The company moves into the ${HIGH_RISK_PLACES} places expected to swing the most.` },
+  "rank-move": { label: "Risk rank jumps", hint: "The risk rank changes by at least this many places from one session to the next." },
+  "negative-news": { label: "Negative news", hint: "Laya's net tone for the session (positive minus negative, from −1 to +1) is at or below minus this value." },
+  "new-article": { label: "New article", hint: "At least one article about the company passed the guardrails that session." },
+};
+
+export function sentence(rule: AlertRule): string {
+  if (rule.kind === "rank-move") return `Risk rank moves ${rule.threshold} or more places in one session`;
+  if (rule.kind === "negative-news") return `News tone falls to −${rule.threshold.toFixed(2)} or below`;
+  return KIND_TEXT[rule.kind].label;
+}
+
+export interface AlertHit {
+  date: string;
+  index: number;
+  ticker: string;
+  detail: string;
+  ruleId: string;
+}
+
+/** Every session in [0, upTo] where the rule fires for a company in `tickers`, newest first. */
+export function hitsFor(rule: AlertRule, daily: PocDaily, tickers: Set<string>, upTo = daily.dates.length - 1): AlertHit[] {
+  const out: AlertHit[] = [];
+  for (let i = upTo; i >= 0; i--) {
+    for (const c of daily.companies) {
+      if (!tickers.has(c.ticker)) continue;
+      const now = c.rank[i];
+      const prev = i > 0 ? c.rank[i - 1] : null;
+      let detail: string | null = null;
+      if (rule.kind === "high-risk") {
+        if (now != null && prev != null && now <= HIGH_RISK_PLACES && prev > HIGH_RISK_PLACES) detail = `#${prev} → #${now}`;
+      } else if (rule.kind === "rank-move") {
+        if (now != null && prev != null && Math.abs(prev - now) >= rule.threshold) detail = `#${prev} → #${now}`;
+      } else if (rule.kind === "negative-news") {
+        const net = c.net[i];
+        if (net != null && net <= -rule.threshold) detail = `tone ${net.toFixed(2)} · ${c.articles[i]} ${c.articles[i] === 1 ? "article" : "articles"}`;
+      } else if (c.articles[i] > 0) {
+        detail = `${c.articles[i]} ${c.articles[i] === 1 ? "article" : "articles"}`;
+      }
+      if (detail) out.push({ date: daily.dates[i], index: i, ticker: c.ticker, detail, ruleId: rule.id });
+    }
+  }
+  return out;
+}

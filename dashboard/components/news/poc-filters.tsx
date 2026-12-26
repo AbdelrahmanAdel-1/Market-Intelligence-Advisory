@@ -1,0 +1,249 @@
+"use client";
+
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useId, useState, useTransition } from "react";
+import { Check, ChevronsUpDown, CircleMinus, CirclePlus, Loader2, Minus, RotateCcw, Search, ShieldAlert, X } from "lucide-react";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+
+export interface FeedFilterValues {
+  q: string;
+  company: string;
+  sentiment: string;
+  source: string;
+  from: string;
+  to: string;
+  flagged: string;
+}
+
+export interface CompanyOption {
+  ticker: string;
+  name: string;
+  ar: string | null;
+  count: number;
+}
+
+const KEYS: (keyof FeedFilterValues)[] = ["q", "company", "sentiment", "source", "from", "to", "flagged"];
+const control = "h-8 w-full rounded-lg border border-border bg-surface-1 px-2.5 text-[13px] text-foreground focus-visible:border-primary";
+
+const TONES = [
+  { value: "", label: "All", icon: null, tone: "" },
+  { value: "positive", label: "Positive", icon: CirclePlus, tone: "text-pos" },
+  { value: "neutral", label: "Neutral", icon: Minus, tone: "text-muted-foreground" },
+  { value: "negative", label: "Negative", icon: CircleMinus, tone: "text-neg" },
+] as const;
+
+function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+      <label htmlFor={htmlFor} className="text-caption font-medium text-muted-foreground">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="text-[11px] leading-4 text-subtle">{hint}</p>}
+    </div>
+  );
+}
+
+function CompanyPicker({ value, onChange, companies }: { value: string; onChange: (v: string) => void; companies: CompanyOption[] }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const current = companies.find((c) => c.ticker === value);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button id="f-company" type="button" role="combobox" aria-expanded={open} aria-controls={listId} className={cn(control, "flex items-center gap-2 text-left")}>
+          <span className={cn("min-w-0 flex-1 truncate", !current && "text-subtle")}>{current ? `${current.ticker} · ${current.name}` : "All 15 companies"}</span>
+          <ChevronsUpDown className="size-3.5 shrink-0 text-subtle" aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent id={listId} align="start" className="w-[320px] p-0">
+        <Command>
+          <CommandInput placeholder="Ticker or name (EN or AR)…" />
+          <CommandList className="max-h-80">
+            <CommandEmpty>Not one of the 15 POC companies.</CommandEmpty>
+            <CommandGroup>
+              {value && (
+                <CommandItem
+                  value="__all"
+                  onSelect={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
+                >
+                  <X className="size-4 text-subtle" aria-hidden />
+                  All 15 companies
+                </CommandItem>
+              )}
+              {companies.map((c) => (
+                <CommandItem
+                  key={c.ticker}
+                  value={`${c.ticker} ${c.name} ${c.ar ?? ""}`}
+                  onSelect={() => {
+                    onChange(c.ticker);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="num w-12 shrink-0 font-semibold">{c.ticker}</span>
+                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  <span className="num text-caption text-subtle">{c.count}</span>
+                  {c.ticker === value && <Check className="size-4 text-accent-ink" aria-label="Selected" />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * Filters for the POC feed. Everything lives in the URL and is applied by the API; the counts
+ * beside each choice are how many articles it would show with the other filters kept.
+ */
+export function FeedFilters({
+  values,
+  companies,
+  sentiment,
+  sources,
+  minDate,
+  maxDate,
+}: {
+  values: FeedFilterValues;
+  companies: CompanyOption[];
+  sentiment: Record<string, number>;
+  sources: { value: string; label: string; count: number }[];
+  minDate: string;
+  maxDate: string;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const [pending, start] = useTransition();
+  const [q, setQ] = useState(values.q);
+
+  const go = (next: URLSearchParams) => {
+    next.delete("page");
+    const qs = next.toString();
+    start(() => router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+  };
+  const apply = (patch: Partial<FeedFilterValues>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    go(next);
+  };
+  const reset = () => {
+    const next = new URLSearchParams(params);
+    for (const k of KEYS) next.delete(k);
+    setQ("");
+    go(next);
+  };
+  const active = KEYS.some((k) => values[k]);
+  const all = Object.values(sentiment).reduce((a, b) => a + b, 0);
+
+  return (
+    <form
+      role="search"
+      aria-label="Filter news"
+      onSubmit={(e) => {
+        e.preventDefault();
+        apply({ q: q.trim() });
+      }}
+      className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)]"
+    >
+      <div className="sm:col-span-2 xl:col-span-1">
+        <Field label="Search headlines" htmlFor="f-q" hint="Arabic words or a ticker. Press Enter.">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+            <input id="f-q" type="search" dir="auto" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. أرباح or COMI" className={cn(control, "pl-8")} />
+          </div>
+        </Field>
+      </div>
+
+      <Field label="Company" htmlFor="f-company">
+        <CompanyPicker value={values.company} onChange={(v) => apply({ company: v })} companies={companies} />
+      </Field>
+
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Sentiment (Laya)</legend>
+        <div className="grid grid-cols-2 gap-1.5">
+          {TONES.map((t) => {
+            const on = values.sentiment === t.value;
+            const n = t.value ? sentiment[t.value] ?? 0 : all;
+            return (
+              <button
+                key={t.label}
+                type="button"
+                aria-pressed={on}
+                onClick={() => apply({ sentiment: t.value })}
+                className={cn(
+                  "flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[13px] transition-colors",
+                  on ? "border-primary/60 bg-surface-3 text-foreground" : "border-border text-text-2 hover:border-border-strong",
+                )}
+              >
+                {t.icon && <t.icon className={cn("size-3.5 shrink-0", t.tone)} aria-hidden />}
+                <span className="flex-1 text-left">{t.label}</span>
+                <span className="num text-caption text-subtle">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] leading-4 text-subtle">Laya&apos;s label for the whole article: the most likely of positive, neutral and negative.</p>
+      </fieldset>
+
+      <Field label="Source" htmlFor="f-source">
+        <select id="f-source" value={values.source} onChange={(e) => apply({ source: e.target.value })} className={cn(control, "cursor-pointer pr-7")}>
+          <option value="">Both sources</option>
+          {sources.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label} ({s.count})
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Session from" htmlFor="f-from">
+          <input id="f-from" type="date" min={minDate} max={values.to || maxDate} value={values.from} onChange={(e) => apply({ from: e.target.value })} className={cn(control, "px-2")} />
+        </Field>
+        <Field label="Session to" htmlFor="f-to">
+          <input id="f-to" type="date" min={values.from || minDate} max={maxDate} value={values.to} onChange={(e) => apply({ to: e.target.value })} className={cn(control, "px-2")} />
+        </Field>
+      </div>
+
+      <label className="flex cursor-pointer items-start gap-2 text-[13px] text-text-2">
+        <input type="checkbox" checked={values.flagged === "1"} onChange={(e) => apply({ flagged: e.target.checked ? "1" : "" })} className="mt-0.5 size-4 accent-[var(--primary)]" />
+        <span>
+          <span className="inline-flex items-center gap-1 font-medium text-foreground">
+            <ShieldAlert className="size-3.5 text-warn" aria-hidden />
+            Only guardrail flags
+          </span>
+          <span className="block text-[11px] leading-4 text-subtle">Articles a guardrail noted (they still pass).</span>
+        </span>
+      </label>
+
+      <div className="flex items-center gap-3 sm:col-span-2 xl:col-span-1">
+        <button type="submit" className="h-8 rounded-lg bg-primary-hover px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed">
+          Search
+        </button>
+        {active && (
+          <button type="button" onClick={reset} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-surface-2 hover:text-foreground">
+            <RotateCcw className="size-3.5" aria-hidden />
+            Clear all
+          </button>
+        )}
+        {pending && (
+          <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground" role="status">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+            Updating
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}

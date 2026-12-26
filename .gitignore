@@ -38,3 +38,6 @@ nlp_level1_correction_feedback.json
 *.safetensors
 *.ckpt
 *.gguf
+
+# Files shared privately with teammates (database copy, processed news): never in git
+team-share/
