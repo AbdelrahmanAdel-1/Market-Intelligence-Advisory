@@ -23,7 +23,7 @@ from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher
-from egx_mi.nlp.evaluation_layer.config import active_profile
+from egx_mi.nlp.evaluation_layer.config import active_profile, poc_company_ids
 from egx_mi.nlp.evaluation_layer.contracts import (
     MISSING_INFORMATION,
     UNCERTAIN,
@@ -302,34 +302,23 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
         errs.append(_err("company_id_not_canonical", "E2", "company_id",
                          f"{cid} does not have the canonical EGXCO_<ISIN> format"))
     details["canonical_company_id"] = canon if resolver is not None else None
-    cands = [str(c) for c in packet.article.get("candidate_company_ids") or []]
-    if cands:
+    # The company must belong to the fixed PoC universe. The company_ids of the source article are historical metadata:
+    # they are not a list of allowed companies and are never read here (v1.8).
+    universe = poc_company_ids(cfg)
+    known = (ctx.get("company_master") is None or (canon or cid) in ctx["company_master"])
+    if not universe:
+        checks["poc_universe"] = "not_evaluated: no PoC company universe configured"
+    elif canon is None:
+        checks["poc_universe"] = f"not_evaluated: {cid} is not resolved to one canonical company"
+    elif canon in universe:
         evaluated = True
-        cand_canon = cands
-        unverified = []
-        if resolver is not None:
-            cand_canon = []
-            for c in cands:
-                r = resolver.resolve(c, as_of)
-                cand_canon.append(r.canonical_id if r.status == "resolved" else c)
-                if r.status == "not_valid_as_of":
-                    unverified.append(c)
-        target = canon or cid
-        target_unverified = checks.get("company_resolution") == "not_valid_as_of"
-        if target in cand_canon:
-            checks["entity_layer_candidates"] = "pass"
-        elif target_unverified:
-            checks["entity_layer_candidates"] = (f"not_evaluated: {cid} cannot be resolved as of {as_of} "
-                                                 "(see company_id_not_valid_as_of)")
-        elif unverified:
-            checks["entity_layer_candidates"] = (f"not_evaluated: candidates {unverified} cannot be resolved as of "
-                                                 f"{as_of}")
-        else:
-            checks["entity_layer_candidates"] = "fail"
-            errs.append(_err("company_not_in_candidates", "E2", "company_id",
-                             f"{cid} is not among the Entity Layer company_ids {cands}"))
+        checks["poc_universe"] = "pass"
     else:
-        checks["entity_layer_candidates"] = "not_evaluated: no candidates supplied"
+        evaluated = True
+        checks["poc_universe"] = "fail"
+        if known and checks.get("company_resolution", "pass") == "pass":          # an unknown ID is reported as such
+            errs.append(_err("company_outside_poc_universe", "E2", "company_id",
+                             f"{canon} is not one of the {len(universe)} companies of the PoC universe"))
     master = ctx.get("company_master")
     if master is not None:
         evaluated = True
@@ -378,9 +367,11 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
                                           f"({', '.join(m['historical_invalid_aliases'])})"}.get(
                     m["status"], "no verified name or ticker")
                 errs.append(_err("company_not_mentioned", "E2", "company_id",
-                                 f"{why} of {cid} appear in the article: the company target is not grounded"))
+                                 f"{why} of {cid} appear in the article: the company target is not grounded",
+                                 # a name in an ambiguous, excluded or out-of-date form proves nothing either way
+                                 kind=UNCERTAIN if m["status"] != "not_found" or m["context_failed"] else "error"))
     if not evaluated:
-        details["reason"] = ("canonical format checked, but no Entity Layer candidates, Company Master, resolver "
+        details["reason"] = ("canonical format checked, but no PoC company universe, Company Master, resolver "
                              "or aliases were supplied: the entity grounding cannot be verified")
         return errs, flags, details, (S.FAIL if errs else S.NOT_EVALUATED)
     return errs, flags, details, None

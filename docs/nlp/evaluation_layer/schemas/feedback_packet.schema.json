@@ -33,7 +33,7 @@
       "type": "string"
     },
     "schema_version": {
-      "const": "feedback-packet-v1.2.0"
+      "const": "feedback-packet-v1.8.0"
     },
     "created_at": {
       "type": "string"
@@ -270,7 +270,7 @@
       "required": [
         "must_remain_unchanged",
         "allowed_change_scope",
-        "allowed_company_candidates",
+        "poc_company_universe",
         "allowed_output_schema",
         "temporal",
         "article_text_is_untrusted_data",
@@ -292,7 +292,7 @@
             "dependent_fields"
           ]
         },
-        "allowed_company_candidates": {
+        "poc_company_universe": {
           "type": "array",
           "items": {
             "type": "string"

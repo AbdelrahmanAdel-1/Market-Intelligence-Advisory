@@ -6,9 +6,8 @@ E6 systematic. Every error code and informational flag the guardrails G1-G8 can 
 its originating guardrail, primary category, related categories, blocking status, the root causes it CAN have, the
 component responsible for each root cause, its recoverability and the default route of the Decision Engine.
 
-One code does not mean one root cause. `company_not_in_candidates`, for example, may come from the Entity Layer
-(a relevant company was not proposed), from the extraction model (an unrelated company was attributed), from
-incomplete reference data or from an unresolved attribution policy. The catalogue lists all of them; Error Analysis
+One code does not mean one root cause. `company_not_mentioned`, for example, may come from the extraction model
+(an unrelated company was attributed), from incomplete reference data or from an unresolved attribution policy. The catalogue lists all of them; Error Analysis
 (error_analysis.py) narrows them only with evidence that is present in the report, and otherwise keeps the
 uncertainty. Unknown codes are never ignored: lookup() returns an explicit `unmapped` entry.
 
@@ -21,12 +20,12 @@ from typing import Any
 
 from egx_mi.nlp.evaluation_layer.contracts import ERROR_CLASSES
 
-TAXONOMY_VERSION = "error-taxonomy-v1.2.0"
+TAXONOMY_VERSION = "error-taxonomy-v1.8.0"
 
 CATEGORIES = {
     "E1": {"name": "structural", "description": "output contract: JSON, required fields, types, categories, ranges, "
                                                 "confidence and intensity values, missing model output"},
-    "E2": {"name": "entity_and_target", "description": "company identifiers, Entity Layer candidates, company "
+    "E2": {"name": "entity_and_target", "description": "company identifiers, the PoC company universe, company "
                                                        "mention, alias resolution, company-event attribution"},
     "E3": {"name": "semantic_and_financial", "description": "evidence support, event interpretation, sentiment "
                                                             "direction, financial logic, contradictions"},
@@ -34,7 +33,7 @@ CATEGORIES = {
                                                  "unreliable prediction indicators"},
     "E5": {"name": "data_and_temporal", "description": "duplicates, look-ahead, temporal availability, invalid "
                                                        "source data or provenance, out-of-scope records"},
-    "E6": {"name": "systematic", "description": "recurring pattern of another category (aliases, candidates, "
+    "E6": {"name": "systematic", "description": "recurring pattern of another category (aliases, "
                                                 "attribution, generation, hidden event loss, failed corrections)"},
 }
 assert set(CATEGORIES) == set(ERROR_CLASSES)
@@ -42,7 +41,7 @@ assert set(CATEGORIES) == set(ERROR_CLASSES)
 # Routing destinations of the Decision Engine (routing.py). R1-R7 are the labels of the design document.
 LOOP1 = "loop1_correction"            # R1 same-model correction of the current prediction
 DETERMINISTIC = "approved_deterministic"  # R2 explicitly approved deterministic processing (v0.8 abs())
-UPSTREAM = "upstream_component"       # R3 fix outside the prediction (Entity Layer, reference data, GPU, ...)
+UPSTREAM = "upstream_component"       # R3 fix outside the prediction (reference data, Laya, GPU, ...)
 LOOP2 = "loop2_pattern_record"        # R4 systematic-pattern record for the future Loop 2 (no execution)
 HUMAN = "human_verification"          # R5 LEGACY (up to v1.6): only read from old records, never assigned since v1.7
 TERMINAL = "terminal_reject"          # R6 unrecoverable: never corrected, never Level 2
@@ -53,7 +52,6 @@ ROUTES = {LOOP1: "R1", DETERMINISTIC: "R2", UPSTREAM: "R3", LOOP2: "R4", HUMAN: 
 ORIGINS = {
     "originating_model": "the NLP model that produced the prediction (JAIS event extraction or Laya)",
     "laya_model": "Laya sentiment record (fixed classifier)",
-    "entity_layer": "Entity Layer candidate companies",
     "reference_data": "Company Master / alias reference / trading calendar",
     "attribution_policy": "team policy not yet decided (parent / subsidiary, list membership, commentary)",
     "generation_infrastructure": "inference run (GPU memory, token budget, input caps, timeouts)",
@@ -87,7 +85,6 @@ LAYA_RUN = _rc("laya_model", "Laya pipeline owner", "the Laya record is missing 
                                                     "classifier with no corrective prompting interface")
 SOURCE = _rc("data_source", "preprocessing / scraping owner", "the article record or its provenance is invalid")
 REF = _rc("reference_data", "Data team (Company Master, aliases)", "the reference data is incomplete or outdated")
-ENTITY = _rc("entity_layer", "Entity Layer owner", "a relevant company was not proposed as a candidate")
 POLICY = _rc("attribution_policy", "NLP lead", "parent / subsidiary, brokerage arm, list membership or analyst "
                                                "commentary attribution is not decided")
 ATTR = _rc(M, "NLP extraction model (JAIS)", "the model attributed the event to a company the evidence does "
@@ -171,10 +168,9 @@ CATALOGUE: dict[str, dict[str, Any]] = {e["code"]: e for e in [
        constraint="published before the close of its effective session (shorter hours in Ramadan)",
        note="the project cutoff is 14:30; whether an earlier close moves the date is the Quant Layer owner's decision"),
     # ---------------- E2 entity and target (G2)
-    _e("company_not_in_candidates", ["G2"], "E2", recover="uncertain", route=UPSTREAM,
-       causes=(ENTITY, ATTR, REF, POLICY), constraint="company in the Entity Layer candidates",
-       pattern="recurring_candidate_omission",
-       note="routed by Error Analysis from the mention evidence; without it the cause stays undetermined"),
+    _e("company_outside_poc_universe", ["G2"], "E2", causes=(MODEL_FIX,),
+       constraint="company_id is one of the companies of the complete PoC universe",
+       pattern="recurring_company_outside_universe"),
     _e("company_not_mentioned", ["G2"], "E2", recover="uncertain", route=LOOP1, causes=(ATTR, REF, POLICY),
        constraint="a verified name or ticker of the company in the article", pattern="recurring_alias_failure"),
     _e("company_mention_not_verifiable", ["G2"], "E2", recover="upstream_fix", route=UPSTREAM, causes=(REF,),

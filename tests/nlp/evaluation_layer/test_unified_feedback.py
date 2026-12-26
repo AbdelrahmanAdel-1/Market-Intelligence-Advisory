@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from el_helpers import (
     ALIAS_CSV,
-    CID,
     JAIS,
     NO_EVENT,
     TE,
@@ -74,7 +73,7 @@ def ticket_of(svc, out):
 def answer(t, status="RESOLVED", actions=("recovered_generation_metadata",), infer=False, **kw):
     r = {**{k: t[k] for k in ("feedback_id", "ticket_id", "article_id", "lineage_id")}, "processing_status": status,
          "inference_performed": infer, "actions_performed": list(actions), "resolved_findings": [],
-         "unresolved_findings": [], "resolution_evidence": LOG, "schema_version": "1.3", "provenance": MOCK}
+         "unresolved_findings": [], "resolution_evidence": LOG, "schema_version": "1.4", "provenance": MOCK}
     if infer:
         r.update(model_name=JAIS, actions_performed=["same_model_inference"])
     return {**r, **kw}
@@ -89,7 +88,7 @@ def refused(svc, resp):
 class TestSchemas:
     def test_documents_equal_the_code_and_are_valid_json_schema(self):
         js = pytest.importorskip("jsonschema")
-        files = {p.name.removesuffix(".schema.json"): p for p in (DOCS / "schemas" / "v1.3").glob("*.json")}
+        files = {p.name.removesuffix(".schema.json"): p for p in (DOCS / "schemas" / "v1.4").glob("*.json")}
         assert set(files) == set(us.SCHEMAS) and len(us.SCHEMAS) == 5
         for n, p in files.items():
             doc = json.loads(p.read_text(encoding="utf-8"))
@@ -109,7 +108,7 @@ class TestSchemas:
             assert us.validate(o, us.SCHEMAS[n]) == []
 
     @pytest.mark.parametrize("change,part", [
-        ({"status": "pass"}, "status"), ({"schema_version": "1.2"}, "1.3"), ({"evidence": "x"}, "evidence"),
+        ({"status": "pass"}, "status"), ({"schema_version": "1.3"}, "1.4"), ({"evidence": "x"}, "evidence"),
         ({"blocking": 1}, "blocking"), ({"extra": 1}, "extra"), ({"guardrail_id": "G9"}, "G9"), ({"reason": ""}, "empty")])
     def test_validator_rejects(self, cfg, ctx, svc, change, part):
         o = svc.unified_results(make_article(), jais_envelope(GOOD), svc.evaluate(
@@ -196,7 +195,7 @@ class TestThreeBranches:
 class TestTickets:
     def test_ticket_is_complete_and_repository_holds_no_text(self, svc):
         t = ticket_of(svc, start(svc, BAD))
-        assert t["article_text"] == TEXT and t["entity_candidates"] == [CID] and t["original_prediction"] == BAD
+        assert t["article_text"] == TEXT and len(t["poc_company_universe"]) == 15 and t["original_prediction"] == BAD
         assert t["max_attempts"] == 2 and t["attempt_count"] == 0 and t["model_name"] == JAIS
         assert "generation_status" in t["original_generation_metadata"]["missing_fields"]
         assert t["findings"][0]["required_action"] and t["feedback_buckets"] == ["STRUCTURAL"]
@@ -286,14 +285,15 @@ class TestResponsesWithoutInference:
         units = start(svc, GOOD, generation_status="success", pipeline_completeness=pc)["corrected_units"]
         assert sorted(bool(u.get("held_original")) for u in units) == [False, True]
 
-    def test_missing_candidate_is_resolved_by_the_entity_layer(self, svc):
+    def test_company_missing_from_the_source_tags_opens_no_ticket(self, svc):
         out = start(svc, GOOD, article=make_article(company_ids=[TE]))
-        t = ticket_of(svc, out)
-        assert t["action_types"] == ["resolve_entity_candidates"] and t["feedback_buckets"] == ["ENTITY"]
-        r = svc.submit_response(answer(t, actions=["resolved_entity_candidates"], updated_entity_candidates=[TE, CID]))
-        t2 = svc.tickets.get(t["ticket_id"])["ticket"]
-        assert r["processing_status"] == "RESOLVED" and t2["entity_candidates"] == [TE, CID]
-        assert t2["current_prediction"] == GOOD and r["attempt_count"] == 1
+        assert out["article_release"]["article_decision"] == "PASS" and not svc.tickets.tickets()
+
+    def test_correction_request_gives_the_complete_universe_as_a_neutral_list(self, svc, cfg):
+        a = ticket_of(svc, start(svc, BAD, article=make_article(company_ids=[TE])))
+        assert a["poc_company_universe"] == [c["company_id"] for c in
+                                             cfg["guardrails"]["G2_target_grounding"]["poc_company_universe"]]
+        assert "not a hint" in " ".join(a["constraints"]) and "correct event" in " ".join(a["constraints"])
 
     @pytest.mark.parametrize("kw,code", [
         ({"resolution_evidence": []}, "missing_evidence"),

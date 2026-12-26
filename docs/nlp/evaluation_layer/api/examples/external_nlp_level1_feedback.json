@@ -1,0 +1,83 @@
+[
+  {
+    "article_id": "DEMO-REVIEW",
+    "article_text": "ابوقير للاسمدة\n\nاقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه عن العام المالي 2020-2021 بواقع كوبون 1.2 جنيه للسهم.",
+    "article_context": {
+      "published_at": "2021-09-01T10:00:00+02:00",
+      "effective_trade_date": "2021-09-01",
+      "source": "Synthetic example",
+      "url": "https://example.test/17407"
+    },
+    "prediction_to_correct": {
+      "events": [
+        {
+          "event_type": "dividends",
+          "event_status": "maybe",
+          "evidence_text": "اقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه",
+          "time_horizon": "short",
+          "affected_companies": [
+            {
+              "company_id": "EGXCO_EGS38191C010",
+              "sentiment_polarity": "positive",
+              "sentiment_intensity": 0.6
+            }
+          ],
+          "confidence": 0.9
+        },
+        {
+          "event_type": "project",
+          "event_status": "maybe",
+          "evidence_text": "اقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه",
+          "time_horizon": "short",
+          "affected_companies": [
+            {
+              "company_id": "EGXCO_EGS38191C010",
+              "sentiment_polarity": "positive",
+              "sentiment_intensity": 0.6
+            }
+          ],
+          "confidence": 0.9
+        }
+      ],
+      "confidence": 0.9
+    },
+    "error_categories": [
+      "STRUCTURAL"
+    ],
+    "feedback": [
+      {
+        "error_category": "STRUCTURAL",
+        "guardrail": "G1",
+        "error_code": "invalid_category",
+        "event_index": 0,
+        "company_id": "EGXCO_EGS38191C010",
+        "company_name": "ابوقير للاسمدة والصناعات الكيماوية",
+        "affected_fields": [
+          "event_status"
+        ],
+        "problem": "event_status='maybe' is not an allowed value",
+        "evidence": [
+          "cited evidence: اقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه"
+        ],
+        "required_action": "Check the finding against the article and correct it, by a deterministic correction when that is enough, otherwise with the same model. event 0, company EGXCO_EGS38191C010: field 'event_status' has value 'maybe', which violates 'value in the configured category list' (invalid_category). Return a value that satisfies the constraint and is supported by the article."
+      },
+      {
+        "error_category": "STRUCTURAL",
+        "guardrail": "G1",
+        "error_code": "invalid_category",
+        "event_index": 1,
+        "company_id": "EGXCO_EGS38191C010",
+        "company_name": "ابوقير للاسمدة والصناعات الكيماوية",
+        "affected_fields": [
+          "event_status"
+        ],
+        "problem": "event_status='maybe' is not an allowed value",
+        "evidence": [
+          "cited evidence: اقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه"
+        ],
+        "required_action": "Check the finding against the article and correct it, by a deterministic correction when that is enough, otherwise with the same model. event 1, company EGXCO_EGS38191C010: field 'event_status' has value 'maybe', which violates 'value in the configured category list' (invalid_category). Return a value that satisfies the constraint and is supported by the article."
+      }
+    ],
+    "responsible_component": "jais"
+  }
+]

@@ -11,7 +11,7 @@ Run the Direct-only Evaluation & Guardrail Layer on files produced by NLP Level 
 
 Inputs (JSON array or JSON Lines):
   articles     Direct Financial News: article_id, article_text | title + body, published_at,
-               effective_trade_date, collected_at, source, url, content_hash, company_ids (Entity Layer candidates)
+               effective_trade_date, collected_at, source, url, content_hash, company_ids (historical metadata, not used)
   extractions  article_id, output (raw {"events": [...]} or normalized {"article_id", "events"}, string or
                object), model_name, model_version, prompt_version, architecture_id, architecture_version,
                attempt_count, latency_s, provenance, done_reason / eval_count / num_predict
@@ -59,6 +59,7 @@ from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher
 from egx_mi.nlp.evaluation_layer.config import ConfigError, active_profile, load_config
 from egx_mi.nlp.evaluation_layer.contracts import SCHEMA_VERSION
 from egx_mi.nlp.evaluation_layer.error_analysis import _uid
+from egx_mi.nlp.evaluation_layer.feedback import lineage_id
 from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.metrics import label_based_metrics, label_free_metrics
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
@@ -73,7 +74,10 @@ log = logging.getLogger("egx_mi.nlp.evaluation_layer")
 # Every file a run writes into its output directory (G8 run isolation).
 RUN_OUTPUT_FILES = ("audit_log.jsonl", "evaluation_reports.json", "evaluation_reports.csv", "evaluation_reports.xlsx",
                     "evaluation_metrics.json", "evaluation_report.md", "level2_input.jsonl", "run_manifest.json",
-                    "feedback_summary.json", "article_release.jsonl", "guardrail_results.jsonl")
+                    "feedback_summary.json", "article_release.jsonl", "guardrail_results.jsonl",
+                    # official external outputs (external_schemas.py)
+                    "level2_approved_articles.jsonl", "level2_approved_articles.csv",
+                    "nlp_level1_correction_feedback.json", "nlp_level1_correction_config.json")
 
 
 class OutputDirectoryInUse(ValueError):
@@ -215,6 +219,38 @@ def write_guardrail_results(path: Path, reports: list, articles: list, extractio
                     fh.write(json.dumps(o, ensure_ascii=False, default=str) + "\n")
 
 
+def write_external_outputs(out: Path, cfg: dict, articles: list, laya: dict, released: list[dict],
+                           tickets: list[dict] | None) -> dict:
+    """The two official external outputs of a run, always through their serializers. An output that would break its
+    contract is not written and the reason is reported: never a partial or non-conforming file."""
+    from .config import poc_company_reference
+    from .feedback_export import feedback_packet, write_feedback
+    from .level2_export import CSV_FILE, JSONL_FILE, approved_rows, write_export
+
+    def approved(names):
+        first = {str(a.get("article_id")): a for a in reversed(articles) if isinstance(a, dict)}
+        rows = approved_rows(released, first, laya, names)
+        write_export(rows, out)
+        return {"files": [JSONL_FILE, CSV_FILE], "records": len(rows), "articles": len({r["article_id"] for r in rows})}
+
+    def feedback(names):
+        if tickets is None:
+            return {"status": "not_written", "reason": "the Feedback Layer did not run (no feedback repository)"}
+        packets = [feedback_packet(e, names) for e in tickets]
+        return {"files": write_feedback(packets, out, cfg), "articles": len(packets),
+                "findings": sum(len(p["feedback"]) for p in packets)}
+
+    res = {}
+    for name, fn in (("nlp_level2_approved_output", approved), ("nlp_level1_feedback", feedback)):
+        try:
+            res[name] = {"status": "written", **fn(poc_company_reference(cfg))}
+        except (KeyError, ValueError) as exc:
+            reason = f"missing input {exc}" if isinstance(exc, KeyError) else str(exc)
+            log.error("external output %s not written: %s", name, reason)
+            res[name] = {"status": "not_written", "reason": reason}
+    return res
+
+
 def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, labels_path=None,
                    company_master_path=None, aliases_path=None, decision_cutoff: Optional[str] = None,
                    config_path=None, overrides: Optional[dict] = None,
@@ -289,7 +325,7 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                                                          ("company_master", company_master_path)) if v is None]
     if matcher is None and extractions_path:
         log.warning("no --aliases reference: company-targeted records cannot be grounded and will be REVIEW")
-    feedback, corrected, releases = None, [], {}
+    feedback, corrected, releases, open_tickets = None, [], {}, None
     if feedback_repository_path:
         # Feedback Layer: B, D and Loop 1 on this run's reports, BEFORE Level 2 is written, so that an accepted
         # correction is delivered. Corrections without a recorded response stay pending_external and out of Level 2.
@@ -302,6 +338,10 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
                                        [r.to_dict() for r in reports], run_id=audit.run_id)
             corrected = feedback.pop("level2_records")
             releases = feedback.pop("article_releases")
+            known = {str(a.get("article_id")) for a in articles if isinstance(a, dict)}
+            open_tickets = [svc.tickets.get(t["ticket_id"]) for t in svc.tickets.tickets(status="PENDING")
+                            if t["article_id"] in known and t["lineage_id"] == lineage_id(
+                                t["article_id"], (extractions.get(t["article_id"]) or {}).get("model_name"))]
         except OSError as exc:                       # explicit; the evaluation itself is still delivered
             log.error("feedback step stopped: %s", exc)
             feedback = {"status": "storage_failed", "error": str(exc)}
@@ -310,13 +350,14 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
     # a company-targeted event unit or an article-level Laya record (no company signal is fabricated for it).
     l2_name = "level2_input.jsonl"
     written_ids: set = set()                         # units (packet_id without the attempt): never two rows per unit
-    n_corrected = 0
+    n_corrected, released = 0, []
     with (out / l2_name).open("w", encoding="utf-8") as fh:
         for row in [level2_record(r.to_dict(), audit.run_id) for r in reports if r.enters_level2] + corrected:
             unit = row["packet_id"].rsplit("|a", 1)[0]
             if unit in written_ids:
                 continue
             written_ids.add(unit)
+            released.append(row)
             fh.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
             if row.get("correction"):
                 n_corrected += 1
@@ -329,12 +370,13 @@ def evaluate_files(articles_path, extractions_path, out_dir, laya_path=None, lab
         for aid, rel in final_release.items():
             fh.write(json.dumps({"run_id": audit.run_id, "article_id": aid, **rel}, ensure_ascii=False) + "\n")
     write_guardrail_results(out / "guardrail_results.jsonl", reports, articles, extractions, cfg)
+    external = write_external_outputs(out, cfg, articles, laya, released, open_tickets)
     rep = write_reports(reports, metrics, out, cfg.get("reporting", {}).get("formats") or ("json", "csv", "md"),
                         run_meta)
     audit.log("reports_written", **rep)
     manifest = {**run_meta, "files": sorted(n for n in RUN_OUTPUT_FILES if (out / n).exists()) + ["run_manifest.json"],
                 "level2_file": l2_name, "level2_records": len(written_ids),
-                "level2_corrected_records": n_corrected, "n_reports": len(reports),
+                "external_outputs": external, "level2_corrected_records": n_corrected, "n_reports": len(reports),
                 "decisions": metrics["label_free"]["decisions"]}
     (out / "run_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2, default=str),
                                            encoding="utf-8")
@@ -386,7 +428,8 @@ def main(argv=None) -> int:
         log.error("%s", exc)
         return 2
     lf = res["metrics"]["label_free"]
-    print(json.dumps({"decisions": lf["decisions"], "written": res["written"]}, ensure_ascii=False, indent=2))
+    print(json.dumps({"decisions": lf["decisions"], "written": res["written"],
+                      "external_outputs": res["manifest"]["external_outputs"]}, ensure_ascii=False, indent=2))
     return 1 if res["written"]["failed"] or (res["feedback"] or {}).get("status") == "storage_failed" else 0
 
 

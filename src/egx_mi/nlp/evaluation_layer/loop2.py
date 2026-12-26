@@ -23,10 +23,10 @@ from .error_analysis import FAILURE_DROP_REASONS
 from .feedback_repository import UNIFIED_KINDS
 
 LOOP2_VERSION = "loop2-v1.2.0"
-TARGETS = ("component_g", "component_h", "component_g_and_h", "entity_layer", "reference_data", "infrastructure",
+TARGETS = ("component_g", "component_h", "component_g_and_h", "reference_data", "infrastructure",
            "upstream_model_owner", "evaluation_layer", "monitoring_only")
 CERTAINTY_ORDER = ("undetermined", "possible", "probable", "confirmed")
-MODEL_FIXABLE = {"recurring_structural_failure", "recurring_evidence_failure", "recurring_candidate_omission",
+MODEL_FIXABLE = {"recurring_structural_failure", "recurring_evidence_failure", "recurring_company_outside_universe",
                  "recurring_alias_failure", "hidden_event_loss", "repeated_unsuccessful_correction"}
 
 
@@ -274,8 +274,6 @@ def improvement_route(pattern: dict, context: dict | None = None) -> dict:
     if origin == "generation_infrastructure":
         return {"target": "infrastructure", "reason": "generation / GPU / input-length failure: not a model-weight "
                 "or prompt problem; never a fine-tuning candidate"}
-    if origin == "entity_layer":
-        return {"target": "entity_layer", "reason": "Entity Layer candidate omission"}
     if origin == "reference_data":
         return {"target": "reference_data", "reason": "alias / Company Master reference data"}
     if origin == "laya_model":

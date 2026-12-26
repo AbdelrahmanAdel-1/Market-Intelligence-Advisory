@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import copy
+import csv
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,9 @@ import yaml
 from egx_mi.nlp.evaluation_layer.contracts import LEGACY_INDIRECT_EVENT_TYPES
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[4] / "config" / "nlp" / "evaluation_layer.yaml"
+
+# Official PoC company names and tickers (Company Master export, table companies). Read for external output only.
+COMPANY_REFERENCE_PATH = DEFAULT_CONFIG_PATH.with_name("poc_company_reference.csv")
 
 GUARDRAIL_KEYS = (
     "G1_schema", "G2_target_grounding", "G3_evidence_grounding", "G4_independent_signals",
@@ -46,6 +51,24 @@ def _is_hhmm(v: Any) -> bool:
 
 def _is_number(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def poc_company_ids(cfg: dict) -> list[str]:
+    """The complete, fixed company universe of the PoC (config). The same list applies to every article."""
+    return [c["company_id"] for c in cfg["guardrails"]["G2_target_grounding"].get("poc_company_universe") or []]
+
+
+def poc_company_reference(cfg: dict) -> dict[str, dict]:
+    """company_id -> {"ticker", "company_name"} of the PoC companies, in the order of the configured universe."""
+    with COMPANY_REFERENCE_PATH.open(encoding="utf-8-sig", newline="") as fh:
+        rows = {r["company_id"]: {"ticker": r["ticker"], "company_name": r["company_name"]} for r in csv.DictReader(fh)}
+    out = {}
+    for c in cfg["guardrails"]["G2_target_grounding"].get("poc_company_universe") or []:
+        r = rows.get(c["company_id"])
+        _require(bool(r and r["company_name"] and r["ticker"] == c.get("ticker")),
+                 f"{COMPANY_REFERENCE_PATH.name} has no name, or another ticker, for {c['company_id']}")
+        out[c["company_id"]] = r
+    return out
 
 
 def validate_config(cfg: Any) -> dict:
@@ -99,6 +122,10 @@ def validate_config(cfg: Any) -> dict:
              "G1 generation_completeness.empty_events_policy must be review or pass")
     _require(gen.get("event_loss_policy", "hold") in ("hold", "note"),
              "G1 generation_completeness.event_loss_policy must be hold or note")
+    uni = g["G2_target_grounding"].get("poc_company_universe")
+    ids = [c.get("company_id") for c in uni if isinstance(c, dict)] if isinstance(uni, list) else []
+    _require(ids and len(ids) == len(uni) == len(set(ids)) and all(re.fullmatch(r"EGXCO_[A-Z0-9]{12}", str(i)) for i in ids),
+             "G2 poc_company_universe must list the PoC companies once each, with canonical company_id values")
     ea = g["G2_target_grounding"].get("evidence_attribution") or {}
     _require(isinstance(ea.get("enabled", False), bool), "G2 evidence_attribution.enabled must be true/false")
     for k in ("contextual_references", "market_wide_terms"):

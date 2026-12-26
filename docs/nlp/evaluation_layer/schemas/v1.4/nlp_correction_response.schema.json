@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "egx-evaluation-layer/v1.3/nlp_correction_response",
+  "$id": "egx-evaluation-layer/v1.4/nlp_correction_response",
   "title": "nlp correction response",
   "type": "object",
   "properties": {
@@ -39,7 +39,6 @@
           "recovered_generation_metadata",
           "inspected_generation_logs",
           "recovered_events",
-          "resolved_entity_candidates",
           "resolved_reference_data",
           "deterministic_correction",
           "reassessed_prediction",
@@ -57,16 +56,6 @@
         "object",
         "null"
       ]
-    },
-    "updated_entity_candidates": {
-      "type": [
-        "array",
-        "null"
-      ],
-      "items": {
-        "type": "string",
-        "minLength": 1
-      }
     },
     "resolved_findings": {
       "type": "array",
@@ -167,7 +156,7 @@
       "minLength": 1
     },
     "schema_version": {
-      "const": "1.3"
+      "const": "1.4"
     }
   },
   "required": [

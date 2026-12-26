@@ -4,7 +4,7 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v1.7.1-direct-only-provisional
+config_version: evaluation-layer-config-v1.8.0-direct-only-provisional
 
 # Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
 # Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
@@ -72,7 +72,25 @@ guardrails:
     enabled: true
     mandatory: true
     # Canonical EGXCO_<ISIN> format, Company Master / resolver (historical validity for tickers and
-    # aliases only), Entity Layer candidates, and the company name/ticker in the article (alias table).
+    # aliases only), the fixed PoC company universe, and the company name/ticker in the article (alias table).
+    # v1.8: JAIS chooses the relevant companies from this complete list. company_ids of the source dataset are historical
+    # tags: metadata only, a company missing there is not an error.
+    poc_company_universe:
+      - {company_id: EGXCO_EGS10001C013, ticker: ASCM}
+      - {company_id: EGXCO_EGS30201C015, ticker: SUGR}
+      - {company_id: EGXCO_EGS37091C013, ticker: EAST}
+      - {company_id: EGXCO_EGS38081C013, ticker: PHAR}
+      - {company_id: EGXCO_EGS380S1C017, ticker: SKPC}
+      - {company_id: EGXCO_EGS38191C010, ticker: ABUK}
+      - {company_id: EGXCO_EGS3E181C010, ticker: EGAL}
+      - {company_id: EGXCO_EGS3G0Z1C014, ticker: SWDY}
+      - {company_id: EGXCO_EGS48031C016, ticker: ETEL}
+      - {company_id: EGXCO_EGS512O1C012, ticker: ISPH}
+      - {company_id: EGXCO_EGS60121C018, ticker: COMI}
+      - {company_id: EGXCO_EGS65571C019, ticker: MASR}
+      - {company_id: EGXCO_EGS655L1C012, ticker: PHDC}
+      - {company_id: EGXCO_EGS673T1C012, ticker: GBCO}
+      - {company_id: EGXCO_EGS69101C011, ticker: HRHO}
     require_alias_in_text: true
     # v0.7 Option D mention matching (company_mentions.py): whole-word / phrase, Arabic clitics, alias validity,
     # ambiguity, context rules. Aliases are data (--aliases CSV), never code. A ticker must be upper case and
@@ -87,6 +105,8 @@ guardrails:
       enabled: true
       contextual_references: [الشركة, المجموعة, البنك, المصرف, العمومية, الجمعية, مجلس الإدارة, المجلس,
                               النظام الأساسي, القوائم المالية]
+      # v1.8: words of a contract or deal between two companies (class multi_company)
+      transaction_terms: [عقد, عقدا, اتفاق, اتفاقية, بروتوكول, مذكرة, صفقة, شراكة, تعاون, استحواذ, معاوضة]
       market_wide_terms: [البورصة, المؤشر, المؤشرات, الأسهم, السوق, قطاع, القطاع, شركات, الشركات]
   G3_evidence_grounding:
     enabled: true

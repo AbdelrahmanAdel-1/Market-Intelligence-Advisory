@@ -3,10 +3,10 @@
 Every correction here is a MOCK written by the test (provenance kind "mock"): no model runs and no real correction is
 claimed."""
 import json
+from datetime import date
 
 import pytest
 from el_helpers import (
-    CID,
     JAIS,
     TE,
     jais_envelope,
@@ -15,6 +15,7 @@ from el_helpers import (
     make_event,
     make_laya,
 )
+from test_evaluation_layer import RAMADAN, _sessions
 from test_unified_feedback import (  # noqa: F401  (svc is a fixture)
     BAD,
     EMPTY,
@@ -36,6 +37,7 @@ from egx_mi.nlp.evaluation_layer.feedback_repository import (
 )
 from egx_mi.nlp.evaluation_layer.routing import PRIORITY
 from egx_mi.nlp.evaluation_layer.service import FeedbackService
+from egx_mi.nlp.evaluation_layer.trading_calendar import TradingCalendar
 
 LEGACY = ("human_verification", "PENDING_HUMAN_VERIFICATION", "HUMAN_VERIFICATION_REQUESTED")
 
@@ -81,7 +83,8 @@ class TestHumanReviewIsGone:
         ("inconsistent_event_sentiment", "jais"), ("event_sentiment_contradicted_by_quote", "jais"),
         ("evidence_names_other_company", "jais"), ("generation_status_unverified", "jais"),
         ("missing_model_output", "jais"), ("unstable_article_sentiment", "laya"), ("missing_laya_record", "laya"),
-        ("company_not_in_candidates", "entity_layer"), ("effective_date_after_close", "data_temporal_alignment")])
+        ("company_outside_poc_universe", "jais"),
+        ("company_mention_not_verifiable", "data_temporal_alignment"), ("effective_date_after_close", "data_temporal_alignment")])
     def test_destination_of_each_code(self, code, component):
         origin, _, _, route, _ = _narrow(code, tx.lookup(code), {"results": []}, {})
         assert uf.responsible_component(uf.action_type(code, route), origin, code) == component
@@ -235,31 +238,47 @@ class TestQueue:
 
 
 class TestDeliveredCorrection:
-    """Laya, the Entity Layer and the data component answer by delivering their record again."""
+    """Laya and the data component answer by delivering their record again."""
 
-    def test_new_candidates_are_one_attempt(self, svc):
-        first = start(svc, GOOD, article=make_article(company_ids=[TE]))
-        assert ticket_of(svc, first)["findings"][0]["responsible_component"] == "entity_layer"
-        out = start(svc, GOOD, article=make_article(company_ids=[TE, CID]))
+    @staticmethod
+    def art(hhmm):
+        """Verified Ramadan close 13:30: an article published later on that session is an open question about its date."""
+        return make_article(published_at=f"2022-04-04T{hhmm}:00+02:00", effective_trade_date="2022-04-04",
+                            collected_at="2022-04-05T10:00:00+02:00")
+
+    @pytest.fixture
+    def ctx(self, ctx):
+        cal = TradingCalendar(_sessions(date(2022, 3, 1), date(2022, 5, 31)), session_hours=RAMADAN)
+        return {**ctx, "trading_calendar": cal}
+
+    def test_a_new_dates_record_is_one_attempt(self, svc):
+        first = start(svc, GOOD, article=self.art("13:45"))
+        assert ticket_of(svc, first)["findings"][0]["responsible_component"] == "data_temporal_alignment"
+        out = start(svc, GOOD, article=self.art("12:00"))
         assert out["stop_reason"] == "passed" and svc.attempts_used("17407", JAIS) == 1
         assert ticket_of(svc, first)["processing_status"] == "SUPERSEDED"
-        start(svc, GOOD, article=make_article(company_ids=[TE, CID]))
+        start(svc, GOOD, article=self.art("12:00"))
         assert svc.attempts_used("17407", JAIS) == 1
 
     def test_two_useless_deliveries_reject(self, svc):
-        start(svc, GOOD, article=make_article(company_ids=[TE]))
-        o1 = start(svc, GOOD, article=make_article(company_ids=[TE, "EGXCO_EGS00000X000"]))
+        start(svc, GOOD, article=self.art("13:45"))
+        o1 = start(svc, GOOD, article=self.art("14:00"))
         assert o1["ticket_status"] == "PENDING" and ticket_of(svc, o1)["attempt_count"] == 1
-        o2 = start(svc, GOOD, article=make_article(company_ids=["EGXCO_EGS00000X000"]))
+        o2 = start(svc, GOOD, article=self.art("14:10"))
         assert o2["ticket_status"] == "CLOSED_REJECTED" and o2["article_release"]["article_decision"] == "REJECT"
+
+    def test_new_source_company_tags_are_no_answer_and_open_nothing(self, svc):
+        start(svc, BAD)
+        start(svc, BAD, article=make_article(company_ids=[TE]))
+        assert svc.attempts_used("17407", JAIS) == 0 and len(svc.tickets.tickets()) == 1
 
     def test_a_new_extraction_or_configuration_is_no_answer(self, svc, cfg):
         start(svc, BAD)
         start(svc, bad("perhaps"))
         assert svc.attempts_used("17407", JAIS) == 0
-        start(svc, GOOD, article=make_article(company_ids=[TE]), aid="17407")
+        start(svc, GOOD, article=self.art("13:45"), aid="17407")
         cfg["_config_hash"] = "another"
-        start(svc, GOOD, article=make_article(company_ids=[CID]), aid="17407")
+        start(svc, GOOD, article=self.art("12:00"), aid="17407")
         assert svc.attempts_used("17407", JAIS) == 0
 
 

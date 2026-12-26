@@ -82,7 +82,6 @@ def input_fingerprint(article: dict, env: dict, reports: list[dict], cfg: dict) 
     initial decisions. Stored with every record of the lineage so that a later run resumes instead of repeating."""
     return hashlib.sha256(json.dumps([
         sha256_text(article.get("article_text")), article.get("published_at"), article.get("effective_trade_date"),
-        list(article.get("company_ids") or article.get("candidate_company_ids") or []),
         env.get("output"), env.get("run_error"), env.get("pipeline_completeness"), env.get("generation_status"),
         [env.get(k) for k in VERSION_KEYS], cfg.get("_config_hash"),
         sorted([unit_key(r["packet_id"]), r["decision"], sorted(e["code"] for e in r.get("errors") or [])]

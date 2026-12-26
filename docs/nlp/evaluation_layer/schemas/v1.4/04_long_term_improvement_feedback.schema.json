@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "egx-evaluation-layer/v1.3/04_long_term_improvement_feedback",
+  "$id": "egx-evaluation-layer/v1.4/04_long_term_improvement_feedback",
   "title": "04 long term improvement feedback",
   "type": "object",
   "properties": {
@@ -177,7 +177,6 @@
               "recover_generation_metadata",
               "reprocess_failed_generation",
               "recover_lost_events",
-              "resolve_entity_candidates",
               "resolve_reference_data",
               "refresh_upstream_record",
               "same_model_correction",
@@ -315,7 +314,7 @@
       "minLength": 1
     },
     "schema_version": {
-      "const": "1.3"
+      "const": "1.4"
     }
   },
   "required": [

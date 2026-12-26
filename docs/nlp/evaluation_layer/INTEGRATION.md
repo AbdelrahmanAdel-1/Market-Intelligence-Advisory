@@ -1,4 +1,4 @@
-# Integration contracts and storage (v1.3)
+# Integration contracts and storage (v1.8)
 
 Field names are the implemented ones. No field is needed to run the layer, but since v1.2 an **empty** output passes only
 with the completeness metadata of section B. "Operational" = implemented and tested
@@ -6,31 +6,32 @@ locally; "external" = needs work or access outside this layer.
 
 | Interface | State |
 |---|---|
-| A. Entity Layer -> Evaluation | operational on files; the producer must deliver the candidates |
+| A. Article record -> Evaluation | operational on files |
 | B. NLP Level 1 -> Evaluation | operational on files and over HTTP; `generation_status` and `pipeline_completeness` are **external** (not emitted yet) |
 | C. Evaluation -> NLP Level 2 | operational (`level2_input.jsonl`); the Level 2 consumer is **external** |
 | D. Evaluation <-> NLP Level 1 (tickets) | ticket, response and re-evaluation operational; NLP Level 1's own processing is **external** |
 | E. Repository -> Loop 2 | operational on JSON Lines; PostgreSQL is a **proposal** (below) |
 
-## A. Entity Layer -> Evaluation
-
-Delivered on the article record.
+## A. Article record and company universe -> Evaluation
 
 | Field | Required | Meaning |
 |---|---|---|
 | `article_id` | yes | same value in every file; string or integer (compared as a string) |
-| `company_ids` (or `candidate_company_ids`) | recommended | every candidate company of the article, canonical ids (`EGXCO_<ISIN>`), complete list |
+| `company_ids` | no | historical tags of the source dataset. Metadata only: no check, route or decision reads them |
 
-Handled as follows (the layer never maps, adds or corrects a company):
+The valid companies are the 15 of `G2_target_grounding.poc_company_universe`, the same for every article. NLP Level 1 must
+give the model all of them. Handled as follows (the layer never maps, adds or corrects a company):
 
 | Case | Result |
 |---|---|
-| list missing or empty | check `entity_layer_candidates: not_evaluated`, listed in `skipped_checks`. It is **not** an error: a grounded company can still PASS. Deliver the list if this check matters |
-| company in the article, but the cited evidence is about another company | REVIEW `evidence_names_other_company`, route R1 (v1.2) |
-| evidence about a subsidiary, or an undefined short name | REVIEW `company_reference_ambiguous`, route R5 (v1.2) |
-| company named in the cited evidence, not in the list | REVIEW `company_not_in_candidates`, origin `entity_layer` (probable), route R3: candidate omission |
-| company not in the list and not named in the evidence | REVIEW, origin `originating_model`, route R1: attribution error |
-| alias shared by several companies | REVIEW, origin undetermined, route R5: ambiguous |
+| company of the universe that `company_ids` does not list | no finding; only the article text counts |
+| company outside the universe | REVIEW `company_outside_poc_universe`, back to JAIS |
+| company not named in the article | REVIEW `company_not_mentioned`: an error when no form of its name appears, an uncertainty when only an ambiguous, excluded or outdated form does |
+| the evidence names the company, uses a name the article defines, or says "the company" where headline or previous sentence make clear which one | supported |
+| contract or transaction: "the company" and a counterparty, both named in the headline | supported for both |
+| evidence names only another company; headline does not name the assigned one | REVIEW `evidence_names_other_company` (error) |
+| evidence names only another company; headline does name the assigned one | REVIEW `evidence_target_unverified` (uncertainty) |
+| evidence about a subsidiary, or an undefined short name | REVIEW `company_reference_ambiguous` (uncertainty) |
 | ticker or name instead of the id | REVIEW `company_id_not_canonical` |
 | id unknown to the Company Master | REVIEW `unknown_company_id` (needs `--company-master`) |
 | historical name or ticker | valid only inside its validity window (needs `--resolver-aliases`) |
@@ -94,6 +95,9 @@ It is never inferred. The 43 saved articles found by offline trace analysis
 
 ## C. Evaluation -> NLP Level 2
 
+Official external output: `level2_approved_articles.jsonl` / `.csv` ([EXTERNAL_OUTPUTS.md](EXTERNAL_OUTPUTS.md)). The rest of this
+section describes the internal release record.
+
 Read `level2_input.jsonl`. Released PASS units only, one row per unit; the key is `packet_id` without its `|a<n>` suffix.
 
 - Fields: `run_id`, `packet_id`, `article_id`, `record_kind` (`event_company` or `article_sentiment`), `company_id`,
@@ -121,10 +125,13 @@ Read `level2_input.jsonl`. Released PASS units only, one row per unit; the key i
 
 ## D. Evaluation <-> NLP Level 1 (v1.3 tickets)
 
+Official external output: `nlp_level1_correction_feedback.json` or `GET /v1/feedback/immediate/packets`
+([EXTERNAL_OUTPUTS.md](EXTERNAL_OUTPUTS.md)). The ticket below is the internal record; an answer still needs its ids.
+
 1. `GET /v1/feedback/immediate/tickets` lists open tickets; `GET .../tickets/{ticket_id}` returns the complete one
-   (`schemas/v1.3/03_immediate_correction_feedback.schema.json`). Files: `--correction-tickets`.
+   (`schemas/v1.4/03_immediate_correction_feedback.schema.json`). Files: `--correction-tickets`.
 2. NLP Level 1 resolves it with the method each finding needs (table in UNIFIED_FEEDBACK.md).
-3. `POST /v1/feedback/immediate/responses` (`schemas/v1.3/nlp_correction_response.schema.json`, example
+3. `POST /v1/feedback/immediate/responses` (`schemas/v1.4/nlp_correction_response.schema.json`, example
    `api/examples/07_mock_nlp_response.json`). The article is evaluated again; the next batch run on the same repository
    delivers what was released to Level 2.
 

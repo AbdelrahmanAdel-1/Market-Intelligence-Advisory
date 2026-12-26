@@ -10,7 +10,7 @@ corrected (the model, or an upstream component without inference). One counter p
 decision.max_correction_attempts (2). Article PASS: released, ticket RESOLVED, no further attempt. Still open after the
 last attempt: article REJECT, ticket CLOSED_REJECTED with every unresolved finding. An answer that brings no correction
 (FAILED, UNRESOLVED, nothing changed) or that was already given is not an attempt: the ticket stays PENDING. A record an
-upstream owner produced again (Laya, dates, candidates) and delivered with the next input file is an attempt too
+upstream owner produced again (Laya, dates) and delivered with the next input file is an attempt too
 (_delivered_correction). Nothing leaves REVIEW without passing G1-G8, and no state waits for a person.
 """
 from __future__ import annotations
@@ -174,8 +174,7 @@ def without_text(ticket: dict) -> dict:
 
 def _owned_input(component: str, article: dict, laya: Any) -> str | None:
     """The part of an article's input that a component without a response channel delivers (None: it has a channel)."""
-    part = {uf.LAYA: laya, uf.DATA: [article.get(k) for k in ("published_at", "effective_trade_date")],
-            uf.ENTITY: article.get("company_ids") or article.get("candidate_company_ids")}
+    part = {uf.LAYA: laya, uf.DATA: [article.get(k) for k in ("published_at", "effective_trade_date")]}
     return json.dumps(part[component], sort_keys=True, ensure_ascii=False, default=str) if component in part else None
 
 
@@ -228,7 +227,7 @@ class ImmediateCorrection:
                 self._rec("correction_ticket", without_text(t), ctx)
             self.store.open(t, {**ctx, "envelope": envelope, "article": {
                 k: v for k, v in article.items() if k not in ("article_text", "clean_body")},
-                "laya": laya, "config_hash": self.cfg.get("_config_hash"), "initial_decisions": {unit_key(r["packet_id"]): r["decision"] for r in reports}})
+                "laya": laya, "unit_findings": uf.unit_findings(aid, analysis, release, reports), "config_hash": self.cfg.get("_config_hash"), "initial_decisions": {unit_key(r["packet_id"]): r["decision"] for r in reports}})
         self._audit_rejects(reports, ctx, eid)
         # last: its presence means that everything above was recorded
         if not self._stored("guardrail_result", lin, fp):
@@ -256,7 +255,7 @@ class ImmediateCorrection:
                     for e in r.get("errors") or []]} for r, why in rows]}, ctx, synthetic)
 
     def _delivered_correction(self, ctx: dict, tid: str, article: dict, laya: dict | None, release: dict) -> None:
-        """Laya, the data component and the Entity Layer can answer by delivering their record again with the next input.
+        """Laya and the data component can answer by delivering their record again with the next input.
         The first evaluation of the article with a changed record of a component that has an open finding is therefore
         one completed attempt. A new extraction is a new prediction, not an answer: the extraction model answers its
         ticket. A changed configuration is no correction either."""
@@ -333,17 +332,18 @@ class ImmediateCorrection:
                                            a["provider_status"], "accepted": bool(a.get("accepted")),
                                            "actions_performed": ["same_model_inference"]})
         base = evals.get(good[-1]["attempt_number"]) if good else None
-        self._close_or_update(entry, base, outcome["article_release"], outcome["attempts_used"], env, None,
+        self._close_or_update(entry, base, outcome["article_release"], outcome["attempts_used"], env,
                               good[-1]["corrected_output"] if good else None, syn, extra={"attempt_history": [
                                   _attempt(a["attempt_number"], "model_inference", a) for a in done]})
 
     def _close_or_update(self, entry: dict, reports: list[dict] | None, release: dict, used: int, env: dict,
-                         candidates: list | None, corrected: Any, synthetic: bool,
+                         corrected: Any, synthetic: bool,
                          evaluation_id: str | None = None, extra: dict | None = None, history: dict | None = None) -> dict:
         """Ticket and long-term record after an evaluation or a counted attempt. ``reports``: the accepted state, None
         when the previous one stays."""
         t, ctx = entry["ticket"], entry["context"]
         decision = release["article_decision"]
+        units = None
         changes: dict[str, Any] = {"attempt_count": used, **(extra or {})}
         lt: dict[str, Any] = {"final_decision": decision}
         if decision != "PASS":                    # still open, or rejected: every unresolved finding is kept
@@ -351,7 +351,8 @@ class ImmediateCorrection:
                 out, _ = parse_llm_output(copy.deepcopy(env.get("output")))
                 an = analyze_article(reports, output=out, envelope=env, cfg=self.cfg)
                 rel = {**release, "article_decision": "REVIEW"}
-                fnd = uf._article_findings(ctx["article_id"], an, rel, reports) or t["findings"]
+                units = uf.unit_findings(ctx["article_id"], an, rel, reports)
+                fnd = uf.merge_findings(units) or t["findings"]
                 changes.update({**uf.aggregate(fnd), "findings": fnd, "action_types": sorted({f["action_type"] for f in fnd}),
                                 "current_prediction": env.get("output")})
         elif reports is not None:
@@ -359,13 +360,12 @@ class ImmediateCorrection:
         status = {"PASS": us.RESOLVED, "REVIEW": us.PENDING}.get(decision, us.CLOSED_REJECTED)
         changes["processing_status"] = status
         cc = {"envelope": env} if reports is not None else {}
+        if units:
+            cc["unit_findings"] = units
         if reports is not None:
             versions = {k: env.get(k) for k in ("model_version", "prompt_version")}
             changes.update(versions)
             lt.update(versions)
-        if candidates is not None:
-            changes["entity_candidates"] = candidates
-            cc["article"] = {**ctx["article"], "company_ids": candidates}
         lt["resolution_status"] = status
         if corrected is not None:
             lt["corrected_prediction"] = corrected
@@ -415,7 +415,7 @@ class ImmediateCorrection:
         if not infer and changed and not acts & {"recovered_events", "deterministic_correction"}:
             raise ResponseRefused("unexplained_change", "a changed prediction without inference needs the action "
                                                         "recovered_events or deterministic_correction")
-        supplied = bool(meta) or resp.get("updated_entity_candidates") is not None or (changed and not infer)
+        supplied = bool(meta) or (changed and not infer)
         if supplied and not resp["resolution_evidence"]:
             raise ResponseRefused("missing_evidence", "recovered data needs resolution_evidence: which log, record or "
                                                       "owner it comes from")
@@ -480,11 +480,8 @@ class ImmediateCorrection:
         orch: Loop1Orchestrator = self._orch(laya)
         before = self.repo.attempts_used(lin)
         new_env = self._updated_envelope(env, resp)
-        cands = resp.get("updated_entity_candidates")
-        if cands is not None and [*cands] == t["entity_candidates"]:
-            cands = None
         failed = infer and (resp["processing_status"] == "FAILED" or resp.get("updated_prediction") is None)
-        nothing_new = not infer and new_env == env and cands is None
+        nothing_new = not infer and new_env == env
         # a completed attempt = a correction came back; it is always followed by an evaluation of the whole article
         consumed = not failed and not nothing_new and (infer or resp["processing_status"] in (us.RESOLVED,
                                                                                              "PARTIALLY_RESOLVED"))
@@ -495,8 +492,7 @@ class ImmediateCorrection:
         if failed or nothing_new:
             outcome = "provider_failure" if failed else "no_change"
         else:
-            art2 = article if cands is None else {**article, "company_ids": list(cands)}
-            new = orch.evaluate(art2, copy.deepcopy(new_env.get("output")), new_env, laya, used)
+            new = orch.evaluate(article, copy.deepcopy(new_env.get("output")), new_env, laya, used)
             eid = uf.article_evaluation_id(ctx["article_id"], ctx["fingerprint"], rid)
             cmp = self._compare(t, prev, new, prev_out, new_env, infer)
             outcome = cmp["outcome"]
@@ -506,7 +502,7 @@ class ImmediateCorrection:
             self._rec("guardrail_result", {"evaluation_id": eid, "response_id": rid, "results": [
                 o for r in new for o in uf.guardrail_outputs(r, self.cfg, eid)]}, ctx, mock)
             if accepted:
-                reports, article = new, art2
+                reports = new
         cur_env = new_env if accepted else env
         # ---- routes, stop reason and final decisions: the rules of Loop 1
         out, _ = parse_llm_output(copy.deepcopy(cur_env.get("output")))
@@ -526,7 +522,7 @@ class ImmediateCorrection:
                    "actions_performed": resp["actions_performed"], "nlp_status": resp["processing_status"],
                    "resolution_evidence": resp["resolution_evidence"], "timestamp": uf.now_iso()}
         ticket = self._close_or_update(
-            entry, reports if accepted else None, release, used, cur_env, cands if accepted else None,
+            entry, reports if accepted else None, release, used, cur_env,
             cur_env.get("output") if accepted and cur_env.get("output") != env.get("output") else None, mock, eid,
             {"upstream_resolution_count": upstream, **({"attempt_history": [
                 *(t.get("attempt_history") or []), _attempt(used, history["kind"], {"outcome": outcome, "accepted": accepted,

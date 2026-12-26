@@ -18,6 +18,7 @@ from el_helpers import (
     make_event,
     make_laya,
     run_loop,
+    with_universe,
 )
 
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
@@ -56,6 +57,11 @@ def matcher():
 @pytest.fixture
 def ctx(matcher):
     return {"now": NOW, "company_aliases": matcher}
+
+
+@pytest.fixture
+def cfg(cfg):
+    return with_universe(cfg, SHARED1)
 
 
 def company(cid, pol="positive"):
@@ -111,11 +117,30 @@ ATTRIBUTION = [
     ("multi_company_brand_REAL_22298", "«بالم هيلز» و«WE» توقعان بروتوكول تعاون",
      "«بالم هيلز» و«WE» توقعان بروتوكول تعاون. وقعت المصرية للاتصالات WE البروتوكول",
      "«بالم هيلز» و«WE» توقعان بروتوكول تعاون", TE, None, None),
+    ("company_named_in_the_sentence_before", ROUNDUP, f"{P_NEWS}. وأوضحت الشركة في بيان أن الأرباح زادت",
+     "وأوضحت الشركة في بيان أن الأرباح زادت", PALM, None, None),
+    ("the_company_and_a_named_counterparty", "بالم هيلز توقع عقدا مع المصرية للاتصالات",
+     "بالم هيلز توقع عقدا مع المصرية للاتصالات. ووقعت الشركة عقد معاوضة مع المصرية للاتصالات لمدة عام",
+     "ووقعت الشركة عقد معاوضة مع المصرية للاتصالات لمدة عام", PALM, None, None),
+    ("persian_letters", "إعلان", "أعلنت المجموعة المالیة ھیرمیس القابضة نتائجها", "أعلنت المجموعة المالیة ھیرمیس القابضة نتائجها",
+     HERMES, None, None),
     # ---- another company
     ("roundup_other_company_REAL_11732", ROUNDUP,
      f"المصرية للاتصالات تعدل موعد الكشف عن القوائم المالية السنوية. {P_NEWS}",
      "المصرية للاتصالات تعدل موعد الكشف عن القوائم المالية السنوية", PALM, OTHER, tx.LOOP1),
-    ("other_company_same_headline", P_NEWS, f"{A_NEWS}. {P_NEWS}", A_NEWS, PALM, OTHER, tx.LOOP1),
+    # the headline names the assigned company: a quote about another one is not proof that it is unrelated (v1.8)
+    ("other_company_quote_in_an_article_about_the_company", P_NEWS, f"{A_NEWS}. {P_NEWS}", A_NEWS, PALM, UNCERTAIN_T,
+     tx.LOOP1),
+    ("mentioned_elsewhere_but_not_in_this_event", A_NEWS, f"{A_NEWS}. {P_NEWS}. وأضافت أبو قير للأسمدة أن المبيعات زادت",
+     "وأضافت أبو قير للأسمدة أن المبيعات زادت", PALM, OTHER, tx.LOOP1),
+    ("source_company_in_the_sentence_before_but_another_one_in_the_quote", ROUNDUP,
+     f"{P_NEWS}. وأوضحت الشركة أن المصرية للاتصالات زادت أرباحها", "وأوضحت الشركة أن المصرية للاتصالات زادت أرباحها",
+     PALM, OTHER, tx.LOOP1),
+    ("noun_does_not_open_the_quote", ROUNDUP, f"{P_NEWS}. ارتفعت أسعار مواد البناء عالميا وقالت الشركة إنها مستعدة",
+     "ارتفعت أسعار مواد البناء عالميا وقالت الشركة إنها مستعدة", PALM, UNCERTAIN_T, tx.LOOP1),
+    ("two_companies_in_the_sentence_before", ROUNDUP,
+     "تراجع سهم بالم هيلز وصعد سهم أبو قير للأسمدة. وأوضحت الشركة في بيان أن الأرباح زادت",
+     "وأوضحت الشركة في بيان أن الأرباح زادت", PALM, UNCERTAIN_T, tx.LOOP1),
     ("other_company_with_pronoun_in_roundup", ROUNDUP,
      f"كشفت أبو قير للأسمدة عن ارتفاع صافي ربح الشركة بنسبة 10%. {P_NEWS}",
      "كشفت أبو قير للأسمدة عن ارتفاع صافي ربح الشركة بنسبة 10%", PALM, OTHER, tx.LOOP1),
@@ -176,19 +201,31 @@ class TestEvidenceAttribution:
                                [event("المصرية للاتصالات تعدل موعد النتائج", PALM)])
         assert rep.decision.value == "PASS" and "company_not_named_in_evidence" in rep.conflict_flags
 
-    def test_missing_candidate_with_supporting_evidence_stays_an_entity_layer_case(self, cfg, ctx):
+    def test_company_missing_from_the_source_tags_passes(self, cfg, ctx):
         art = make_article(title=A_NEWS, article_text=A_NEWS, company_ids=[PALM])
         out = {"events": [event(A_NEWS, CID)], "confidence": 0.9}
-        reps = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
-        [r] = route_article(analyze_article(reps, output=out, cfg=cfg), cfg=cfg)
-        assert codes(reps[0]) == {"company_not_in_candidates"} and r["primary_route"] == tx.UPSTREAM
+        [rep] = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
+        assert codes(rep) == set() and rep.decision.value == "PASS"
 
-    def test_several_findings_are_all_kept_and_upstream_goes_first(self, cfg, ctx):
-        # evidence of an outside company, assigned company not a candidate either
+    def test_every_transaction_participant_is_supported_whatever_the_tags(self, cfg, ctx):
+        ev = "عمومية بالم هيلز توافق على إبرام عقد معاوضة مع المصرية للاتصالات"
+        art = make_article(title=ev, article_text=ev, company_ids=[PALM])
+        out = {"events": [event(ev, PALM, TE)], "confidence": 0.9}
+        reps = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
+        assert [r.decision.value for r in reps] == ["PASS", "PASS"]
+
+    def test_a_short_or_excluded_name_is_uncertain_and_an_absent_one_is_an_error(self, cfg, ctx):
+        t = "هيرميس للوساطة تتصدر شركات السمسرة"
+        [rep], _, _ = evaluate(cfg, ctx, t, t, [event(t, HERMES)])
+        assert codes(rep) == {"company_not_mentioned"} and rep.errors[0].finding_type == "material_uncertainty"
+        [rep], _, _ = evaluate(cfg, ctx, A_NEWS, A_NEWS, [event(A_NEWS, HERMES)])
+        assert codes(rep) == {"company_not_mentioned"} and rep.errors[0].finding_type == "error"
+
+    def test_several_findings_are_all_kept(self, cfg, ctx):
         art = make_article(title=ROUNDUP, article_text=f"{A_NEWS}. {P_NEWS}", company_ids=[CID])
         out = {"events": [event(A_NEWS, PALM, event_status="maybe")], "confidence": 0.9}
         reps = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
-        assert codes(reps[0]) == {"company_not_in_candidates", OTHER, "invalid_category"}
+        assert codes(reps[0]) == {OTHER, "invalid_category"}
 
 
 def sentiment(cfg, ctx, pol, laya, n_events=1, cids=(CID,)):

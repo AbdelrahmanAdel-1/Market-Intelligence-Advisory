@@ -1,14 +1,16 @@
-# Evaluation & Feedback Layer (v1.3, Direct-only PoC)
+# Evaluation & Feedback Layer (v1.8, Direct-only PoC)
 
-Feedback architecture, the four schemas and the two feedback paths (v1.3): [UNIFIED_FEEDBACK.md](UNIFIED_FEEDBACK.md); old
-routes and interfaces: [MIGRATION_v1.3.md](MIGRATION_v1.3.md). Contracts for the other teams, storage and the PostgreSQL
+Feedback architecture, the four schemas and the two feedback paths: [UNIFIED_FEEDBACK.md](UNIFIED_FEEDBACK.md); old
+routes and interfaces: [MIGRATION_v1.3.md](MIGRATION_v1.3.md); removal of the candidate stage and schemas 1.4:
+[MIGRATION_v1.4.md](MIGRATION_v1.4.md). Contracts for the other teams, storage and the PostgreSQL
 proposal: [INTEGRATION.md](INTEGRATION.md).
 
 The layer sits between NLP Level 1 and NLP Level 2. It evaluates **Direct Financial News only**; Indirect News is
 outside the current Proof of Concept.
 
 ```
-Direct Financial News -> Entity Layer (company IDs, candidates) -> Financial event LLM + Laya sentiment
+Original article + complete PoC universe (15 companies, the same list for every article)
+  -> JAIS: events, companies and their sentiment   +   Laya: article sentiment
   -> Record Integration -> Evaluation G1-G8 -> Decision Engine (PASS / REVIEW / REJECT)
                                                   -> article-level release protection -> Level 2 input
        PASS -> Level 2      REJECT -> blocked and audited (terminal)
@@ -22,6 +24,16 @@ Direct Financial News -> Entity Layer (company IDs, candidates) -> Financial eve
                -> candidate version -> independent validation -> release decision (or rollback)
 ```
 
+**Companies (v1.8).** There is no Entity Layer and no list of candidate companies per article. JAIS receives the article and all
+15 PoC companies, decides which ones are relevant (none, one or several) and links each to its event. G2 checks that link
+against the article and against the fixed universe in the config (`G2_target_grounding.poc_company_universe`). The
+`company_ids` of the source dataset are historical tags: kept as metadata, read by no guardrail, and never proof that a
+company is right, wrong or missing.
+
+> Known gap in the producer: the JAIS notebook inspected on 2026-12-26 still builds a shorter company list per article
+> (the source `company_ids` plus full names found in the text) and drops other companies. A company it never offered to the
+> model cannot be seen by this layer. The notebook owner must pass the complete universe.
+
 Every evaluation unit gets exactly one decision: **PASS**, **REVIEW** or **REJECT**.
 
 - Only PASS units enter Level 2, and only when no other part of their article is unresolved (v1.2, below).
@@ -33,9 +45,9 @@ Every evaluation unit gets exactly one decision: **PASS**, **REVIEW** or **REJEC
 | Item | Location |
 |---|---|
 | Code | `src/egx_mi/nlp/evaluation_layer/` |
-| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v1.7.1-direct-only-provisional`) |
+| Config | `config/nlp/evaluation_layer.yaml` (`evaluation-layer-config-v1.8.0-direct-only-provisional`) |
 | HTTP API | `api.py` (FastAPI, Swagger at `/docs`); schema `api/evaluation_feedback.openapi.json` |
-| Schemas | `schemas/` (contract `evaluation-layer-contract-v1.2.0`); `schemas/v1.3/` the four feedback schemas and the NLP response |
+| Schemas | `schemas/` (contract `evaluation-layer-contract-v1.2.0`); `schemas/v1.4/` the four feedback schemas and the NLP response |
 | Tests | `tests/nlp/evaluation_layer/` |
 
 ## Conservative validation (v1.2)
@@ -121,7 +133,7 @@ All input files are a JSON array or JSON Lines, unless noted otherwise.
 
 | Input | Required | Owner | Content / fields used | Missing → |
 |---|---|---|---|---|
-| Articles (`--articles`) | **yes** | Data / scraping | `article_id` (string or integer), `article_text` or `title` + `body`, `published_at` (ISO-8601 with offset), `effective_trade_date`, `company_ids` (Entity Layer candidates); recorded only: `collected_at`, `source`, `url`, `content_hash` | — |
+| Articles (`--articles`) | **yes** | Data / scraping | `article_id` (string or integer), `article_text` or `title` + `body`, `published_at` (ISO-8601 with offset), `effective_trade_date`, `company_ids` (historical source tags, optional, not used by any check); recorded only: `collected_at`, `source`, `url`, `content_hash` | — |
 | Financial event extraction (`--extractions`) | yes for event units | NLP (LLM) | `article_id`, `output` (raw `{"events": [...]}` or normalized `{"article_id", "events"}`, object or JSON string); recorded only: `model_name`, `model_version`, `prompt_version`, `architecture_id`, `architecture_version`, `attempt_count`, `latency_s`, `provenance`, `done_reason` / `eval_count` / `num_predict` | without the file: one `article_sentiment` unit per article. An article without an extraction record: `missing_model_output` (REVIEW) |
 | Laya sentiment (`--laya`) | optional by default (`G1_schema.laya_required: false`, **team decision pending**) | NLP (Laya) | `final_article_sentiment` records (`docs/nlp/laya/output_schema.md`): the three probabilities, `predicted_sentiment`, aggregation results, model id and version, `processing_status` | event units may still PASS: G4 `not_evaluated`, D7–D9 empty. Flag `laya_record_missing` when a Laya file was supplied but has no record for the article. With `laya_required: true`: `missing_laya_record` (REVIEW). Empty events and no Laya: always REVIEW `missing_laya_record`. Malformed Laya: always REVIEW |
 | Company-mention reference (`--aliases`) | **yes** for company grounding | Data (Company Master) | CSV: `company_id`, `alias` and optional curation columns (see G2) | every company-targeted unit is REVIEW `company_mention_not_verifiable`. A file with no usable alias is refused (exit 2). A company with no verified alias in the reference is REVIEW |
@@ -195,6 +207,7 @@ Every run records the reference data it used and the dependencies it lacked in `
 | `evaluation_reports.{json,csv,xlsx}` | one `GuardrailEvaluationReport` per unit (schema `schemas/guardrail_evaluation_report.schema.json`): `evaluation_id`, `packet_id`, `packet_occurrence`, per-guardrail status / errors / flags / details, `skipped_checks`, `decision`, `decision_reason`, `reason_type`, `enters_level2`, `vector_9d`, diagnostics, `versions`, config version and hash |
 | `article_release.jsonl` | one row per article: article decision, `level2_status`, held units, reasons, `generation_state`, `missing_metadata` |
 | `guardrail_results.jsonl` | Schema 01: one line per guardrail and evaluation unit |
+| `level2_approved_articles.{jsonl,csv}`, `nlp_level1_correction_feedback.json`, `nlp_level1_correction_config.json` | the official external outputs: [EXTERNAL_OUTPUTS.md](EXTERNAL_OUTPUTS.md) |
 | `level2_input.jsonl` | released PASS units only (including accepted Loop 1 corrections), one row per unit: `run_id`, `packet_id`, `article_id`, `record_kind`, `company_id`, `canonical_company_id`, `event` (type, status, time horizon, `impact_scope: firm_level`, evidence level), `decision`, `vector_9d`, `confidence_scope`, `intensity_convention: unsigned`, `evidence`, `versions` |
 | `audit_log.jsonl` | one line per event; `packet_evaluated` lines carry `evaluation_id`, `packet_id`, `packet_occurrence`, raw and normalized inputs (`raw_company` with the original intensity, `normalized_company`, `intensity_transform`, `article_confidence`), every guardrail result, errors, flags, decision and versions. Secrets are redacted and article text is omitted |
 | `evaluation_metrics.json`, `evaluation_report.md` | label-free metrics with explicit denominators, plus label-based metrics when labels are given |
@@ -227,7 +240,7 @@ Level 2 receives at most one record per `packet_id`.
 | | Responsibility | Fails on | Flags / never blocks |
 |---|---|---|---|
 | G1 schema + scope | official Direct contract, Laya contract, input provenance | required fields; event_type (13), event_status (7), time_horizon (4, incl. `unclear`), polarity; article confidence and (normalized) intensity finite in [0,1]; `polarity_sign_mismatch`; neutral ⇔ 0.0; missing companies; invalid or truncated JSON; article_id mismatch; Laya probabilities / sum / argmax / aggregation / vote counts; `unsupported_news_scope`; `simulated_input_in_production`; `missing_laya_record` (empty events, or `laya_required`) | extra top-level fields |
-| G2 company/entity grounding | one company target | non-canonical or unresolved ID (`unknown`, `ambiguous`, `not_valid_as_of`), not in Company Master, not an Entity Layer candidate, not named in the article (`company_not_mentioned`), mention not verifiable (`company_mention_not_verifiable`), evidence that does not support the company (v1.2) | company not named in the evidence but clearly referred to |
+| G2 company/entity grounding | one company target | non-canonical or unresolved ID (`unknown`, `ambiguous`, `not_valid_as_of`), not in Company Master, outside the 15 companies of the PoC (`company_outside_poc_universe`), not named in the article (`company_not_mentioned`), mention not verifiable (`company_mention_not_verifiable`), evidence that does not support the company (v1.2) | company not named in the evidence but clearly referred to |
 | G3 evidence | quotation from the original article | `exact` and `normalized` pass; `loose` / `segmented` / `approximate` fail with `evidence_not_verbatim`; `not_found` fails with `evidence_not_in_article` | non-exact pass level |
 | G4 independent signals | comparison never blocks; findings -> REVIEW | `material_sentiment_disagreement`, `missing_laya_record`, `inconsistent_event_sentiment` | `cross_model_agreement`, `laya_aggregation_agreement`, `laya_record_missing` |
 | G5 financial logic | **disabled** | not executed (`status: deferred`) | — |
@@ -413,15 +426,14 @@ Architecture Figure 3, B + D. Modules: `taxonomy.py`, `error_analysis.py` (B), `
   as `unmapped` and stay pending for the Evaluation Layer owner.
 - **Error Analysis (B)** describes, never repairs: field, observed value, expected constraint, evidence, suspected
   origin, root-cause certainty (confirmed / probable / possible / undetermined), recoverability, route. A code with
-  several possible causes keeps all of them unless the report itself narrows them (e.g. `company_not_in_candidates`:
-  company named in the cited evidence -> Entity Layer probable; named only elsewhere -> extraction model probable;
-  ambiguous -> the Entity Layer resolves the candidate).
+  several possible causes keeps all of them unless the report itself narrows them (e.g. `company_not_mentioned`:
+  an alias known but not valid at the publication date -> reference data; otherwise -> extraction model).
 - **Routing (D)** gives one primary route and secondary routes; it never changes PASS / REVIEW / REJECT.
 
 | Rule | Primary route | When |
 |---|---|---|
 | P1 | R6 `terminal_reject` | decision REJECT, blocking E5 / not-correctable error, or budget used up |
-| P2 | R3 `upstream_component` | blocking error with an upstream origin (GPU / generation, Entity Layer, reference data, Laya, dates) |
+| P2 | R3 `upstream_component` | blocking error with an upstream origin (GPU / generation, reference data, Laya, dates) |
 | P3 | R3 `upstream_component` | incomplete evaluation, or the article text is missing |
 | P4 | R1 `loop1_correction` | every blocking error model-correctable, evidence available, budget left, model can correct |
 | P4b | R3 `upstream_component` | as P4, but the originating model has no correction capability (Laya) |
@@ -473,8 +485,8 @@ flowchart TD
   D -->|PASS| L2["Level 2 (disagreement flag when labels differ)"]
   D -->|fatal integrity error| RJ["REJECT at once, audited"]
   D -->|REVIEW| T["One ticket with all findings; each names its component"]
-  T --> J["JAIS"] & Y["Laya"] & N["Entity Layer"] & M["Data / temporal alignment"]
-  J & Y & N & M --> Q{"Correction received?"}
+  T --> J["JAIS"] & Y["Laya"] & M["Data / temporal alignment"]
+  J & Y & M --> Q{"Correction received?"}
   Q -->|no answer, timeout, failure, repeated answer| P["PENDING, no attempt counted"] --> Q
   Q -->|yes: attempt + 1| E["Whole article through G1-G8 again"]
   E -->|PASS| L2
@@ -487,9 +499,10 @@ flowchart TD
   restart never resets it. The first PASS ends the loop; attempts are never compared or voted on.
 - **Not an attempt:** no answer, `FAILED`, `UNRESOLVED`, timeout, an answer that changes nothing without inference, a repeated
   answer, a refused answer (other model, other article, later information, human verdict).
-- **Destinations** (`responsible_component` of a finding): `jais`, `laya`, `entity_layer`, `data_temporal_alignment`;
+- **Destinations** (`responsible_component` of a finding): `jais`, `laya`, `data_temporal_alignment` (dates and
+  reference data);
   `evaluation_layer` only for an unknown code.
-- **Laya, Entity Layer and data** have no automatic receiver. Their tickets stay PENDING. When a new input file brings a
+- **Laya and data** have no automatic receiver. Their tickets stay PENDING. When a new input file brings a
   changed record of that component, its first evaluation is counted as one attempt.
 - **Validation of an answer.** A correction that changes an event without a finding, or adds a new blocking finding, is a
   completed attempt but is not accepted: the last accepted prediction stays.
@@ -514,7 +527,7 @@ Configuration: `feedback_layer.loop2`.
 - **Evidence status (v1.2).** `rule_confirmed_errors` (a rule shows the error; still not verified by a person),
   `unverified_suspicions` or `mixed`. `observations` lists flags, missing metadata and compatibility notes
   (`legacy_*`, one aggregated line each) apart from patterns; they never reach G or H.
-- **Improvement routing.** infrastructure (generation / GPU / input length), entity layer, reference data, upstream
+- **Improvement routing.** infrastructure (generation / GPU / input length), reference data, upstream
   model owner (Laya), evaluation layer (unknown codes), monitoring only (low confidence, or a root
   cause that is not established), Component G (model-fixable, G not yet tried), Component H
   (after G was tried and rejected; blocked unless the pattern is verified and verified training data exist), G + H.

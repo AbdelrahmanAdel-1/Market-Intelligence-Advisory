@@ -10,7 +10,7 @@ REVIEW or REJECT unit is never promoted here; only a corrected prediction that p
 Primary-route priority (first rule that applies wins; documented in docs/nlp/evaluation_layer/README.md):
   P1 terminal_reject      decision REJECT, or a blocking terminal / unrecoverable error (E5, not correctable), or
                           any blocking finding (error or uncertainty) with the correction budget used up
-  P2 upstream_component   a blocking finding whose origin is upstream (generation infrastructure, Entity Layer,
+  P2 upstream_component   a blocking finding whose origin is upstream (generation infrastructure,
                           reference data, Laya, data and temporal alignment): that component corrects first
   P3 upstream_component   an incomplete evaluation without errors, or no article text to correct from: the owner of the
                           missing input supplies it

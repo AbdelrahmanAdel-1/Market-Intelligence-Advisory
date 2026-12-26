@@ -9,9 +9,13 @@ Supported (never blocking)
   alias_in_article     a short or ambiguous reference alias, defined by the article itself (next to, or part of, a
                        verified name of the same company in the same article)
   shortened_name       the first words of a verified name that the same article gives in full
-  contextual           "the company", "the general assembly", ... in an article whose headline names the company
+  contextual           "the company", "the general assembly", ... in an article whose headline names the company, or
+                       opening a quote whose preceding sentence names the assigned company and no other one
+  multi_company        "the company" and a named counterparty in a contract or transaction, in an article whose
+                       headline names both of them
 Not supported (blocking)
   other_company        another known company is named and the assigned one is not                      -> error
+  shared_story         the same, but the headline names the assigned company too: its role is not clear -> uncertainty
   market_wide          market, index or sector news without a reference to the company                -> uncertainty
   insufficient         nothing in the evidence identifies the company                                 -> uncertainty
   subsidiary_or_parent only a differently named entity of the group ("<name> <excluded suffix>")      -> uncertainty
@@ -25,10 +29,12 @@ from typing import Any
 
 from .company_mentions import MentionMatcher, _starts_with, fold
 
-SUPPORTED = ("explicit", "alias_in_article", "shortened_name", "contextual")
-ERROR_CODES = {"other_company": "evidence_names_other_company", "market_wide": "evidence_target_unverified",
+SUPPORTED = ("explicit", "alias_in_article", "shortened_name", "contextual", "multi_company")
+ERROR_CODES = {"other_company": "evidence_names_other_company", "shared_story": "evidence_target_unverified",
+               "market_wide": "evidence_target_unverified",
                "insufficient": "evidence_target_unverified", "subsidiary_or_parent": "company_reference_ambiguous",
                "ambiguous_reference": "company_reference_ambiguous"}
+OPENING_WORDS = 4             # "the company" must open the quote ("وأوضحت الشركة في بيان") to point backwards
 MIN_SINGLE_TOKEN = 5          # a one-word short form ("ابوقير") must be long and used by one company only
 
 
@@ -113,6 +119,15 @@ def _other_companies(matcher: MentionMatcher, cid: str, text: str, as_of: date |
     return out
 
 
+def _preceding_sentence(article: str, evidence: str) -> str:
+    """The sentence right before the quote in the original article ("" when the quote is not found or opens it)."""
+    squeeze = lambda t: re.sub(r"[ \t\u00a0]+", " ", t)
+    art, ev = squeeze(article), squeeze(evidence).strip()
+    k = art.find(ev)
+    parts = [p for p in re.split(r"[.!?؟\n]+(?=\s|$)", art[:k]) if p.strip()] if ev and k > 0 else []
+    return parts[-1] if parts else ""
+
+
 def classify_evidence(matcher: MentionMatcher, cid: str, evidence: str, title: str | None, article: str | None,
                       as_of: date | None, rules: dict) -> dict:
     """-> {class, supported, matched, other_companies, headline_names_company, reason}"""
@@ -128,18 +143,32 @@ def classify_evidence(matcher: MentionMatcher, cid: str, evidence: str, title: s
     out.update(matched=form, other_companies=_other_companies(matcher, cid, evidence, as_of))
     if weak in SUPPORTED:
         return {**out, "class": weak, "reason": f"the evidence uses '{form}', which the article ties to the company"}
-    in_title = matcher.match(cid, "", title, as_of)["grounded"] or \
-        _weak_own_name(matcher, cid, title, article, as_of, nouns)[0] in SUPPORTED
+    names_it = lambda text: matcher.match(cid, "", text, as_of)["grounded"] or \
+        _weak_own_name(matcher, cid, text, article, as_of, nouns)[0] in SUPPORTED
+    in_title = names_it(title)
     out["headline_names_company"] = in_title
     fev = fold(evidence)
     noun = _phrase(fev, nouns)
+    others_in_title = {o["company_id"] for o in _other_companies(matcher, cid, title, as_of)}
+    opens_with_noun = _phrase(" ".join(fev.split()[:OPENING_WORDS]), nouns)
+    before = _preceding_sentence(article, evidence) if opens_with_noun else ""
+    deal = _phrase(fev, [fold(x) for x in rules.get("transaction_terms") or []])
     names = ", ".join(f"{o['company_id']} ('{o['alias']}')" for o in out["other_companies"])
     if weak == "subsidiary_or_parent":
         cls, why = weak, (f"the evidence names '{form}' only as part of a differently named group entity: whether the "
                           "event concerns the assigned company is not established")
-    elif noun and in_title and not _other_companies(matcher, cid, title, as_of):
+    elif noun and in_title and not others_in_title:
         return {**out, "class": "contextual", "matched": noun,
                 "reason": f"'{noun}' in the evidence refers to the company named in the headline"}
+    elif before and not out["other_companies"] and names_it(before) and not _other_companies(matcher, cid, before, as_of):
+        return {**out, "class": "contextual", "matched": opens_with_noun,
+                "reason": f"'{opens_with_noun}' opens the evidence and refers to the company named in the sentence before it"}
+    elif noun and deal and in_title and others_in_title & {o["company_id"] for o in out["other_companies"]}:
+        return {**out, "class": "multi_company", "matched": noun,
+                "reason": f"'{noun}' and {names} are the two sides of one transaction ('{deal}') that the headline names"}
+    elif out["other_companies"] and in_title:
+        cls, why = "shared_story", (f"the evidence names {names}; the headline also names the assigned company, but the "
+                                    "evidence does not show its part in this event")
     elif out["other_companies"]:
         cls, why = "other_company", f"the evidence names {names} and does not name the assigned company"
     elif weak:

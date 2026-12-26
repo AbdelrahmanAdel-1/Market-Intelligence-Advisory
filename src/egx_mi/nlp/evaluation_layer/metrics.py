@@ -185,11 +185,11 @@ def label_free_metrics(reports: list[GuardrailEvaluationReport], n_input_article
         "company_target_validation": {**{k: g2[k] for k in ("eligible", "evaluated", "passed", "failed",
                                                             "not_evaluated")},
                                       "rate": ratio(g2["passed"], g2["evaluated"]),
-                                     "note": "overall G2 company path: ID format + resolution + candidates + master + "
+                                     "note": "overall G2 company path: ID format + resolution + PoC universe + master + "
                                              "entity mention"},
         "entity_grounding": {name: _subcheck(company, name) for name in
                              ("company_id_format", "company_resolution", "historical_alias_resolution",
-                              "company_master", "entity_layer_candidates", "entity_mention")},
+                              "company_master", "poc_universe", "entity_mention")},
         "evidence_grounding": {"evaluated": g3["evaluated"], "not_evaluated": g3["not_evaluated"],
                                "levels": dict(levels), "grounding_rate": ratio(g3["passed"], g3["evaluated"]),
                                "exact_match_rate": ratio(levels.get("exact", 0), g3["evaluated"]),

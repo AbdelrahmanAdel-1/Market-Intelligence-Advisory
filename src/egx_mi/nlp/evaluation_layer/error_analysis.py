@@ -24,7 +24,7 @@ from typing import Any
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
 from egx_mi.nlp.evaluation_layer.contracts import UNCERTAIN
 
-ANALYSIS_VERSION = "error-analysis-v1.3.0"
+ANALYSIS_VERSION = "error-analysis-v1.8.0"
 PIPELINE_OWNER = "extraction pipeline owner (JAIS)"
 CERTAINTY = ("confirmed", "probable", "possible", "undetermined")
 ACTIONS = {
@@ -114,26 +114,6 @@ def _narrow(code: str, entry: dict, rep: dict, envelope: dict | None) -> tuple[s
             ["done_reason == length"]
     g2 = _result(rep, "G2")
     mention = (g2.get("details") or {}).get("mention") or {}
-    g2_flags = set(g2.get("flags") or [])
-    if code == "company_not_in_candidates":
-        st, loc = mention.get("status"), mention.get("location")
-        if ((g2.get("details") or {}).get("checks") or {}).get("company_id_format") == "fail":
-            ev.append("the company_id itself is not a canonical identifier: the candidate check fails as a consequence")
-            return "originating_model", "confirmed", [], tx.LOOP1, ev
-        ev.append(f"G2 mention status={st}, location={loc}, alias={mention.get('matched_alias')}")
-        if st == "grounded" and "company_not_named_in_evidence" not in g2_flags:
-            ev.append("the company is named in the cited evidence, but the Entity Layer did not propose it")
-            return "entity_layer", "probable", ["originating_model", "reference_data", "attribution_policy"], \
-                tx.UPSTREAM, ev
-        if st == "grounded":
-            ev.append("the company is named elsewhere in the article, not in the cited evidence")
-            return "originating_model", "probable", ["entity_layer", "attribution_policy"], tx.LOOP1, ev
-        if st == "not_found" and not mention.get("context_failed") and not mention.get("ambiguous_aliases") \
-                and not mention.get("historical_invalid_aliases"):
-            ev.append("the company is neither a candidate nor named in the article in any form")
-            return "originating_model", "probable", ["reference_data"], tx.LOOP1, ev
-        ev.append("whether the company belongs to this article is a candidate question: the Entity Layer resolves it")
-        return "entity_layer", "undetermined", ["originating_model", "reference_data", "attribution_policy"], tx.UPSTREAM, ev
     if code == "company_not_mentioned":
         st = mention.get("status")
         ctx_failed = [c.get("alias") for c in mention.get("context_failed") or [] if isinstance(c, dict)]

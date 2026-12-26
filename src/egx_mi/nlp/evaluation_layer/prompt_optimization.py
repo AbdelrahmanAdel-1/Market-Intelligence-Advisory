@@ -33,13 +33,13 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                         "paraphrase; add a negative example",
         "benefit": "fewer evidence (E3) failures",
         "risks": "the model may cite shorter, less informative spans"},
-    "recurring_candidate_omission": {
+    "recurring_company_outside_universe": {
         "component": "company attribution instructions",
-        "problem": "the model attributes companies that are not Entity Layer candidates",
-        "modification": "list the Entity Layer candidates explicitly and instruct the model to attribute only to them "
-                        "or to return no event",
+        "problem": "the model attributes companies outside the PoC universe",
+        "modification": "give the complete PoC universe with every article, state that it is the same list each time and "
+                        "not a hint of relevance, and accept only its canonical company_id values",
         "benefit": "fewer attribution (E2) errors",
-        "risks": "genuine companies missed by the Entity Layer are dropped (they remain an Entity Layer issue)"},
+        "risks": "longer prompt; the model may link a listed company that the article does not support"},
     "recurring_alias_failure": {
         "component": "company attribution instructions",
         "problem": "attributed companies are not named in the article",
@@ -116,7 +116,7 @@ def evaluate_candidate(registry: VersionRegistry, proposal: dict, *, run_version
     mb = compute_metrics(rb.get("reports"), outcomes=rb.get("outcomes"), comparisons=rb.get("comparisons"), labels=labels)
     mc = compute_metrics(rc.get("reports"), outcomes=rc.get("outcomes"), comparisons=rc.get("comparisons"), labels=labels)
     target = {"recurring_structural_failure": ("model_error_rate",), "recurring_evidence_failure": ("evidence_failure_rate",),
-              "recurring_candidate_omission": ("entity_attribution_error_rate",),
+              "recurring_company_outside_universe": ("entity_attribution_error_rate",),
               "recurring_alias_failure": ("entity_attribution_error_rate",)}.get(proposal["pattern_key"].split("|")[0],
                                                                                  ("macro_f1",))
     decision = decide_release(mb, mc, val, policy, target_metrics=target, evaluation_kind=evaluation_kind)

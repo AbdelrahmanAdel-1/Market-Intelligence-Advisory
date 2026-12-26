@@ -73,6 +73,12 @@ NO_EVENT = {"generation_status": "success", "pipeline_completeness": {
     "status": "complete", "candidate_events": 0, "emitted_events": 0, "dropped": []}}
 
 
+def with_universe(cfg, *extra):
+    """The PoC universe plus invented test companies."""
+    cfg["guardrails"]["G2_target_grounding"]["poc_company_universe"] += [{"company_id": c, "ticker": "TEST"} for c in extra]
+    return cfg
+
+
 def without_evidence_attribution(cfg):
     """Tests of other rules whose second evidence passage does not name the company."""
     cfg["guardrails"]["G2_target_grounding"]["evidence_attribution"]["enabled"] = False

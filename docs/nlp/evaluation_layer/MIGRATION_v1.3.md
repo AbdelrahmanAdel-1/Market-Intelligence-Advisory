@@ -1,5 +1,7 @@
 # Migration from v1.2 to v1.3
 
+Historical. `resolve_entity_candidates` below was removed in v1.8 ([MIGRATION_v1.4.md](MIGRATION_v1.4.md)).
+
 Decisions do not change. `config_version` is `...-v1.3.0-...`: evaluate into a new repository, as for every version.
 
 ## Seven routes to two paths

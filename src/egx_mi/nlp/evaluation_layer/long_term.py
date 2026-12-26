@@ -24,7 +24,7 @@ LIST_FILTERS = {"guardrail": "responsible_guardrails", "error_category": "error_
 # without comparing versions: see ``_version_view``.
 ROOT_CAUSES = {
     "originating_model": "model_behavior_or_prompt_instructions", "laya_model": "model_behavior_or_prompt_instructions",
-    "entity_layer": "entity_recognition", "reference_data": "missing_reference_data",
+    "reference_data": "missing_reference_data",
     "record_integration": "generation_metadata", "generation_infrastructure": "infrastructure",
     "attribution": "pipeline_logic", "data_source": "pipeline_logic", "correction_provider": "infrastructure",
 }
