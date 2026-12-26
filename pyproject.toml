@@ -23,7 +23,11 @@ nlp = ["transformers", "torch"]
 dev = ["pytest", "ruff"]
 # Read-only API for the dashboard. Newest releases that still support Python 3.10.
 api = ["fastapi==0.162.5", "uvicorn==0.54.0", "pydantic>=2.11", "httpx==0.29.0"]
-all = ["egx_mi[model,qlib,scrape,nlp,dev]"]
+# Evaluation Layer (guardrails): its HTTP API and the Excel report every batch run writes by default.
+evaluation = ["egx_mi[api]", "openpyxl==3.1.5"]
+# Its tests also validate JSON schemas (jsonschema >= 4.18 for `referencing`).
+evaluation-test = ["egx_mi[evaluation]", "jsonschema>=4.18"]
+all = ["egx_mi[model,qlib,scrape,nlp,evaluation-test,dev]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
