@@ -34,7 +34,7 @@ STATUS_MAP = {S.PASS.value: "PASSED", S.FAIL.value: "FAILED", S.FLAG.value: "WAR
 INCOMPLETE = "mandatory_guardrail_not_evaluated"
 GUARDRAIL_CATEGORY = {"G1": "E1", "G2": "E2", "G3": "E3", "G4": "E3", "G5": "E3", "G6": "E4", "G7": "E5", "G8": "E5"}
 
-# The seven v1.2 routes -> v1.3 (docs/nlp/evaluation_layer/MIGRATION_v1.3.md)
+# The seven v1.2 routes -> v1.3 (docs/nlp/evaluation_layer/MIGRATION.md)
 MIGRATION = {
     tx.LOOP1: {"v1_2": "R1", "path": us.IMMEDIATE, "becomes": "action type same_model_correction"},
     tx.DETERMINISTIC: {"v1_2": "R2", "path": None, "becomes": "processing step of Record Integration on PASS units"},

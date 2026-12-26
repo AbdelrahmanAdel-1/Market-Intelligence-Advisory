@@ -489,9 +489,6 @@ def explain_disagreement(packet, pol, lay, stable: bool, ctx: dict) -> dict | No
     return None
 
 
-CROSS_SCOPE_POLICIES = ("review", "context", "advisory", "flag")
-
-
 def classify_disagreement(event_sentiment, article_sentiment) -> str:
     """none | neutral_vs_directional | opposite_direction: event-company label (JAIS) next to the article label (Laya).
     A description, not a finding: NLP Level 2 processes the difference."""

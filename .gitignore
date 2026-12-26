@@ -24,3 +24,17 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# tool caches
+.mypy_cache/
+.ruff_cache/
+
+# Evaluation Layer runs, stores (full article text) and model weights
+evaluation_runs/
+*.tickets.jsonl
+level2_input.jsonl
+level2_approved_articles.*
+nlp_level1_correction_feedback.json
+*.safetensors
+*.ckpt
+*.gguf

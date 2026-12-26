@@ -19,7 +19,6 @@ from .contracts import MISSING_INFORMATION, UNCERTAIN
 from .error_analysis import analyze_completeness
 
 GENERATION_STATUSES = ("success", "failed", "unknown")
-EMPTY_STATES = ("success_empty", "complete_event_loss", "failed_generation", "empty_unverified")
 METADATA_FIELDS = ("generation_status", "model_version", "prompt_version", "pipeline_completeness")
 
 

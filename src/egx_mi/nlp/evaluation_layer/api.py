@@ -102,7 +102,7 @@ class EvaluateResponse(BaseModel):
 class RouteResponse(BaseModel):
     article_id: str
     attempts_used: int
-    routes: list[dict] = Field(description="internal action per unit (v1.2 names, see MIGRATION_v1.3.md)")
+    routes: list[dict] = Field(description="internal action per unit (v1.2 names, see MIGRATION.md)")
     article_decision: str | None = None
     branch: str | None = Field(default=None, description="level_2 | feedback | blocked_and_audited")
     evaluation_feedback: dict | None = Field(default=None, description="Schema 02; null for PASS and REJECT")

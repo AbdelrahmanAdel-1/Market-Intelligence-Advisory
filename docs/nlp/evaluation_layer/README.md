@@ -1,8 +1,7 @@
-# Evaluation & Feedback Layer (v1.8, Direct-only PoC)
+# Evaluation & Feedback Layer (v1.9, Direct-only PoC)
 
 Feedback architecture, the four schemas and the two feedback paths: [UNIFIED_FEEDBACK.md](UNIFIED_FEEDBACK.md); old
-routes and interfaces: [MIGRATION_v1.3.md](MIGRATION_v1.3.md); removal of the candidate stage and schemas 1.4:
-[MIGRATION_v1.4.md](MIGRATION_v1.4.md). Contracts for the other teams, storage and the PostgreSQL
+routes and interfaces, removal of the candidate stage and schemas 1.4: [MIGRATION.md](MIGRATION.md). Contracts for the other teams, storage and the PostgreSQL
 proposal: [INTEGRATION.md](INTEGRATION.md).
 
 The layer sits between NLP Level 1 and NLP Level 2. It evaluates **Direct Financial News only**; Indirect News is
@@ -433,7 +432,7 @@ and no prediction is changed. G4 reads the evidence only when the labels differ:
 ## Feedback Layer and Loop 1 (v0.9)
 
 v1.3: these modules are the internal engine of the Immediate Correction path; the route names below are internal action
-names (see MIGRATION_v1.3.md).
+names (see MIGRATION.md).
 
 Architecture Figure 3, B + D. Modules: `taxonomy.py`, `error_analysis.py` (B), `routing.py` (D), `feedback.py`,
 `correction.py`, `loop1.py`, `feedback_repository.py`. Configuration: `feedback_layer` and `decision`.
@@ -661,8 +660,7 @@ complete ticket (elsewhere `<redacted>`). The service binds
   - The 13 PoC articles concerned carry `published_after_session_close`.
 - **Data team.** Supply the alias reference, the Company Master resolver and the trading calendar, plus the verified
   holiday list.
-  - The v0.7 reference files and the proposed corrections are handed off outside the repository
-    (`final_reference_data_handoff/README_HANDOFF.md`).
+  - The v0.7 reference files and the proposed corrections are handed off outside the repository.
   - Do not replace the database alias table with the curated file; add the verified rows.
 
 ## Assumptions that need confirmation
@@ -711,8 +709,10 @@ pytest -q tests/nlp/evaluation_layer
 `test_auto_correction.py` covers v1.7 with mock corrections: no human route, destinations, the two-attempt limit, answers that
 are no attempt, article rejection and protection, restart. `test_unified_feedback.py` covers v1.3 with mock responses: the schemas, the three branches, tickets, responses with and
 without inference, attempt limits, persistence, long-term patterns, G / H input, API and batch equality.
-`test_conservative_validation.py` covers the v1.2 rules (46 synthetic or shortened real cases with decisions fixed in
-advance, release protection, Loop 1, Loop 2, API). `test_stabilization.py` covers corrections reaching Level 2, restart and replay, retrieval and API / batch equality.
+`test_evidence_and_article_release.py` covers the v1.2 rules (46 synthetic or shortened real cases with decisions fixed in
+advance, release protection, Loop 1, Loop 2, API). `test_correction_persistence.py` covers corrections reaching Level 2, restart and replay, retrieval and API / batch equality.
+`test_contextual_attribution.py` covers the v1.9 G2 context rules and market lists. `test_g4_cross_signal.py`, `test_g4_policies.py` and
+`test_g4_advisory.py` cover G4. `test_external_contracts.py` covers the two external output contracts.
 The other tests live in `test_evaluation_layer.py`, with one class per area:
 
 | Class | Covers |

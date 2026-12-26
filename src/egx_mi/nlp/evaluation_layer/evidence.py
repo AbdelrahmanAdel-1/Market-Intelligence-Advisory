@@ -32,7 +32,6 @@ from typing import Optional
 
 EXACT, NORMALIZED, LOOSE, SEGMENTED, APPROXIMATE, NOT_FOUND, CANNOT_EVALUATE = (
     "exact", "normalized", "loose", "segmented", "approximate", "not_found", "cannot_evaluate")
-LEVELS = (EXACT, NORMALIZED, LOOSE, SEGMENTED, APPROXIMATE, NOT_FOUND, CANNOT_EVALUATE)
 _ELLIPSIS = re.compile(r"\s*(?:\.{2,}|…)\s*")
 
 _CONTROLS = re.compile("[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00ad]")

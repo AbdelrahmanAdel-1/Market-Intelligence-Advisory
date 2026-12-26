@@ -26,7 +26,6 @@ from egx_mi.nlp.evaluation_layer.contracts import UNCERTAIN
 
 ANALYSIS_VERSION = "error-analysis-v1.8.0"
 PIPELINE_OWNER = "extraction pipeline owner (JAIS)"
-CERTAINTY = ("confirmed", "probable", "possible", "undetermined")
 ACTIONS = {
     tx.LOOP1: "re-examine the cited evidence and the article with the originating model; return a complete output",
     tx.UPSTREAM: "fix in the responsible upstream component, then re-run the prediction",

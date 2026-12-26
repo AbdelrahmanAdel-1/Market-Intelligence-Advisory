@@ -3,7 +3,7 @@
  "info": {
   "title": "EGX Insight — Evaluation & Feedback Layer",
   "description": "G1–G8 evaluation with one unified guardrail output. PASS goes to Level 2, REJECT is blocked and audited, REVIEW enters the feedback workflow with exactly two paths: Immediate Correction (tickets for NLP Level 1) and Long-term Improvement (records, patterns, Components G and H). No endpoint runs inference or training.",
-  "version": "1.3.0"
+  "version": "1.9.0"
  },
  "paths": {
   "/health": {
@@ -3070,7 +3070,7 @@
       },
       "type": "array",
       "title": "Routes",
-      "description": "internal action per unit (v1.2 names, see MIGRATION_v1.3.md)"
+      "description": "internal action per unit (v1.2 names, see MIGRATION.md)"
      },
      "article_decision": {
       "anyOf": [

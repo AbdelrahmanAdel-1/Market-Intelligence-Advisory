@@ -1,7 +1,7 @@
 # Unified feedback architecture (schemas 1.4)
 
 One structure for every guardrail result, one feedback object per REVIEW article, exactly two feedback paths. Guardrail
-rules, thresholds and decisions are those of v1.2. The correction loop is that of v1.7 (README, *Automatic correction loop*). Mapping of the seven old routes: [MIGRATION_v1.3.md](MIGRATION_v1.3.md); changes of schema 1.4: [MIGRATION_v1.4.md](MIGRATION_v1.4.md).
+rules, thresholds and decisions are those of v1.2. The correction loop is that of v1.7 (README, *Automatic correction loop*). Mapping of the seven old routes and changes of schema 1.4: [MIGRATION.md](MIGRATION.md).
 
 ```mermaid
 flowchart TD

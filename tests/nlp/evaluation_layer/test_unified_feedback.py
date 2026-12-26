@@ -19,7 +19,7 @@ from el_helpers import (
     make_event,
     make_laya,
 )
-from test_conservative_validation import laya as laya_with_methods
+from test_evidence_and_article_release import laya as laya_with_methods
 
 from egx_mi.nlp.evaluation_layer import guardrails, long_term
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
@@ -50,7 +50,7 @@ def svc(cfg, ctx):
 
 @pytest.fixture
 def opposite(monkeypatch, cfg):
-    """A stable, directly comparable Laya record of the opposite direction (as in test_conservative_validation), under
+    """A stable, directly comparable Laya record of the opposite direction (as in test_evidence_and_article_release), under
     the strict policy: an uncertainty about the extraction model's direction."""
     cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "review"
     real = guardrails.laya_diagnostics

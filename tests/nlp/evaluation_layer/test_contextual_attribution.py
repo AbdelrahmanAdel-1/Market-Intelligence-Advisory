@@ -4,9 +4,9 @@
 and were not used to change a rule."""
 import pytest
 
-from test_conservative_validation import (A_NEWS, CID, HERMES, OTHER, P_NEWS, PALM, ROUNDUP, TE, UNCERTAIN_T,
+from test_evidence_and_article_release import (A_NEWS, CID, HERMES, OTHER, P_NEWS, PALM, ROUNDUP, TE, UNCERTAIN_T,
                                           codes, evaluate, event)
-from test_conservative_validation import cfg, ctx, matcher  # noqa: F401 (fixtures)
+from test_evidence_and_article_release import cfg, ctx, matcher  # noqa: F401 (fixtures)
 
 T_NEWS = "أعلنت المصرية للاتصالات توقيع اتفاق لمد كابل بحري جديد"
 H_NEWS = "أتمت المجموعة المالية هيرميس القابضة صفقة استحواذ جديدة"

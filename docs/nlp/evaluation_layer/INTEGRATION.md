@@ -1,4 +1,4 @@
-# Integration contracts and storage (v1.8)
+# Integration contracts and storage (v1.9)
 
 Field names are the implemented ones. No field is needed to run the layer, but since v1.2 an **empty** output passes only
 with the completeness metadata of section B. "Operational" = implemented and tested

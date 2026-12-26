@@ -59,8 +59,6 @@ ORIGINS = {
     "record_integration": "Record Integration / pipeline wiring",
     "correction_provider": "the Loop 1 correction call itself",
 }
-RECOVERABILITY = ("model_correctable", "upstream_fix", "policy_decision", "unrecoverable", "not_applicable",
-                  "uncertain")
 
 
 def _rc(origin: str, component: str, why: str) -> dict[str, str]:
