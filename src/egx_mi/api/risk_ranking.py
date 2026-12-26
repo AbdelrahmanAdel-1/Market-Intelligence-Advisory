@@ -21,6 +21,9 @@ from pydantic import BaseModel
 
 # Same label risk_daily writes (not imported: that would pull the model code into the API).
 MODEL_LABEL = "A_quant_only_risk_ranker"
+# The explained models: the price-only ranker in use and the price + sentiment one from the experiment.
+LABELS = {"price": MODEL_LABEL, "sentiment": "B_price_sentiment_risk_ranker"}
+ModelKey = Literal["price", "sentiment"]
 CONNECT_TIMEOUT_SECONDS = 5
 Light = Literal["red", "yellow", "green"]
 
@@ -30,6 +33,15 @@ class Provenance(BaseModel):
     note: str = ("Real results: the price-only risk ranker, run on the POC snapshot of 15 companies. It ranks "
                  "expected price swings over the next 20 sessions, not expected profit or loss.")
     sources: list[str] = ["PostgreSQL: model_runs, predictions"]
+
+
+SENTIMENT = Provenance(note="Real results: the price + sentiment risk ranker from the sentiment experiment (the price "
+                            "ranker plus six Laya features), replayed on its own walk-forward schedule. Tested, not in use.",
+                       sources=["PostgreSQL: model_runs, predictions", "Laya output"])
+
+
+def provenance(model: str) -> Provenance:
+    return SENTIMENT if model == "sentiment" else Provenance()
 
 
 class PeriodResult(BaseModel):
@@ -76,7 +88,7 @@ class ExplainGroup(BaseModel):
 class ExplainFeature(BaseModel):
     id: str
     label: str
-    unit: Literal["pct", "egp"]
+    unit: Literal["pct", "egp", "num", "count"]
     group: str
     size: float  # average size of the push, in score units
 
@@ -84,9 +96,9 @@ class ExplainFeature(BaseModel):
 class Push(BaseModel):
     feature: str
     push: float  # added to the score, compared with that day's average company
-    place: int  # 1 = highest value among the companies that day
-    value: float
-    median: float  # of the companies that day
+    place: int | None  # 1 = highest value among the companies that day; None when there is no value (no news)
+    value: float | None
+    median: float | None  # of the companies that day
 
 
 class Note(BaseModel):
@@ -155,15 +167,15 @@ def _period(raw: dict) -> PeriodResult:
 
 
 @router.get("")
-def summary(conn: Connection) -> SummaryEnvelope:
+def summary(conn: Connection, model: ModelKey = "price") -> SummaryEnvelope:
     run = conn.execute(
         "SELECT run_id, metrics, config->'horizon_sessions' AS horizon, config->'large_fall' AS large_fall "
-        "FROM model_runs WHERE model_label = %s ORDER BY run_id DESC LIMIT 1", (MODEL_LABEL,)).fetchone()
+        "FROM model_runs WHERE model_label = %s ORDER BY run_id DESC LIMIT 1", (LABELS[model],)).fetchone()
     if run is None:
         raise HTTPException(status_code=404, detail="No risk ranking is loaded.")
     dates = conn.execute("SELECT DISTINCT trade_date FROM predictions WHERE run_id = %s ORDER BY trade_date",
                          (run["run_id"],)).fetchall()
-    return SummaryEnvelope(provenance=Provenance(), data=RiskSummary(
+    return SummaryEnvelope(provenance=provenance(model), data=RiskSummary(
         dates=[d["trade_date"] for d in dates], horizonSessions=run["horizon"], largeFall=run["large_fall"],
         development=_period(run["metrics"]["development"]), finalTest=_period(run["metrics"]["final_test"])))
 
@@ -189,7 +201,7 @@ def day(date: dt.date, conn: Connection) -> DayEnvelope:
 
 
 @router.get("/{date}/explanation")
-def explanation(date: dt.date, conn: Connection) -> ExplanationEnvelope:
+def explanation(date: dt.date, conn: Connection, model: ModelKey = "price") -> ExplanationEnvelope:
     rows = conn.execute(
         """
         WITH run AS (SELECT run_id, config->'explain' AS explain, config->'days'->%(key)s AS details
@@ -197,10 +209,10 @@ def explanation(date: dt.date, conn: Connection) -> ExplanationEnvelope:
         SELECT p.rank, p.score, p.score - avg(p.score) OVER () AS from_average,
                run.explain, run.details->p.company_id AS d
         FROM run JOIN predictions p USING (run_id) WHERE p.trade_date = %(date)s ORDER BY p.rank
-        """, {"key": date.isoformat(), "label": MODEL_LABEL, "date": date}).fetchall()
+        """, {"key": date.isoformat(), "label": LABELS[model], "date": date}).fetchall()
     if not rows or rows[0]["explain"] is None:
         raise HTTPException(status_code=404, detail=f"No explanation for {date}.")
-    return ExplanationEnvelope(provenance=Provenance(), data=RiskExplanation(
+    return ExplanationEnvelope(provenance=provenance(model), data=RiskExplanation(
         date=date, **rows[0]["explain"], companies=[CompanyExplanation(
             rank=r["rank"], light=light_for(r["rank"], len(rows)), ticker=r["d"]["ticker"], reason=r["d"]["reason"],
                 evidence=r["d"]["evidence"],
@@ -214,12 +226,14 @@ def create_app(dsn: str | None = None) -> FastAPI:
     if dsn is None:
         from egx_mi.config import pg_dsn
         dsn = pg_dsn()
+    from egx_mi.api.companies import router as companies_router
     from egx_mi.api.news_analysis import router as news_router
 
     app = FastAPI(title="EGX risk ranking API", version="1")
     app.state.dsn = dsn
     app.include_router(router)
     app.include_router(news_router)
+    app.include_router(companies_router)
 
     @app.exception_handler(psycopg.OperationalError)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:

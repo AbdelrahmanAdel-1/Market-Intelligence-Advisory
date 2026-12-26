@@ -8,13 +8,28 @@ function SponsorLogo() {
   return (
     <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
       Co-supervised by
-      <Image src={finairaLight} alt="Finaira" height={18} className="h-[18px] w-auto opacity-70 dark:hidden" />
-      <Image src={finairaDark} alt="Finaira" height={18} className="hidden h-[18px] w-auto opacity-70 dark:block" />
+      <Image src={finairaLight} alt="Finaira" width={83} height={18} className="opacity-70 dark:hidden" />
+      <Image src={finairaDark} alt="Finaira" width={83} height={18} className="hidden opacity-70 dark:block" />
     </span>
   );
 }
 
-export function Footer() {
+/**
+ * `standalone` is for the sign-in and sign-up pages: no "Data notes" link (those pages are outside the
+ * app), in the normal flow instead of sticky, and on phones the two parts stack, centred.
+ * The dashboard uses the default and is unchanged.
+ */
+export function Footer({ standalone = false }: { standalone?: boolean }) {
+  if (standalone) {
+    return (
+      <footer className="flex flex-col items-center gap-2 border-t border-border px-4 py-3 text-center text-[12px] text-muted-foreground sm:flex-row sm:justify-between sm:px-6 sm:text-left">
+        <p>
+          Market Intelligence &amp; Advisory, a graduation project by the <span className="font-semibold text-text-2">NexaForge team</span>
+        </p>
+        <SponsorLogo />
+      </footer>
+    );
+  }
   return (
     // Sticky to the bottom of the viewport on every page: always visible, and it still sits in the
     // normal flow, so it never hides the end of the page. On phones the project line is dropped to save space.

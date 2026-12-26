@@ -7,8 +7,9 @@ import { RiskLightTag } from "@/components/risk-ranking/risk-light";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getRiskExplanation, getRiskSummary } from "@/lib/data";
-import type { RiskExplanation, RiskLight } from "@/lib/data";
-import { egp, num, pct, session } from "@/lib/format";
+import type { ExplainedModel, RiskExplanation, RiskLight } from "@/lib/data";
+import { DASH, egp, int, num, pct, session } from "@/lib/format";
+import { MODEL_PARAM, MODELS } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
 type Company = RiskExplanation["companies"][number];
@@ -23,7 +24,22 @@ const VERDICT: Record<RiskLight, string> = {
   green: "Low risk. Expect smaller price swings than most peers over the next 20 sessions. It can still fall.",
 };
 
-const value = (unit: "pct" | "egp", v: number) => (unit === "egp" ? (v >= 1e6 ? `${egp(v / 1e6, 1)}m` : `${egp(v / 1e3, 0)}k`) : pct(v));
+type Unit = RiskExplanation["features"][number]["unit"];
+/** A measure in its own unit; null (a news measure on a day without news) reads as a dash, never as zero. */
+const value = (unit: Unit, v: number | null) => {
+  if (v == null) return DASH;
+  if (unit === "egp") return v >= 1e6 ? `${egp(v / 1e6, 1)}m` : `${egp(v / 1e3, 0)}k`;
+  if (unit === "count") return int(v);
+  if (unit === "num") return num(v, 2, true);
+  return pct(v);
+};
+const standing = (place: number | null, total: number) => (place == null ? DASH : `${place} of ${total}`);
+
+/** What each model is fed, said once for the "what drives the model" footnote. */
+const INPUTS: Record<ExplainedModel, string> = {
+  price: "The model uses prices and trading only, no news.",
+  sentiment: "The model uses prices and trading plus six measures of the tone of the news, from Laya.",
+};
 
 const groupPush = (c: Company, ex: RiskExplanation, group: string) => {
   const ids = new Set(ex.features.filter((f) => f.group === group).map((f) => f.id));
@@ -40,12 +56,12 @@ const directionLegend = (
 );
 
 /** Explains the real, price-only risk ranker. It is linear, so every push is exact, not estimated. */
-export async function RiskExplain({ date, ticker }: { date?: string; ticker?: string }) {
-  const summary = await getRiskSummary();
+export async function RiskExplain({ model = "price", date, ticker }: { model?: ExplainedModel; date?: string; ticker?: string }) {
+  const summary = await getRiskSummary(model);
   if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;
   const { dates } = summary.data;
   const { index, current } = pickDate(date, dates);
-  const result = await getRiskExplanation(current);
+  const result = await getRiskExplanation(current, model);
   if (!result.ok) return <RiskUnavailable problem={result.problem} />;
 
   const ex = result.data;
@@ -56,15 +72,18 @@ export async function RiskExplain({ date, ticker }: { date?: string; ticker?: st
   const main = groups.reduce((a, b) => (b.push * direction > a.push * direction ? b : a));
   const top = ex.groups.reduce((a, b) => (b.share > a.share ? b : a));
   const feature = new Map(ex.features.map((f) => [f.id, f]));
+  const view = MODEL_PARAM[model];
+  const keep: Record<string, string> = view ? { view, ticker: company.ticker } : { ticker: company.ticker };
+  const rankingHref = `/risk-ranking?${new URLSearchParams(view ? { model: view, date: current } : { date: current })}`;
 
   return (
     <div className="grid grid-cols-12 gap-6">
       <div className="col-span-12 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p className="text-body text-text-2">
-          Explaining the ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
-          <Link href={`/risk-ranking?date=${current}`} className="font-medium text-link hover:underline">See the full ranking</Link>
+          Explaining the {MODELS[model].label.toLowerCase()}&rsquo;s ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
+          <Link href={rankingHref} className="font-medium text-link hover:underline">See the full ranking</Link>
         </p>
-        <DateControls path="/explainability" dates={dates} index={index} keep={{ ticker: company.ticker }} />
+        <DateControls path="/explainability" dates={dates} index={index} keep={keep} />
       </div>
 
       <Panel
@@ -73,7 +92,7 @@ export async function RiskExplain({ date, ticker }: { date?: string; ticker?: st
         title={`${company.ticker} in financial terms: ranked ${company.rank} of ${ex.companies.length} for volatility risk`}
         description="What the model saw on this day, compared with the other companies, and how much each factor moved the risk score."
         provenance={result.provenance}
-        footnote="Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale. This is not investment advice."
+        footnote={`Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale.${model === "sentiment" ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""} This is not investment advice.`}
       >
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
           <RiskLightTag light={company.light} />
@@ -112,7 +131,7 @@ export async function RiskExplain({ date, ticker }: { date?: string; ticker?: st
           <DataTable
             caption={`What pushed the score of ${company.ticker}`}
             head={["Measure", company.ticker, "Peer median", "Standing", "Effect (points)"]}
-            rows={company.pushes.map((p) => [feature.get(p.feature)?.label ?? p.feature, value(feature.get(p.feature)?.unit ?? "pct", p.value), value(feature.get(p.feature)?.unit ?? "pct", p.median), `${p.place} of ${ex.companies.length}`, pts(p.push)])}
+            rows={company.pushes.map((p) => [feature.get(p.feature)?.label ?? p.feature, value(feature.get(p.feature)?.unit ?? "pct", p.value), value(feature.get(p.feature)?.unit ?? "pct", p.median), standing(p.place, ex.companies.length), pts(p.push)])}
           />
         }
         footnote="Read the factor totals in bold first. Several measures capture nearly the same thing, so a single one can point the other way to balance its neighbours."
@@ -133,7 +152,7 @@ export async function RiskExplain({ date, ticker }: { date?: string; ticker?: st
             rows={[...ex.features].sort((a, b) => b.size - a.size).map((f) => [f.label, ex.groups.find((g) => g.id === f.group)?.label ?? f.group, num(f.size * 100, 1)])}
           />
         }
-        footnote={`Share of the total effect per factor, averaged over all ${dates.length} days. The model uses prices and trading only, no news.`}
+        footnote={`Share of the total effect per factor, averaged over all ${dates.length} days. ${INPUTS[model]}`}
       >
         <ul className="flex flex-col gap-4">
           {ex.groups.map((g) => (
@@ -143,7 +162,7 @@ export async function RiskExplain({ date, ticker }: { date?: string; ticker?: st
                 <span className="num font-semibold text-foreground">{pct(g.share, 0)}</span>
               </div>
               <div className="h-3">
-                <div className="h-full rounded-r-[4px]" style={{ width: `${(g.share / top.share) * 100}%`, background: "var(--series-price)" }} />
+                <div className="h-full rounded-r-[4px]" style={{ width: `${(g.share / top.share) * 100}%`, background: g.id === "news" ? "var(--series-news)" : "var(--series-price)" }} />
               </div>
               <p className="mt-1 text-caption text-muted-foreground">{MEANING[g.id]}</p>
             </li>
@@ -158,7 +177,7 @@ export async function RiskExplain({ date, ticker }: { date?: string; ticker?: st
         description="How many points each factor added to or took off the risk score, compared with the average company. Choose a company to see its detail above."
         provenance={result.provenance}
       >
-        <AllCompanies ex={ex} selected={company.ticker} />
+        <AllCompanies ex={ex} selected={company.ticker} view={view} />
       </Panel>
     </div>
   );
@@ -169,6 +188,7 @@ const MEANING: Record<string, string> = {
   recent: "Daily price changes and high-low ranges over the last 5 sessions",
   month: "Daily volatility, downside volatility and the largest one-day move over 10 to 20 sessions",
   trading: "Average daily trading value (EGP) over 20 sessions",
+  news: "Tone of the day's articles from Laya: net tone, negative probability, number of articles, disagreement, change and surprise",
 };
 
 /** Bar from a centre line: right = riskier, left = calmer. */
@@ -217,7 +237,7 @@ function PushBars({ company, ex, groups }: { company: Company; ex: RiskExplanati
                       <TooltipCard title={f.label}>
                         <TooltipRow label={company.ticker} value={value(f.unit, p.value)} />
                         <TooltipRow label="Peer median" value={value(f.unit, p.median)} />
-                        <TooltipRow label="Standing (1 = highest)" value={`${p.place} of ${ex.companies.length}`} />
+                        <TooltipRow label="Standing (1 = highest)" value={standing(p.place, ex.companies.length)} />
                         <TooltipRow label="Effect on the score" value={`${pts(p.push)} points`} />
                       </TooltipCard>
                     </TooltipContent>
@@ -237,7 +257,7 @@ function PushBars({ company, ex, groups }: { company: Company; ex: RiskExplanati
   );
 }
 
-function AllCompanies({ ex, selected }: { ex: RiskExplanation; selected: string }) {
+function AllCompanies({ ex, selected, view }: { ex: RiskExplanation; selected: string; view: string | null }) {
   const rows = ex.companies.map((c) => ({ c, cells: ex.groups.map((g) => groupPush(c, ex, g.id)) }));
   const max = Math.max(...rows.flatMap((r) => r.cells.map(Math.abs))) || 1;
   const th = "px-3 py-2 text-caption font-medium whitespace-nowrap text-muted-foreground";
@@ -260,7 +280,7 @@ function AllCompanies({ ex, selected }: { ex: RiskExplanation; selected: string 
               <td className="num px-3 py-2 font-semibold text-foreground">{c.rank}</td>
               <th scope="row" className="px-3 py-2 text-left">
                 <Link
-                  href={`/explainability?date=${ex.date}&ticker=${c.ticker}#why`}
+                  href={`/explainability?${new URLSearchParams(view ? { view, date: ex.date, ticker: c.ticker } : { date: ex.date, ticker: c.ticker })}#why`}
                   aria-current={c.ticker === selected ? "true" : undefined}
                   className="font-semibold text-link hover:underline"
                 >

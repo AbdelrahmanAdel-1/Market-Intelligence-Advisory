@@ -58,3 +58,39 @@ def test_explanation_lists_each_companys_pushes():
         {"feature": "f", "push": 0.2, "place": 1, "value": 0.04, "median": 0.02}]
     assert data["companies"][0]["notes"] == [{"group": "g", "headline": "H", "evidence": "E"}]
     assert _client([]).get("/v1/risk-ranking/2022-06-22/explanation").status_code == 404
+
+
+def test_sentiment_model_explanation_reads_its_own_run_and_keeps_no_news_empty():
+    seen = []
+    app = api.create_app(dsn="unused")
+    explain = {"groups": [{"id": "news", "label": "News tone (Laya)", "share": 1.0}],
+               "features": [{"id": "net_sentiment", "label": "Net tone", "unit": "num", "group": "news", "size": 0.01}]}
+    rows = [{"rank": i, "score": 0.0, "from_average": 0.0, "explain": explain,
+             "d": {"ticker": f"S{i}", "reason": "r", "evidence": "e", "pushes": {"net_sentiment": [-0.001, None, None, 0.1]},
+                   "notes": {"news": {"headline": "No news this session", "evidence": "E"}}}} for i in range(1, 16)]
+
+    class Conn:
+        def execute(self, sql, params=None):
+            seen.append(params)
+            return FakeResult(rows)
+
+    app.dependency_overrides[api.connection] = lambda: Conn()
+    body = TestClient(app).get("/v1/risk-ranking/2022-06-22/explanation", params={"model": "sentiment"}).json()
+    assert seen[-1]["label"] == api.LABELS["sentiment"]
+    assert body["data"]["companies"][0]["pushes"][0] == {"feature": "net_sentiment", "push": -0.001, "place": None,
+                                                         "value": None, "median": 0.1}
+    assert "price + sentiment" in body["provenance"]["note"]
+    assert TestClient(app).get("/v1/risk-ranking/2022-06-22/explanation", params={"model": "llm"}).status_code == 422
+
+
+def test_news_note_says_no_news_and_reads_the_tone():
+    from egx_mi.models.sentiment_daily import news_note, plain_value, unit
+
+    quiet = news_note({"news_intensity": 0.0, "net_sentiment": float("nan"), "negative_sentiment": float("nan"),
+                       "sentiment_trend": float("nan")}, 0.002)
+    assert quiet["headline"] == "No news this session" and quiet["side"] == 0
+    busy = news_note({"news_intensity": 1.0986, "net_sentiment": -0.5, "negative_sentiment": 0.7,
+                      "sentiment_trend": -0.2}, 0.03)
+    assert busy["headline"] == "Negative news" and busy["side"] == 1 and busy["evidence"].startswith("2 articles")
+    assert plain_value("net_sentiment", float("nan")) is None and plain_value("news_intensity", 1.0986) == 2.0
+    assert unit("news_intensity") == "count" and unit("traded_value_20") == "egp"

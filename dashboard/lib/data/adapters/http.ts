@@ -73,10 +73,14 @@ async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T, quer
 /** Expected failures are values, so the page can say what to start or load. */
 export type RiskResult<T> = ({ ok: true } & Envelope<T>) | { ok: false; problem: "api" | "database" | "empty" };
 
+/** The models whose rankings can be explained day by day. */
+export type ExplainedModel = "price" | "sentiment";
+
 export const httpRisk = {
-  getRiskSummary: () => getRisk("/v1/risk-ranking", S.RiskSummary),
+  getRiskSummary: (model: ExplainedModel = "price") => getRisk("/v1/risk-ranking", S.RiskSummary, { model: model === "price" ? undefined : model }),
   getRiskDay: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}`, S.RiskDay),
-  getRiskExplanation: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}/explanation`, S.RiskExplanation),
+  getRiskExplanation: (date: string, model: ExplainedModel = "price") =>
+    getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}/explanation`, S.RiskExplanation, { model: model === "price" ? undefined : model }),
 };
 
 // ── news analysis ────────────────────────────────────────────────────────────
@@ -91,4 +95,11 @@ export const httpNews = {
   getModelCompareDay: (date: string) => getRisk(`/v1/news-analysis/compare/${encodeURIComponent(date)}`, S.ModelCompareDay),
   getGuardrails: () => getRisk("/v1/news-analysis/guardrails", S.Guardrails),
   getNewsFeed: (q: S.FeedQuery) => getRisk("/v1/news-analysis/feed", S.FeedPage, q),
+};
+
+// ── POC companies: real profile per company, always from the API ─────────────
+export const httpCompanies = {
+  listPocCompanies: () => getRisk("/v1/poc-companies", z.array(S.PocCompany)),
+  getPocDaily: () => getRisk("/v1/poc-companies/daily", S.PocDaily),
+  getPocCompany: (ticker: string) => getRisk(`/v1/poc-companies/${encodeURIComponent(ticker)}`, S.PocCompanyDetail),
 };

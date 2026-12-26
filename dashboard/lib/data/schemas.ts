@@ -570,7 +570,7 @@ export type RiskDay = z.infer<typeof RiskDay>;
 export const RiskExplanation = z.object({
   date: IsoDate,
   groups: z.array(z.object({ id: z.string(), label: z.string(), share: z.number() })),
-  features: z.array(z.object({ id: z.string(), label: z.string(), unit: z.enum(["pct", "egp"]), group: z.string(), size: z.number() })),
+  features: z.array(z.object({ id: z.string(), label: z.string(), unit: z.enum(["pct", "egp", "num", "count"]), group: z.string(), size: z.number() })),
   companies: z.array(
     z.object({
       rank: z.number().int(),
@@ -579,7 +579,8 @@ export const RiskExplanation = z.object({
       reason: z.string(),
       evidence: z.string(),
       fromAverage: z.number(),
-      pushes: z.array(z.object({ feature: z.string(), push: z.number(), place: z.number().int(), value: z.number(), median: z.number() })),
+      // place, value and median are null when the company has no value that day (a news feature without news).
+      pushes: z.array(z.object({ feature: z.string(), push: z.number(), place: z.number().int().nullable(), value: z.number().nullable(), median: z.number().nullable() })),
       notes: z.array(z.object({ group: z.string(), headline: z.string(), evidence: z.string() })),
     }),
   ),
@@ -881,3 +882,71 @@ export const FeedPage = z.object({
 export type FeedPage = z.infer<typeof FeedPage>;
 
 export type FeedQuery = { q?: string; company?: string; sentiment?: string; source?: string; from?: string; to?: string; flagged?: boolean; page?: number; pageSize?: number };
+
+
+// ── POC companies (/v1/poc-companies): real names, prices, ranks and Laya tone ──
+
+
+export const PocCompany = z.object({
+  ticker: Ticker,
+  companyId: z.string(),
+  isin: z.string(),
+  nameEn: z.string(),
+  nameAr: z.string().nullable(),
+  industry: z.string(),
+  lastDate: z.string().nullable(),
+  lastClose: z.number().nullable(),
+  yearChange: z.number().nullable(),
+  dailyMove20: z.number().nullable(),
+  riskRank: z.number().int().nullable(),
+  light: RiskLight.nullable(),
+  riskDate: z.string().nullable(),
+  articles: z.number().int(),
+  negativeShare: z.number().nullable(),
+  spark: z.array(z.number()),
+});
+export type PocCompany = z.infer<typeof PocCompany>;
+
+export const PocCompanyDetail = z.object({
+  company: PocCompany,
+  prices: z.array(z.object({ date: z.string(), close: z.number(), adjClose: z.number() })),
+  risk: z
+    .object({
+      asOf: z.string(),
+      rank: z.number().int(),
+      light: RiskLight,
+      companies: z.number().int(),
+      reason: z.string(),
+      evidence: z.string(),
+      notes: z.array(z.object({ group: z.string(), headline: z.string(), evidence: z.string() })),
+      history: z.array(z.object({ date: z.string(), price: z.number().int().nullable(), sentiment: z.number().int().nullable(), actual: z.number().int().nullable() })),
+    })
+    .nullable(),
+  news: z.object({
+    articles: z.number().int(),
+    newsDays: z.number().int(),
+    negativeShare: z.number().nullable(),
+    months: z.array(z.object({ month: z.string(), positive: z.number().int(), neutral: z.number().int(), negative: z.number().int() })),
+    latest: z.array(z.object({ id: z.string(), date: z.string(), source: z.string(), title: z.string(), url: z.string(), tone: z.enum(["positive", "neutral", "negative"]) })),
+  }),
+});
+export type PocCompanyDetail = z.infer<typeof PocCompanyDetail>;
+
+/** /v1/poc-companies/daily: one value per ranked session, aligned with `dates`. */
+export const PocDaily = z.object({
+  dates: z.array(z.string()),
+  companies: z.array(
+    z.object({
+      ticker: Ticker,
+      nameEn: z.string(),
+      nameAr: z.string().nullable(),
+      industry: z.string(),
+      rank: z.array(z.number().int().nullable()),
+      /** Laya net tone (positive − negative) on the session; null when there was no news (not 0). */
+      net: z.array(z.number().nullable()),
+      articles: z.array(z.number().int()),
+      close: z.array(z.number().nullable()),
+    }),
+  ),
+});
+export type PocDaily = z.infer<typeof PocDaily>;

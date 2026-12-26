@@ -5,7 +5,6 @@ import {
   Gauge,
   GitCompare,
   LayoutDashboard,
-  ListOrdered,
   type LucideIcon,
   Microscope,
   Newspaper,
@@ -30,7 +29,6 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { href: "/news-analysis", label: "News analysis", icon: Radar },
       { href: "/model-comparison", label: "Model comparison", icon: GitCompare },
       { href: "/explainability", label: "Explainability", icon: Microscope },
-      { href: "/rankings", label: "Rankings", icon: ListOrdered },
     ],
   },
   {

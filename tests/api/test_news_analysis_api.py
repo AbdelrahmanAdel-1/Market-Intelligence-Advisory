@@ -199,3 +199,4 @@ def test_guardrail_summary_and_feed(tmp_path):
     assert client.get("/v1/news-analysis/feed", params={"company": "COMI"}).json()["data"]["total"] == 0
     assert client.get("/v1/news-analysis/feed", params={"from": "2022-07-02"}).json()["data"]["total"] == 1
     assert client.get("/v1/news-analysis/feed", params={"sentiment": "bullish"}).status_code == 422
+

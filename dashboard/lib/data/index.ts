@@ -9,7 +9,7 @@
  */
 import "server-only";
 import { cacheLife } from "next/cache";
-import { httpNews, httpRisk, httpSource } from "./adapters/http";
+import { httpCompanies, httpNews, httpRisk, httpSource, type ExplainedModel } from "./adapters/http";
 import { mockSource } from "./adapters/mock";
 import type { ArticleQuery, FeedQuery, ModelId, PeriodId } from "./schemas";
 import type { DataSource } from "./source";
@@ -120,16 +120,16 @@ export async function getDataQuality() {
 
 // Daily risk ranking: real results, always from the API (PostgreSQL) whatever DATA_SOURCE is.
 // Not cached: a newly loaded run, or an API that was just started, shows on the next request.
-export async function getRiskSummary() {
-  return httpRisk.getRiskSummary();
+export async function getRiskSummary(model: ExplainedModel = "price") {
+  return httpRisk.getRiskSummary(model);
 }
 
 export async function getRiskDay(date: string) {
   return httpRisk.getRiskDay(date);
 }
 
-export async function getRiskExplanation(date: string) {
-  return httpRisk.getRiskExplanation(date);
+export async function getRiskExplanation(date: string, model: ExplainedModel = "price") {
+  return httpRisk.getRiskExplanation(date, model);
 }
 
 // News analysis: real research and Laya sentiment, LLM events labelled per block. Always from the API.
@@ -169,5 +169,19 @@ export async function getNewsFeed(query: FeedQuery) {
   return httpNews.getNewsFeed(query);
 }
 
+// POC companies: real names, prices, model ranks and Laya tone. Always from the API, not cached.
+export async function listPocCompanies() {
+  return httpCompanies.listPocCompanies();
+}
+
+export async function getPocDaily() {
+  return httpCompanies.getPocDaily();
+}
+
+export async function getPocCompany(ticker: string) {
+  return httpCompanies.getPocCompany(ticker);
+}
+
 export type * from "./schemas";
+export type { ExplainedModel } from "./adapters/http";
 export type { Envelope } from "./source";
