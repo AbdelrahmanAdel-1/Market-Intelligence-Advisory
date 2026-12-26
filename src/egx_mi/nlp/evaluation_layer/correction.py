@@ -115,6 +115,10 @@ class ExternalQueueCorrectionProvider:
     def has_response(self, request_id: str) -> bool:
         return request_id in self.responses
 
+    def usable_response(self, request_id: str) -> bool:
+        """True only for an answer with an output: a recorded failure or timeout leaves the request pending."""
+        return request_id in self.responses and self.responses[request_id].get("status", OK) == OK
+
     def _queued(self, request_id: str) -> dict | None:
         return next((q for q in read_jsonl(self.queue_path)[0] if q.get("request_id") == request_id), None)
 

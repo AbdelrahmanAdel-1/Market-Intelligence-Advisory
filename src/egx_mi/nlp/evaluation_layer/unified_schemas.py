@@ -29,6 +29,9 @@ IMMEDIATE, LONG_TERM = "immediate_correction", "long_term_improvement"
 PATHS = (IMMEDIATE, LONG_TERM)                      # exactly two; they are not mutually exclusive
 
 # Ticket processing status = resolution status of the REVIEW article. Only RESOLVED can reach Level 2.
+# v1.7 removed Human Review. The schemas are unchanged, so records written up to v1.6 stay readable, but the values
+# PENDING_HUMAN_VERIFICATION, human_verification, HUMAN_VERIFICATION_REQUESTED, requested_ and
+# recorded_human_verification are legacy: never produced, and refused in a new response (tickets.LEGACY_HUMAN).
 PENDING, PENDING_HUMAN, RESOLVED, CLOSED_REJECTED, SUPERSEDED = (
     "PENDING", "PENDING_HUMAN_VERIFICATION", "RESOLVED", "CLOSED_REJECTED", "SUPERSEDED")
 TICKET_STATUSES = (PENDING, PENDING_HUMAN, RESOLVED, CLOSED_REJECTED, SUPERSEDED)

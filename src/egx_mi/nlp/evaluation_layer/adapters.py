@@ -326,6 +326,11 @@ def build_packets(article: dict, llm_output: Any = None, laya_record: Optional[d
         art_errors.append(_g1("article_id_mismatch", "article_id",
                               f"extraction record article_id {envelope['article_id']!r} != {article_id!r}",
                               correctable=False, cls="E5"))
+    if isinstance(laya_record, dict) and laya_record.get("article_id") not in (None, "") and article_id != "<missing>" \
+            and str(laya_record["article_id"]) != str(article_id):
+        art_errors.append(_g1("article_id_mismatch", "article_id",
+                              f"Laya record article_id {laya_record['article_id']!r} != {article_id!r}",
+                              correctable=False, cls="E5"))
     usable = not out_errors and isinstance(parsed, dict) and isinstance(parsed.get("events"), list)
     gen_info = generation_state(envelope, parsed["events"] if usable else None)
     if out_errors:

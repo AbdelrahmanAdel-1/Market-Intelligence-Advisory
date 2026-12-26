@@ -5,8 +5,9 @@ Rules, applied in order (architecture Figure 3; parameters in config `decision:`
 1. REJECT (invalid_data)          a blocking error is unrecoverable: its class is in
                                   unrecoverable_error_classes (E5 data & temporal), its code is in
                                   unrecoverable_error_codes, or it is marked not correctable.
-2. REJECT (unresolved_prediction) only recoverable blocking errors remain, but the packet has
-                                  already used the correction budget (attempt_count >= max).
+2. REJECT (unresolved_prediction) something still blocks the packet (error, uncertainty, missing information or a
+                                  guardrail that could not be evaluated) and the correction budget is used up
+                                  (attempt_count >= max: two completed attempts after the initial evaluation).
 3. REVIEW (recoverable_error)     only recoverable blocking errors, budget not used up.
 4. REVIEW (incomplete_evaluation) no errors, but a mandatory guardrail could not be evaluated
                                   (input missing). Not evaluated is never treated as passed.
@@ -14,7 +15,8 @@ Rules, applied in order (architecture Figure 3; parameters in config `decision:`
 
 Confidence never overrides a failed mandatory guardrail: G6 is just one more mandatory check.
 NOT_APPLICABLE and DISABLED results (G5 while deferred) are never mandatory, never block and are never
-counted as passed. G4 (LLM-Laya disagreement, Laya aggregation disagreement) only flags.
+counted as passed. G4 flags never block; its explicit uncertainty findings (a disagreement the article does not
+explain) mean REVIEW.
 The evaluation unit is one packet (event x company): an error in one event or company does not change the
 decision of another unit of the same article, except article-level input errors (invalid JSON, truncation,
 article_id mismatch, a record outside the Direct-only scope) that every packet of the article carries.
@@ -22,9 +24,16 @@ Blocking = a FAIL in a mandatory guardrail, plus G4 when conflict_blocks_pass is
 """
 from __future__ import annotations
 
-from egx_mi.nlp.evaluation_layer.contracts import (MISSING_INFORMATION, UNCERTAIN, Decision, ErrorItem, GuardrailResult,
-                                                   GuardrailStatus as S)
+from egx_mi.nlp.evaluation_layer.contracts import (
+    MISSING_INFORMATION,
+    UNCERTAIN,
+    Decision,
+    ErrorItem,
+    GuardrailResult,
+)
+from egx_mi.nlp.evaluation_layer.contracts import GuardrailStatus as S
 
+UNRESOLVED_PREDICTION = "unresolved_prediction"
 _SEV_ORDER = {"minor": 0, "major": 1, "critical": 2}
 
 
@@ -41,6 +50,8 @@ def blocking_errors(results: list[GuardrailResult], cfg: dict) -> list[ErrorItem
 
 def is_unrecoverable(e: ErrorItem, cfg: dict) -> bool:
     d = cfg["decision"]
+    if e.finding_type != "error":            # an uncertainty or missing information is never fatal by itself
+        return False
     return (not e.correctable) or e.error_class in (d.get("unrecoverable_error_classes") or []) \
         or e.code in (d.get("unrecoverable_error_codes") or [])
 
@@ -60,15 +71,17 @@ def decide(results: list[GuardrailResult], attempt_count: int, cfg: dict) -> tup
     if blocking:
         codes = sorted({e.code for e in blocking})
         kinds = {e.finding_type for e in blocking}
-        if "error" not in kinds:             # never a REJECT: nothing is confirmed wrong
+        if attempt_count >= d["max_correction_attempts"]:
+            return (Decision.REJECT, f"unresolved after {attempt_count} correction attempts: {', '.join(codes)}",
+                    UNRESOLVED_PREDICTION)
+        if "error" not in kinds:             # nothing is confirmed wrong
             kind = UNCERTAIN if UNCERTAIN in kinds else MISSING_INFORMATION
             return Decision.REVIEW, f"{kind.replace('_', ' ')}: {', '.join(codes)}", kind
-        if attempt_count >= d["max_correction_attempts"]:
-            return (Decision.REJECT,
-                    f"persistent errors after {attempt_count} correction attempts: {', '.join(codes)}",
-                    "unresolved_prediction")
         return Decision.REVIEW, f"recoverable: {', '.join(codes)}", "recoverable_error"
     missing = [r.guardrail for r in results if r.mandatory and r.status == S.NOT_EVALUATED]
+    if missing and attempt_count >= d["max_correction_attempts"]:
+        return (Decision.REJECT, f"unresolved after {attempt_count} correction attempts: not evaluated: "
+                                 f"{', '.join(missing)}", UNRESOLVED_PREDICTION)
     if missing:
         return Decision.REVIEW, f"mandatory guardrail not evaluated: {', '.join(missing)}", "incomplete_evaluation"
     return Decision.PASS, "all mandatory guardrails satisfied", None

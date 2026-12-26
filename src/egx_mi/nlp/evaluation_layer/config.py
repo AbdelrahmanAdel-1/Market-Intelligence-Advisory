@@ -107,6 +107,19 @@ def validate_config(cfg: Any) -> dict:
                  f"G2 evidence_attribution.{k} must be a non-empty list of strings")
     _require(g["G4_independent_signals"].get("comparable_opposite_direction", "flag") in ("review", "flag"),
              "G4 comparable_opposite_direction must be review or flag")
+    _require(g["G4_independent_signals"].get("unexplained_disagreement", "flag")
+             in ("review", "context", "advisory", "flag"),
+             "G4 unexplained_disagreement must be review, context, advisory or flag")
+    for gk, k in (("G4_independent_signals", "same_passage_conflict"),
+                  ("G4_independent_signals", "cross_article_conflict"),
+                  ("G4_independent_signals", "unsupported_negative_article_label"),
+                  ("G4_independent_signals", "quote_contradicts_sentiment"),
+                  ("G7_temporal_and_duplicates", "published_after_session_close")):
+        _require(g[gk].get(k, "off") in ("review", "flag", "off"), f"{gk[:2]} {k} must be review, flag or off")
+    cues = g["G3_evidence_grounding"].get("event_label_cues") or {}
+    _require(isinstance(cues, dict) and all(isinstance(v, list) and v and all(isinstance(x, str) and x.strip()
+                                                                              for x in v) for v in cues.values()),
+             "G3 event_label_cues must map event types to non-empty lists of words")
     tol = g["G1_schema"].get("probability_sum_tolerance")
     _require(_is_number(tol) and 0 <= tol < 1, "G1 probability_sum_tolerance must be in [0, 1)")
     mc = g["G6_confidence"].get("min_confidence")

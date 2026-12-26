@@ -44,7 +44,7 @@ LOOP1 = "loop1_correction"            # R1 same-model correction of the current 
 DETERMINISTIC = "approved_deterministic"  # R2 explicitly approved deterministic processing (v0.8 abs())
 UPSTREAM = "upstream_component"       # R3 fix outside the prediction (Entity Layer, reference data, GPU, ...)
 LOOP2 = "loop2_pattern_record"        # R4 systematic-pattern record for the future Loop 2 (no execution)
-HUMAN = "human_verification"          # R5 a person must decide (policy, ambiguous root cause, no capability)
+HUMAN = "human_verification"          # R5 LEGACY (up to v1.6): only read from old records, never assigned since v1.7
 TERMINAL = "terminal_reject"          # R6 unrecoverable: never corrected, never Level 2
 INFO = "informational_log"            # R7 non-blocking observation
 ROUTES = {LOOP1: "R1", DETERMINISTIC: "R2", UPSTREAM: "R3", LOOP2: "R4", HUMAN: "R5", TERMINAL: "R6", INFO: "R7"}
@@ -167,20 +167,23 @@ CATALOGUE: dict[str, dict[str, Any]] = {e["code"]: e for e in [
         ("effective_date_not_a_session", "effective date is an EGX session"),
         ("effective_date_lookahead", "effective date >= earliest eligible session (no look-ahead)"),
         ("date_only_same_day_lookahead", "date-only publication cannot feed the same session"))],
+    _e("effective_date_after_close", ["G7"], "E5", recover="uncertain", route=UPSTREAM, causes=(SOURCE, POLICY),
+       constraint="published before the close of its effective session (shorter hours in Ramadan)",
+       note="the project cutoff is 14:30; whether an earlier close moves the date is the Quant Layer owner's decision"),
     # ---------------- E2 entity and target (G2)
-    _e("company_not_in_candidates", ["G2"], "E2", recover="uncertain", route=HUMAN,
+    _e("company_not_in_candidates", ["G2"], "E2", recover="uncertain", route=UPSTREAM,
        causes=(ENTITY, ATTR, REF, POLICY), constraint="company in the Entity Layer candidates",
        pattern="recurring_candidate_omission",
        note="routed by Error Analysis from the mention evidence; without it the cause stays undetermined"),
-    _e("company_not_mentioned", ["G2"], "E2", recover="uncertain", route=HUMAN, causes=(ATTR, REF, POLICY),
+    _e("company_not_mentioned", ["G2"], "E2", recover="uncertain", route=LOOP1, causes=(ATTR, REF, POLICY),
        constraint="a verified name or ticker of the company in the article", pattern="recurring_alias_failure"),
     _e("company_mention_not_verifiable", ["G2"], "E2", recover="upstream_fix", route=UPSTREAM, causes=(REF,),
        constraint="alias reference with a verified alias for the company", pattern="recurring_alias_failure"),
     _e("company_id_not_canonical", ["G2"], "E2", causes=(MODEL_FIX, REF),
        constraint="canonical company_id (EGXCO_<ISIN>)"),
-    _e("unknown_company_id", ["G2"], "E2", recover="uncertain", route=HUMAN, causes=(MODEL_FIX, REF),
+    _e("unknown_company_id", ["G2"], "E2", recover="uncertain", route=LOOP1, causes=(MODEL_FIX, REF),
        constraint="company_id in the Company Master"),
-    *[_e(f"company_id_{s}", ["G2"], "E2", recover="uncertain", route=HUMAN, causes=(MODEL_FIX, REF),
+    *[_e(f"company_id_{s}", ["G2"], "E2", recover="uncertain", route=LOOP1, causes=(MODEL_FIX, REF),
          constraint="company_id resolves to one canonical company") for s in ("ambiguous", "unknown", "invalid")],
     _e("company_id_not_valid_as_of", ["G2"], "E2", recover="upstream_fix", route=UPSTREAM, causes=(REF,),
        constraint="alias record valid on the publication date"),
@@ -191,7 +194,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {e["code"]: e for e in [
     _e("evidence_target_unverified", ["G2"], "E2", causes=(ATTR, REF),
        constraint="the cited evidence names or refers to the assigned company", pattern="evidence_target_unverified",
        note="material uncertainty: market-wide evidence, or evidence that identifies no known company"),
-    _e("company_reference_ambiguous", ["G2"], "E2", recover="policy_decision", route=HUMAN, causes=(GROUP, REF),
+    _e("company_reference_ambiguous", ["G2"], "E2", recover="policy_decision", route=LOOP1, causes=(GROUP, REF),
        constraint="the evidence refers unambiguously to the assigned company", pattern="ambiguous_company_reference",
        note="material uncertainty: a group entity (subsidiary / parent) or an undefined ambiguous alias"),
     # v1.2 generation status and completeness (generation_status.py)
@@ -213,17 +216,29 @@ CATALOGUE: dict[str, dict[str, Any]] = {e["code"]: e for e in [
     _e("evidence_not_verbatim", ["G3"], "E3", constraint="verbatim evidence span",
        pattern="recurring_evidence_failure"),
     _e("evidence_too_short", ["G3"], "E3", constraint="evidence of the configured minimum length"),
-    _e("independent_signal_conflict", ["G4"], "E3", recover="uncertain", route=HUMAN,
+    _e("independent_signal_conflict", ["G4"], "E3", recover="uncertain", route=LOOP1,
        causes=(_rc(M, "NLP lead", "LLM and Laya disagree; neither is ground truth"),),
        constraint="only blocking when conflict_blocks_pass is true (default false)",
        note="never corrected towards the other model (no cross-model correction)"),
-    _e("material_sentiment_disagreement", ["G4"], "E3", recover="uncertain", route=HUMAN,
+    _e("material_sentiment_disagreement", ["G4"], "E3", recover="uncertain", route=LOOP1,
        causes=(_rc(M, "NLP lead", "the extraction model may have the direction wrong"),
                _rc("laya_model", "Laya pipeline owner", "Laya may have the direction wrong")),
-       constraint="no opposite direction where event-company and article sentiment are comparable",
+       constraint="no unexplained disagreement between event-company and article sentiment",
        pattern="material_sentiment_disagreement",
        note="material uncertainty; neither model is ground truth and neither is corrected towards the other"),
-    _e("financial_direction_contradiction", ["G5"], "E3", recover="uncertain", route=HUMAN,
+    _e("inconsistent_event_sentiment", ["G4"], "E3", recover="uncertain", route=LOOP1, causes=(MODEL_FIX,),
+       constraint="one fact has one sentiment for one company", pattern="inconsistent_event_sentiment",
+       note="the extraction model contradicts itself; Laya plays no part"),
+    _e("event_sentiment_contradicted_by_quote", ["G4"], "E3", recover="uncertain", route=LOOP1, causes=(MODEL_FIX,),
+       constraint="the event sentiment agrees with the financial direction its quote states",
+       pattern="event_sentiment_contradicted_by_quote", note="read from the quote alone; Laya plays no part"),
+    _e("unstable_article_sentiment", ["G4"], "E3", recover="uncertain", route=UPSTREAM, causes=(
+        _rc("laya_model", "Laya pipeline owner", "the chunks of one article point in different directions"),),
+       constraint="the article label does not depend on the chunk weighting", pattern="unstable_article_sentiment",
+       note="no longer raised since v1.7.1 (diagnostic only); kept to read earlier records"),
+    _e("event_label_unsupported", ["G3"], "E3", recover="uncertain", route=LOOP1, causes=(MODEL_FIX,),
+       constraint="the quote contains wording that supports the event type", pattern="event_label_unsupported"),
+    _e("financial_direction_contradiction", ["G5"], "E3", recover="uncertain", route=LOOP1,
        causes=(MODEL_FIX, _rc("evaluation_rule", "NLP lead", "rule engine not validated (G5 disabled)")),
        constraint="G5 is disabled in the PoC: not emitted"),
     # ---------------- E4 reliability (G6)
@@ -237,6 +252,7 @@ FLAGS: dict[str, dict[str, Any]] = {f: {"flag": f, "category": c, "route": INFO,
                                         "note": n} for f, c, p, n in [
     ("laya_llm_opposite_direction", "E3", None, "LLM-Laya disagreement: not evidence of an error"),
     ("laya_llm_neutral_vs_directional", "E3", None, "LLM-Laya disagreement: not evidence of an error"),
+    ("cross_scope_disagreement_warning", "E3", None, "Event and article sentiment differ: PASS, processed by NLP Level 2"),
     ("laya_aggregation_methods_disagree", "E3", None, "Laya internal aggregation difference"),
     ("laya_record_missing", "E1", None, "Laya not required (team decision pending)"),
     ("company_not_named_in_evidence", "E2", None, "company named in the article, not in the evidence"),
@@ -282,9 +298,9 @@ def lookup(code: str) -> dict[str, Any]:
     """Catalogue entry of an error code; an unknown code gets an explicit, conservative 'unmapped' entry."""
     if code in CATALOGUE:
         return CATALOGUE[code]
-    return {**_e(code, [], None, recover="uncertain", route=HUMAN,
+    return {**_e(code, [], None, recover="uncertain", route=UPSTREAM,
                  causes=(_rc("unknown", "Evaluation Layer owner", "code not in the taxonomy catalogue"),),
-                 note="unmapped error code: recorded and sent to human verification, never ignored"),
+                 note="unmapped error code: recorded and kept pending for the Evaluation Layer owner, never ignored"),
             "unmapped": True}
 
 

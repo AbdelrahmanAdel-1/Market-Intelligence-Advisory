@@ -48,7 +48,11 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from egx_mi.nlp.evaluation_layer.adapters import build_packets, index_by_article, read_json_records
+from egx_mi.nlp.evaluation_layer.adapters import (
+    build_packets,
+    index_by_article,
+    read_json_records,
+)
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
 from egx_mi.nlp.evaluation_layer.company_identifiers import CompanyResolver
 from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher

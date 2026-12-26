@@ -137,10 +137,10 @@ ATTRIBUTION = [
      "وقال إن مصر ستحقق الاكتفاء الذاتي من هذه السلعة خلال عامين", CID, UNCERTAIN_T, tx.LOOP1),
     ("subsidiary_REAL_21700", "«هيرميس للحلول التمويلية» تعتزم إصدار سندات",
      "«هيرميس للحلول التمويلية» تعتزم إصدار سندات. وتتبع الشركة المجموعة المالية هيرميس القابضة",
-     "«هيرميس للحلول التمويلية» تعتزم إصدار سندات", HERMES, AMBIGUOUS, tx.HUMAN),
+     "«هيرميس للحلول التمويلية» تعتزم إصدار سندات", HERMES, AMBIGUOUS, tx.LOOP1),
     ("undefined_ambiguous_alias", "«WE» تقدم منتجها الجديد",
      "«WE» تقدم منتجها الجديد للعملاء. ومن جهة أخرى زادت إيرادات المصرية للاتصالات",
-     "«WE» تقدم منتجها الجديد للعملاء", TE, AMBIGUOUS, tx.HUMAN),
+     "«WE» تقدم منتجها الجديد للعملاء", TE, AMBIGUOUS, tx.LOOP1),
     ("shared_name_grounds_nobody", ROUNDUP, "ارتفعت أرباح النيل بنسبة 10% هذا العام. النيل للادوية تعلن نتائجها",
      "ارتفعت أرباح النيل بنسبة 10% هذا العام", SHARED1, UNCERTAIN_T, tx.LOOP1),
 ]
@@ -224,22 +224,24 @@ class TestMaterialSentimentDisagreement:
 
     @pytest.mark.parametrize("pol,lab,stable,n,cids,review", [
         ("positive", "negative", True, 1, (CID,), True), ("negative", "positive", True, 1, (CID,), True),
-        ("positive", "positive", True, 1, (CID,), False), ("positive", "neutral", True, 1, (CID,), False),
-        ("neutral", "negative", True, 1, (CID,), False), ("positive", "negative", False, 1, (CID,), False),
-        ("positive", "negative", True, 2, (CID,), False)],
+        ("positive", "positive", True, 1, (CID,), False), ("positive", "neutral", True, 1, (CID,), True),
+        ("neutral", "negative", True, 1, (CID,), True), ("positive", "negative", False, 1, (CID,), True),
+        ("positive", "negative", True, 2, (CID,), True)],
         ids=["opposite", "opposite_reversed", "agree", "neutral_vs_directional", "directional_vs_neutral",
-             "unstable_laya", "two_events_not_comparable"])
-    def test_only_comparable_opposites_are_material(self, cfg, ctx, pol, lab, stable, n, cids, review):
+             "unstable_laya", "two_events_same_polarity"])
+    def test_unexplained_disagreements_are_material(self, cfg, ctx, pol, lab, stable, n, cids, review):
+        cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "review"
         reps, _, routes = sentiment(cfg, ctx, pol, laya(lab, stable), n, cids)
         assert ("material_sentiment_disagreement" in codes(reps[0])) is review
         assert reps[0].decision.value == ("REVIEW" if review else "PASS")
         g4 = next(r for r in reps[0].results if r.guardrail == "G4")
         assert not g4.mandatory and g4.status.value != "fail"                 # G4 stays an independent comparison
         if review:
-            assert routes[0]["primary_route"] == tx.HUMAN and reps[0].reason_type == "material_uncertainty"
+            assert routes[0]["primary_route"] == tx.LOOP1 and reps[0].reason_type == "material_uncertainty"
 
     def test_policy_can_be_switched_off(self, cfg, ctx):
-        cfg["guardrails"]["G4_independent_signals"]["comparable_opposite_direction"] = "flag"
+        cfg["guardrails"]["G4_independent_signals"].update(comparable_opposite_direction="flag",
+                                                           unexplained_disagreement="flag")
         reps, _, _ = sentiment(cfg, ctx, "positive", laya("negative"))
         assert reps[0].decision.value == "PASS" and "laya_llm_opposite_direction" in reps[0].conflict_flags
 
@@ -353,12 +355,13 @@ class TestLoop1:
         out, _, prov = self.run(cfg, ctx, self.BAD, still)
         assert len(prov.calls) <= 2 and set(out["final_decisions"].values()) == {"REJECT"}
 
-    def test_uncertainty_is_never_rejected_but_goes_to_a_person(self, cfg, ctx):
+    def test_uncertainty_is_rejected_after_two_completed_attempts(self, cfg, ctx):
         unsure = {"events": [event("المصرية تعدل موعد إعلان نتائج العام", PALM)], "confidence": 0.9}
         art = make_article(title=ROUNDUP, article_text=f"المصرية تعدل موعد إعلان نتائج العام. {P_NEWS}", company_ids=ALL)
         out, _, _ = run_loop(cfg, ctx, unsure, [copy.deepcopy(unsure), copy.deepcopy(unsure)], article=art)
-        assert set(out["final_decisions"].values()) == {"REVIEW"} and out["level2_units"] == []
-        assert out["final_units"][0]["final_route"] == tx.HUMAN
+        assert set(out["final_decisions"].values()) == {"REJECT"} and out["level2_units"] == []
+        assert out["attempts_used"] == 2 and out["article_release"]["rejected_after_corrections"]
+        assert out["article_release"]["hold_reasons"][0]["codes"]                  # the unresolved finding is recorded
 
     def test_removing_the_unsupported_event_is_a_valid_correction(self, cfg, ctx):
         out, _, _ = self.run(cfg, ctx, self.BAD, [{"events": [], "confidence": 0.9}])
@@ -444,6 +447,7 @@ class TestStorageLoop2AndApi:
     {"guardrails": {"G1_schema": {"generation_completeness": {"empty_events_policy": "ignore"}}}},
     {"guardrails": {"G2_target_grounding": {"evidence_attribution": {"contextual_references": []}}}},
     {"guardrails": {"G4_independent_signals": {"comparable_opposite_direction": "reject"}}},
+    {"guardrails": {"G4_independent_signals": {"unexplained_disagreement": "ignore"}}},
     {"decision": {"article_release_protection": "yes"}}])
 def test_invalid_settings_are_refused(override):
     with pytest.raises(ConfigError):

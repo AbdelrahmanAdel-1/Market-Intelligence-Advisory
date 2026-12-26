@@ -1110,7 +1110,7 @@ class TestG3EvidenceGrounding:
 
 # ===================================================================================================================
 class TestG4SentimentAgreement:
-    """G4: Laya validation, LLM-Laya agreement sub-checks (informational only), and the laya_required policy switch."""
+    """G4: Laya validation, LLM-Laya agreement sub-checks, and the laya_required policy switch."""
 
     def test_laya_probability_errors(self, cfg, ctx):
         [rep] = run(cfg, ctx, packets_for(laya=make_laya(0.7, 0.3, 0.2)))
@@ -1126,7 +1126,7 @@ class TestG4SentimentAgreement:
         lay = make_laya(0.1, 0.8, 0.1, predicted_sentiment="negative")
         [rep] = run(cfg, ctx, packets_for(laya=lay))
         assert status(rep, "G4") == "flag" and "laya_llm_opposite_direction" in rep.conflict_flags
-        assert rep.decision == Decision.PASS
+        assert rep.decision == Decision.PASS and not codes(rep)         # v1.6: NLP Level 2 processes it
         assert sub(rep)["cross_model_agreement"] == "flag"
         assert rep.vector_9d["D1_sentiment_polarity"] == "positive"     # no cross-model correction
 
@@ -1137,11 +1137,13 @@ class TestG4SentimentAgreement:
         assert rep.vector_9d["D7_positive_probability"] is None
 
     def test_mixed_polarities_are_not_compared_with_one_article_label(self, cfg, ctx):
+        cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "context"
         without_mention_check(cfg)                      # the fixture text names only the first company
         ev = make_event(affected_companies=[make_company(), make_company(company_id="EGXCO_EGS00000X001",
                                                                          sentiment_polarity="negative",
                                                                          sentiment_intensity=-0.4)])
-        reps = run(cfg, ctx, packets_for(ev, article=make_article(company_ids=[CID, "EGXCO_EGS00000X001"])))
+        reps = run(cfg, ctx, packets_for(ev, article=make_article(company_ids=[CID, "EGXCO_EGS00000X001"]),
+                                         laya=agreeing_laya()))
         assert all(r.diagnostics["llm_laya_comparison"].startswith("not_comparable") for r in reps)
         assert all(r.decision == Decision.PASS for r in reps)
 
@@ -1169,6 +1171,7 @@ class TestG4SentimentAgreement:
         assert [sub(r)["cross_model_agreement"] for r in reps] == ["pass", "pass"]
 
     def test_mixed_target_article_is_not_comparable(self, cfg, ctx):
+        cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "context"
         without_mention_check(cfg)              # fixture text does not name every target company
         ev = make_event(affected_companies=[make_company(), make_company(company_id=GB, sentiment_polarity="negative",
                                                                          sentiment_intensity=-0.5)])
@@ -1204,7 +1207,8 @@ class TestG4SentimentAgreement:
         lay = wj(tmp_path / "l.jsonl", [dict(make_laya(), article_id="OTHER")])
         r = evaluate_files(a, e, tmp_path / "out", laya_path=lay, aliases_path=[ALIAS_CSV])
         rep = r["reports"][0]
-        assert "laya_record_missing" in rep.conflict_flags and rep.decision == Decision.PASS
+        assert "laya_record_missing" in rep.conflict_flags and rep.decision == Decision.REVIEW            # v1.4
+        assert codes(rep) == {"missing_laya_record"} and rep.reason_type == "missing_information"
         assert rep.vector_9d["D7_positive_probability"] is None          # never fabricated
         r2 = evaluate_files(a, e, tmp_path / "out2", aliases_path=[ALIAS_CSV])
         assert "laya_record_missing" not in r2["reports"][0].conflict_flags   # no Laya file: nothing expected
@@ -1265,6 +1269,7 @@ class TestG5FinancialLogicDisabled:
         without_mention_check(cfg)              # fixture text does not name the target company
         # "profit fell" + positive polarity would be a hard G5 contradiction. G5 is deferred:
         # the engine is not executed and cannot influence the decision; G1/G3 stay active.
+        cfg["guardrails"]["G4_independent_signals"]["quote_contradicts_sentiment"] = "off"      # v1.6 rule of G4
         ev_text = "تراجع صافي أرباح الشركة خلال الربع الأول"
         art = make_article(article_text="خبر\n" + ev_text + " مقارنة بالعام الماضي")
         [rep] = run(cfg, ctx, packets_for(make_event(evidence_text=ev_text, event_type="earnings",
@@ -1414,6 +1419,7 @@ class TestG5FinancialLogicDisabled:
 
     def test_production_config_never_executes_the_engine(self, cfg, ctx):
         without_mention_check(cfg)              # fixture text does not name the target company
+        cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "flag"      # G5 only
         rep = evaluate_packets(packets_for(make_event(evidence_text=PROFIT_UP),
                                            article=make_article(article_text="خبر\n" + PROFIT_UP),
                                            company={"company_id": "EGXCO_EGS38191C010", "sentiment_polarity": "negative",
@@ -1436,6 +1442,7 @@ class TestG5FinancialLogicDisabled:
 
     def test_soft_contradiction_and_ambiguity_do_not_block(self, cfg, ctx):
         without_mention_check(cfg)              # fixture text does not name the target company
+        cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "flag"      # G5 only
         rep = _run(cfg, ctx, "ارتفعت إيرادات الشركة بنسبة 30%", "negative")
         assert rep.decision == Decision.PASS and "soft_financial_contradiction" in rep.conflict_flags
         rep = _run(cfg, ctx, "رفع البنك المركزي سعر الفائدة", "negative")
@@ -1634,7 +1641,10 @@ class TestG7TemporalValidation:
         [rep] = evaluate_packets(packets_for(article=make_article(published_at=pub, effective_trade_date=eff.isoformat())),
                                  cfg, {**ctx, "trading_calendar": cal})
         assert ("published_after_session_close" in rep.conflict_flags) is flag
-        assert rep.decision == Decision.PASS and res(rep, "G7").details["calendar"]["effective_trade_date"] == eff.isoformat()
+        # v1.5: held for a person (never a REJECT), the date is not rerouted
+        assert rep.decision == (Decision.REVIEW if flag else Decision.PASS)
+        assert {e.code for e in rep.errors} == ({"effective_date_after_close"} if flag else set())
+        assert res(rep, "G7").details["calendar"]["effective_trade_date"] == eff.isoformat()
 
     def test_provisional_session_hours_never_raise_the_close_flag(self, cfg, ctx):
         cal = TradingCalendar(_sessions(date(2022, 3, 1), date(2022, 5, 31)))       # default hours are provisional
@@ -2412,7 +2422,7 @@ def _fb_reports(cfg, ctx, output, article=None, envelope=None, laya="default"):
     from egx_mi.nlp.evaluation_layer.loop1 import Loop1Orchestrator as L
     orch = L(cfg, ctx, InMemoryFeedbackRepository(allow_synthetic=True), ProviderRegistry(), synthetic=True)
     return orch.evaluate(article or make_article(), output, envelope or jais_envelope(output),
-                         make_laya() if laya == "default" else laya, 0)
+                         make_laya(article_id=(article or make_article())["article_id"]) if laya == "default" else laya, 0)
 
 
 def lf_states(res):
@@ -2452,12 +2462,13 @@ class TestErrorTaxonomy:
 
     def test_unknown_code_and_flag_are_recorded_not_ignored(self):
         e = tx.lookup("brand_new_guardrail_code")
-        assert e["unmapped"] and e["default_route"] == tx.HUMAN
+        assert e["unmapped"] and e["default_route"] == tx.UPSTREAM
         assert tx.lookup_flag("brand_new_flag")["unmapped"]
         assert tx.lookup_flag("legacy_news_type_field_ignored:model output")["route"] == tx.INFO
 
     def test_e5_codes_are_terminal_and_infrastructure_is_upstream(self):
-        assert all(e["default_route"] == tx.TERMINAL for e in tx.CATALOGUE.values() if e["category"] == "E5")
+        assert all(e["default_route"] == tx.TERMINAL for e in tx.CATALOGUE.values()
+                   if e["category"] == "E5" and e["code"] != "effective_date_after_close")     # an uncertainty: a person
         assert tx.CATALOGUE["missing_model_output"]["default_route"] == tx.UPSTREAM
 
 
@@ -2478,10 +2489,10 @@ class TestErrorAnalysisAndRouting:
         assert routes[0]["primary_route"] == tx.LOOP1 and routes[0]["priority_rule"] == "P4"
         assert routes[0]["decision"] == "REVIEW" and routes[0]["decision_unchanged"]
 
-    def test_model_without_correction_capability_goes_to_human(self, cfg, ctx):
+    def test_model_without_correction_capability_waits_for_its_owner(self, cfg, ctx):
         env = jais_envelope(_out(event_status="maybe"), model_name="another-llm")
         _, routes = _route(cfg, ctx, _out(event_status="maybe"), envelope=env)
-        assert routes[0]["primary_route"] == tx.HUMAN and routes[0]["priority_rule"] == "P4b"
+        assert routes[0]["primary_route"] == tx.UPSTREAM and routes[0]["priority_rule"] == "P4b"
 
     def test_temporal_violation_is_terminal(self, cfg, ctx):
         art = make_article(published_at="2030-01-01T10:00:00+02:00", effective_trade_date="2030-01-01")
@@ -2503,12 +2514,12 @@ class TestErrorAnalysisAndRouting:
         assert e["suspected_origin"] == "originating_model" and e["root_cause_certainty"] == "probable"
         assert "entity_layer" in e["alternative_origins"] and routes[0]["primary_route"] == tx.LOOP1
 
-    def test_ambiguous_mention_goes_to_human_verification(self, cfg, ctx):
+    def test_ambiguous_mention_goes_to_the_extraction_model(self, cfg, ctx):
         amb = {CID: ["ابوقير"], TE: ["ابوقير"]}
         aa, routes = _route(cfg, {**ctx, "company_aliases": amb}, GOOD)
         e = aa["units"][0]["errors"][0]
         assert e["error_code"] == "company_not_mentioned" and e["root_cause_certainty"] == "undetermined"
-        assert routes[0]["primary_route"] == tx.HUMAN
+        assert routes[0]["primary_route"] == tx.LOOP1
 
     def test_low_confidence_is_e4_and_loop1(self, cfg, ctx):
         aa, routes = _route(cfg, ctx, {"events": [make_event()], "confidence": 0.3})
@@ -2531,15 +2542,16 @@ class TestErrorAnalysisAndRouting:
         assert routes[0]["primary_route"] == tx.UPSTREAM
         assert any(s["route"] == tx.LOOP1 and "deferred" in s["reason"] for s in routes[0]["secondary_routes"])
 
-    def test_unknown_error_code_routes_to_human_and_is_recorded(self, cfg, ctx):
+    def test_unknown_error_code_stays_pending_and_is_recorded(self, cfg, ctx):
         rep = _fb_reports(cfg, ctx, _out(event_status="maybe"))[0]
         rep["errors"].append({"code": "brand_new_code", "error_class": "E3", "field": None, "message": "new",
                               "severity": "major", "correctable": True, "guardrail": "G1"})
         a = analyze_report(rep, cfg=cfg)
         assert any(e["unmapped"] and e["taxonomy_category"] == "E3" for e in a["errors"])
-        assert route_unit(a, cfg=cfg)["primary_route"] == tx.HUMAN
+        assert route_unit(a, cfg=cfg)["primary_route"] == tx.UPSTREAM
 
     def test_pass_routes_and_disagreement_stays_informational(self, cfg, ctx):
+        cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "flag"      # the v1.3 policy
         neg = _out(affected_companies=[make_company(sentiment_polarity="negative", sentiment_intensity=-0.6)])
         aa, routes = _route(cfg, ctx, neg)          # Laya positive vs LLM negative
         assert routes[0]["decision"] == "PASS" and routes[0]["primary_route"] == tx.DETERMINISTIC
@@ -2635,9 +2647,11 @@ class TestFeedbackLoop1:
         assert [a["outcome"] for a in out["attempts"]] == ["partial", "resolved"]
         assert out["stop_reason"] == "passed" and out["attempts_used"] == 2
 
-    def test_no_progress_stops_and_rejects(self, cfg, ctx):
+    def test_no_progress_leaves_the_second_attempt(self, cfg, ctx):
         out, _, prov = run_loop(cfg, ctx, self.BAD, [self.BAD, GOOD])
-        assert out["stop_reason"] == "no_progress" and len(prov.calls) == 1
+        assert out["stop_reason"] == "passed" and len(prov.calls) == 2 and out["level2_units"]
+        out, _, prov = run_loop(cfg, ctx, self.BAD, [self.BAD, self.BAD, GOOD])
+        assert out["stop_reason"] == "budget_exhausted" and len(prov.calls) == 2
         assert list(out["final_decisions"].values()) == ["REJECT"] and not out["level2_units"]
 
     def test_both_attempts_fail_budget_exhausted(self, cfg, ctx):
@@ -2654,9 +2668,9 @@ class TestFeedbackLoop1:
 
     def test_confidence_only_increase_is_not_progress(self, cfg, ctx):
         low = {"events": [make_event()], "confidence": 0.3}
-        out, repo, _ = run_loop(cfg, ctx, low, [{"events": [make_event()], "confidence": 0.95}])
+        out, repo, _ = run_loop(cfg, ctx, low, [{"events": [make_event()], "confidence": 0.95}] * 2)
         cmp = repo.records("comparison")[0]["payload"]
-        assert cmp["confidence_only_change"] and out["stop_reason"] == "no_progress"
+        assert cmp["confidence_only_change"] and out["stop_reason"] == "budget_exhausted"
         assert list(out["final_decisions"].values()) == ["REJECT"]
 
     def test_confidence_up_but_error_remains(self, cfg, ctx):
@@ -2696,9 +2710,11 @@ class TestFeedbackLoop1:
         out, _, _ = run_loop(cfg, ctx, self.BAD, [exc])
         assert out["stop_reason"] == stop and list(out["final_decisions"].values()) == ["REVIEW"]
 
-    def test_failed_provider_call_consumes_the_attempt_it_records(self, cfg, ctx):
-        out, repo, _ = run_loop(cfg, ctx, self.BAD, [RuntimeError("boom")])
-        assert out["attempts_used"] == 1 == repo.attempts_used(out["lineage_id"])
+    @pytest.mark.parametrize("exc", [RuntimeError("boom"), TimeoutError("slow")])
+    def test_failed_provider_call_is_recorded_but_is_no_attempt(self, cfg, ctx, exc):
+        out, repo, _ = run_loop(cfg, ctx, self.BAD, [exc])
+        assert out["attempts_used"] == 0 == repo.attempts_used(out["lineage_id"])
+        assert repo.records("correction_attempt")[0]["payload"]["attempt_consumed"] is False
 
     def test_correcting_an_invalid_confidence_value_is_progress(self, cfg, ctx):
         out, repo, _ = run_loop(cfg, ctx, {"events": [make_event()], "confidence": 1.7}, [GOOD])
@@ -2911,7 +2927,7 @@ class TestFeedbackLoop2:
     @pytest.mark.parametrize("origin,target", [("generation_infrastructure", "infrastructure"),
                                                ("entity_layer", "entity_layer"), ("reference_data", "reference_data"),
                                                ("laya_model", "upstream_model_owner"), ("unknown", "evaluation_layer"),
-                                               ("undetermined", "human_verification")])
+                                               ("undetermined", "monitoring_only")])
     def test_non_model_patterns_never_reach_g_or_h(self, origin, target):
         p = {"pattern": "recurring_structural_failure", "responsible_component": origin, "pattern_key": "k",
              "root_cause_certainty": "confirmed", "status": "verified"}

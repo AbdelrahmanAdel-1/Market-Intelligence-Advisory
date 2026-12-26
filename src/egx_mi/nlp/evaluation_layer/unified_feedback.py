@@ -19,6 +19,7 @@ from typing import Any
 from . import taxonomy as tx
 from . import unified_schemas as us
 from .contracts import GuardrailStatus as S
+from .decision import UNRESOLVED_PREDICTION
 from .error_analysis import _uid, unit_key
 from .feedback import _instruction, allowed_schema, prediction_id
 from .generation_status import METADATA_FIELDS
@@ -38,8 +39,8 @@ MIGRATION = {
                   "reprocess_failed_generation, recover_lost_events, resolve_entity_candidates, resolve_reference_data, "
                   "refresh_upstream_record"},
     tx.LOOP2: {"v1_2": "R4", "path": us.LONG_TERM, "becomes": "the long-term path itself"},
-    tx.HUMAN: {"v1_2": "R5", "path": us.IMMEDIATE, "becomes": "status PENDING_HUMAN_VERIFICATION, action type "
-                                                              "human_verification"},
+    tx.HUMAN: {"v1_2": "R5", "path": us.IMMEDIATE, "becomes": "removed in v1.7: each finding goes to the "
+                                                              "component that can correct it"},
     tx.TERMINAL: {"v1_2": "R6", "path": None, "becomes": "the REJECT branch: blocked and audited, no feedback path"},
     tx.INFO: {"v1_2": "R7", "path": None, "becomes": "findings of type observation in Schema 01"},
 }
@@ -56,10 +57,10 @@ ACTION_TEXT = {
         "and return the resolved candidate list. If it confirms the company, the prediction needs no change; if not, return "
         "UNRESOLVED with the answer as evidence.",
     "resolve_reference_data": "Have the company alias or Company Master reference completed, then ask for a new evaluation.",
-    "refresh_upstream_record": "Have the upstream record (Laya sentiment or article record) produced again by its owner.",
+    "refresh_upstream_record": "Have the upstream record (Laya sentiment, or the article record with its publication time and "
+        "effective date) produced again by its owner and evaluate the article with the new record.",
     "same_model_correction": "Check the finding against the article and correct it, by a deterministic correction when "
         "that is enough, otherwise with the same model.",
-    "human_verification": "A person must decide this case; NLP Level 1 may add evidence but must not settle it.",
 }
 ACTION_CONSTRAINTS = {
     "recover_generation_metadata": ["No inference is needed when the original run is documented.",
@@ -68,8 +69,9 @@ ACTION_CONSTRAINTS = {
     "reprocess_failed_generation": ["Use the originating model only."],
     "recover_lost_events": ["Return recovered events exactly as the original run produced them."],
     "resolve_entity_candidates": ["No inference is needed.", "Do not change the prediction to fit the candidate list."],
-    "same_model_correction": ["Use the originating model only.", "A higher confidence alone is not a correction."],
-    "human_verification": ["Do not force agreement with Laya: neither model is ground truth."],
+    "same_model_correction": ["Use the originating model only.", "A higher confidence alone is not a correction.",
+                              "Do not force agreement with Laya: neither model is ground truth."],
+    "refresh_upstream_record": ["No inference of the extraction model is needed.", "Do not change the prediction."],
 }
 COMMON_CONSTRAINTS = [
     "Use only this article; no information published after it.",
@@ -150,23 +152,20 @@ def decision_from_outputs(outputs: list[dict], cfg: dict, attempt_count: int = 0
     """The unit decision read from Schema 01 alone. It must equal decision.decide (tested on every unit): the unified
     structure carries everything the decision needs."""
     d = cfg["decision"]
+    used_up = attempt_count >= d["max_correction_attempts"]
     block = [f for o in outputs for f in o["findings"] if f["blocking"]]
     errors = [f for f in block if f["finding_type"] != "not_evaluated"]
     if any(f["correctable"] is False or f["error_category"] in (d.get("unrecoverable_error_classes") or [])
            or f["code"] in (d.get("unrecoverable_error_codes") or []) for f in errors):
         return "REJECT"
-    if any(f["finding_type"] == "error" for f in errors) and attempt_count >= d["max_correction_attempts"]:
-        return "REJECT"
-    return "REVIEW" if block else "PASS"
+    return "PASS" if not block else "REJECT" if used_up else "REVIEW"
 
 
 # --------------------------------------------------------------------------------------------- Schema 02
 def action_type(code: str, route: str) -> str:
-    """What a finding needs. ``route``: the internal route Error Analysis gave it (R1, R3 or R5)."""
+    """What a finding needs. ``route``: the internal route Error Analysis gave it (R1 or R3)."""
     if route == tx.LOOP1:
         return "same_model_correction"
-    if route != tx.UPSTREAM:
-        return "human_verification"
     if code in ("generation_status_unverified", "generation_metadata_inconsistent"):
         return "recover_generation_metadata"
     if code in ("missing_model_output", "model_output_truncated", "generation_failed_empty_output"):
@@ -178,6 +177,20 @@ def action_type(code: str, route: str) -> str:
     return "resolve_reference_data" if tx.lookup(code)["category"] == "E2" else "refresh_upstream_record"
 
 
+# The four destinations of a correction. JAIS corrects only its own output; Laya is never asked to agree with JAIS.
+JAIS, LAYA, ENTITY, DATA, EVALUATION = ("jais", "laya", "entity_layer", "data_temporal_alignment", "evaluation_layer")
+COMPONENTS = (JAIS, LAYA, ENTITY, DATA, EVALUATION)
+
+
+def responsible_component(action: str, origin: str, code: str) -> str:
+    """Who must correct a finding (from the action type and the origin Error Analysis found)."""
+    if action in ("resolve_entity_candidates", "resolve_reference_data"):
+        return ENTITY
+    if action != "refresh_upstream_record":
+        return JAIS                    # the extraction model or its pipeline
+    return EVALUATION if tx.lookup(code).get("unmapped") else LAYA if origin == "laya_model" else DATA
+
+
 def _finding(uid: str, *, code, category, guardrail, units, kind, origin, severity, certainty, recover, field, evidence,
              reason, action, text) -> dict:
     return {"finding_id": "fd-" + _uid(uid, code, guardrail, field, reason), "error_code": code,
@@ -185,14 +198,14 @@ def _finding(uid: str, *, code, category, guardrail, units, kind, origin, severi
             "evaluation_unit_ids": list(units), "finding_type": kind, "error_origin": origin, "severity": severity,
             "certainty": certainty, "recoverability": recover, "affected_fields": [field] if field else [],
             "evidence": [str(x) for x in evidence], "reason": reason, "required_action": text, "action_type": action,
-            "resolution_status": us.PENDING_HUMAN if action == "human_verification" else us.PENDING,
-            "constraints": ACTION_CONSTRAINTS.get(action, [])}
+            "resolution_status": us.PENDING, "constraints": ACTION_CONSTRAINTS.get(action, []),
+            "responsible_component": responsible_component(action, origin, code)}
 
 
 def _article_findings(aid: str, analysis: dict, release: dict, reports: list[dict]) -> list[dict]:
     out = []
     for u in analysis["units"]:
-        if u["decision"] != "REVIEW":
+        if u["decision"] != "REVIEW" and u.get("reason_type") != UNRESOLVED_PREDICTION:
             continue
         blocking = [e for e in u["errors"] if e["blocking"]]
         for e in blocking:
@@ -274,18 +287,13 @@ def build_evaluation_feedback(*, article_id: str, lineage: str, evaluation_id: s
 
 
 # --------------------------------------------------------------------------------------------- routing: two paths
-def open_status(findings: list[dict]) -> str:
-    """PENDING while NLP Level 1 can do something; PENDING_HUMAN_VERIFICATION when only a person can."""
-    return us.PENDING_HUMAN if {f["action_type"] for f in findings} == {"human_verification"} else us.PENDING
-
-
 def feedback_paths(feedback: dict | None) -> list[dict]:
     """The two routing paths of a REVIEW article ([] for PASS and REJECT). Both apply: the current prediction needs a
     resolution, and the case is kept for improvement. Storage in the second path never resolves the first."""
     if feedback is None:
         return []
     f = feedback["findings"]
-    return [{"path": us.IMMEDIATE, "feedback_id": feedback["feedback_id"], "status": open_status(f),
+    return [{"path": us.IMMEDIATE, "feedback_id": feedback["feedback_id"], "status": us.PENDING,
              "action_types": sorted({x["action_type"] for x in f})},
             {"path": us.LONG_TERM, "feedback_id": feedback["feedback_id"], "status": "RECORDED",
              "resolves_current_prediction": False}]
@@ -315,7 +323,7 @@ def build_ticket(feedback: dict, *, article: dict, envelope: dict, cfg: dict, fi
                                     "findings", "evidence", "reasons", "required_actions", "constraints")},
         "allowed_output_schema": allowed_schema(cfg), "action_types": sorted({x["action_type"] for x in f}),
         "attempt_count": attempts_used, "max_attempts": int(cfg["decision"]["max_correction_attempts"]),
-        "upstream_resolution_count": 0, "processing_status": open_status(f), "revision": 1,
+        "upstream_resolution_count": 0, "processing_status": us.PENDING, "attempt_history": [], "revision": 1,
         **{k: envelope.get(k) for k in ("model_name", "model_version", "prompt_version")},
         "timestamp": now_iso(now), "schema_version": us.SCHEMA_VERSION}, "03_immediate_correction_feedback")
 

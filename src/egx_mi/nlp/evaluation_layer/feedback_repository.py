@@ -119,9 +119,11 @@ class InMemoryFeedbackRepository:
             return [r for r in src if kind is None or r["kind"] == kind]
 
     def attempts_used(self, lineage_id: str) -> int:
-        """Loop 1 correction attempts consumed by a lineage (never reset by a new prediction or packet id; the same
-        request is counted once however often its response is replayed)."""
-        used = [r for r in self.records("correction_attempt", lineage_id) if r["payload"].get("attempt_consumed")]
+        """Completed correction attempts of a lineage, by the model or by an upstream component: one shared counter,
+        never reset by a new prediction, another guardrail or a restart; the same answer is counted once however often it
+        is replayed."""
+        used = [r for k in ("correction_attempt", "upstream_resolution") for r in self.records(k, lineage_id)
+                if r["payload"].get("attempt_consumed")]
         return len({r["payload"].get("request_id") or r["record_id"] for r in used})
 
     def extend(self, recs: Iterable[dict]) -> None:

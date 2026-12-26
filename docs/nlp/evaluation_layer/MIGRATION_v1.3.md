@@ -10,7 +10,7 @@ Decisions do not change. `config_version` is `...-v1.3.0-...`: evaluate into a n
 | R2 `approved_deterministic` | none (PASS units) | a processing step of Record Integration |
 | R3 `upstream_component` | Immediate Correction | `recover_generation_metadata`, `recover_lost_events`, `reprocess_failed_generation`, `resolve_entity_candidates`, `resolve_reference_data`, `refresh_upstream_record` |
 | R4 `loop2_pattern_record` | Long-term Improvement | the path itself (Schema 04) |
-| R5 `human_verification` | Immediate Correction | status `PENDING_HUMAN_VERIFICATION`, action type `human_verification` |
+| R5 `human_verification` | Immediate Correction | removed in v1.7: the finding goes to the component that can correct it. The old values are only readable |
 | R6 `terminal_reject` | none | the REJECT branch: `reject_audit`, no feedback |
 | R7 `informational_log` | none | findings of type `observation` in Schema 01 |
 

@@ -24,7 +24,7 @@ from .feedback_repository import UNIFIED_KINDS
 
 LOOP2_VERSION = "loop2-v1.2.0"
 TARGETS = ("component_g", "component_h", "component_g_and_h", "entity_layer", "reference_data", "infrastructure",
-           "upstream_model_owner", "human_verification", "evaluation_layer", "monitoring_only")
+           "upstream_model_owner", "evaluation_layer", "monitoring_only")
 CERTAINTY_ORDER = ("undetermined", "possible", "probable", "confirmed")
 MODEL_FIXABLE = {"recurring_structural_failure", "recurring_evidence_failure", "recurring_candidate_omission",
                  "recurring_alias_failure", "hidden_event_loss", "repeated_unsuccessful_correction"}
@@ -286,10 +286,10 @@ def improvement_route(pattern: dict, context: dict | None = None) -> dict:
         return {"target": "monitoring_only", "reason": "confidence is uncalibrated: recurring low confidence is "
                 "monitored until labels allow calibration"}
     if cert in ("undetermined", "possible") or origin in ("undetermined", "attribution_policy"):
-        return {"target": "human_verification", "reason": f"root cause {origin} ({cert}): needs a person first"}
+        return {"target": "monitoring_only", "reason": f"root cause {origin} ({cert}): not established, recorded only"}
     if origin == "originating_model" or (pat == "hidden_event_loss" and origin == "attribution"):
         if pat not in MODEL_FIXABLE:
-            return {"target": "human_verification", "reason": f"{pat}: no approved improvement path"}
+            return {"target": "monitoring_only", "reason": f"{pat}: no approved improvement path"}
         tried_g = pattern["pattern_key"] in set(ctx.get("rejected_g_patterns") or ())
         data = int(ctx.get("eligible_training_examples") or 0)
         if tried_g and pattern.get("status") == "verified" and data > 0:
@@ -301,7 +301,7 @@ def improvement_route(pattern: dict, context: dict | None = None) -> dict:
                     pattern.get("status") != "verified"}
         return {"target": "component_g", "reason": "recurring extraction-model failure: try the non-weight-changing "
                 "prompt / system improvement first"}
-    return {"target": "human_verification", "reason": f"origin {origin}: no automatic improvement path"}
+    return {"target": "monitoring_only", "reason": f"origin {origin}: no automatic improvement path"}
 
 
 def verification_requirements(pattern: dict) -> list[str]:

@@ -63,7 +63,7 @@ def packets_for(event=None, company=None, article=None, laya="default", output=N
     if company is not None:
         ev = dict(ev, affected_companies=[company])
     out = output if output is not None else {"events": [ev]}
-    lay = make_laya() if laya == "default" else laya
+    lay = make_laya(article_id=(article or make_article()).get("article_id")) if laya == "default" else laya
     return build_packets(article or make_article(), out, lay, versions or {"model_name": "qwen3.5:9b"}, attempt,
                          envelope=envelope)
 

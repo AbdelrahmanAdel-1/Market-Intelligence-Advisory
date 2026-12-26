@@ -138,13 +138,13 @@ Read `level2_input.jsonl`. Released PASS units only, one row per unit; the key i
 {"request_id": "req-...", "status": "ok", "output": {"events": [], "confidence": 0.8}, "model_name": "jais3-7b-sft", "model_version": "...", "latency_s": 21.4}
 ```
 
-   `status`: `ok`, `failed` or `timeout`; every other value is treated as a failure. `failed` and `timeout` consume an
-   attempt. Another model, article or later information is refused.
+   `status`: `ok`, `failed` or `timeout`; every other value is treated as a failure. `failed` and `timeout` are no
+   attempt: the request stays pending, and a later `ok` line with the same `request_id` is used. Another model, article or later information is refused.
 3. Run again with the same repository, queue and `--correction-responses`. The response is evaluated by G1-G8 once;
    repeating the run changes nothing. A response is only valid for the prediction it was requested for.
 
-At most 2 attempts per article and model. A correction can remove an unsupported event; it cannot release an article
-whose events were lost upstream, and an unresolved uncertainty stays REVIEW (a person decides).
+At most 2 completed attempts per article and model, shared with the ticket path. A correction can remove an unsupported event; it cannot release an article
+whose events were lost upstream, and an article that is still not resolved after the second attempt is REJECT.
 
 ## E. Repository -> Loop 2
 

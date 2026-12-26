@@ -24,13 +24,12 @@ from typing import Any
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
 from egx_mi.nlp.evaluation_layer.contracts import UNCERTAIN
 
-ANALYSIS_VERSION = "error-analysis-v1.2.0"
+ANALYSIS_VERSION = "error-analysis-v1.3.0"
 PIPELINE_OWNER = "extraction pipeline owner (JAIS)"
 CERTAINTY = ("confirmed", "probable", "possible", "undetermined")
 ACTIONS = {
     tx.LOOP1: "re-examine the cited evidence and the article with the originating model; return a complete output",
     tx.UPSTREAM: "fix in the responsible upstream component, then re-run the prediction",
-    tx.HUMAN: "human verification of the root cause or policy; no automatic correction",
     tx.TERMINAL: "terminal: never corrected, never released to Level 2; keep the rejection reason",
     tx.INFO: "record only",
     tx.LOOP2: "record as a systematic-pattern candidate for the future Loop 2",
@@ -102,7 +101,7 @@ def _narrow(code: str, entry: dict, rep: dict, envelope: dict | None) -> tuple[s
     route = entry["default_route"]
     ev: list[str] = []
     if entry.get("unmapped"):
-        return "unknown", "undetermined", [], tx.HUMAN, ["error code not in the taxonomy catalogue"]
+        return "unknown", "undetermined", [], tx.UPSTREAM, ["error code not in the taxonomy catalogue"]
     if code == "missing_model_output":
         err = (envelope or {}).get("run_error")
         if err:
@@ -133,7 +132,8 @@ def _narrow(code: str, entry: dict, rep: dict, envelope: dict | None) -> tuple[s
                 and not mention.get("historical_invalid_aliases"):
             ev.append("the company is neither a candidate nor named in the article in any form")
             return "originating_model", "probable", ["reference_data"], tx.LOOP1, ev
-        return "undetermined", "undetermined", causes, tx.HUMAN, ev
+        ev.append("whether the company belongs to this article is a candidate question: the Entity Layer resolves it")
+        return "entity_layer", "undetermined", ["originating_model", "reference_data", "attribution_policy"], tx.UPSTREAM, ev
     if code == "company_not_mentioned":
         st = mention.get("status")
         ctx_failed = [c.get("alias") for c in mention.get("context_failed") or [] if isinstance(c, dict)]
@@ -144,11 +144,11 @@ def _narrow(code: str, entry: dict, rep: dict, envelope: dict | None) -> tuple[s
             ev.append("no verified, ambiguous or context-dependent name of the company appears in the article")
             return "originating_model", "probable", ["reference_data"], tx.LOOP1, ev
         ev.append("a name of the company appears only in an ambiguous or context-dependent form: subsidiary, "
-                  "brokerage arm, analyst affiliation or alias policy cannot be told apart automatically")
-        return "undetermined", "undetermined", ["originating_model", "reference_data", "attribution_policy"], \
-            tx.HUMAN, ev
+                  "brokerage arm, analyst affiliation or alias policy cannot be told apart by a rule; the extraction model "
+                  "re-examines its attribution")
+        return "originating_model", "undetermined", ["reference_data", "attribution_policy"], tx.LOOP1, ev
     if code in ("unknown_company_id", "company_id_ambiguous", "company_id_unknown", "company_id_invalid"):
-        return "undetermined", "undetermined", causes, tx.HUMAN, ev
+        return "originating_model", "undetermined", alts, tx.LOOP1, ev
     if code == "evidence_names_other_company":
         r = (g2.get("details") or {}).get("evidence_attribution") or {}
         ev.append("named instead: " + ", ".join(f"{o['company_id']} ('{o['alias']}')"
@@ -157,14 +157,14 @@ def _narrow(code: str, entry: dict, rep: dict, envelope: dict | None) -> tuple[s
     if code == "evidence_target_unverified":
         return "originating_model", "possible", ["reference_data"], tx.LOOP1, ev
     if code == "company_reference_ambiguous":
-        return "attribution_policy", "undetermined", ["reference_data", "originating_model"], tx.HUMAN, ev
+        return "originating_model", "undetermined", ["attribution_policy", "reference_data"], tx.LOOP1, ev
     if code in ("generation_status_unverified", "generation_metadata_inconsistent"):
         return "record_integration", "undetermined", ["generation_infrastructure"], tx.UPSTREAM, ev
     if code == "material_sentiment_disagreement":
-        return "undetermined", "undetermined", ["originating_model", "laya_model"], tx.HUMAN, \
-            ["neither model is ground truth: a person decides"]
+        return "originating_model", "undetermined", ["laya_model"], tx.LOOP1, \
+            ["neither model is ground truth: the extraction model re-reads the article, it never copies Laya"]
     if code == "independent_signal_conflict":
-        return "undetermined", "undetermined", ["originating_model", "laya_model"], tx.HUMAN, \
+        return "originating_model", "undetermined", ["laya_model"], tx.LOOP1, \
             ["LLM-Laya disagreement; Laya is not ground truth"]
     certainty = "confirmed" if entry["category"] in ("E1", "E5") or code == "low_confidence" else "probable"
     if entry["category"] == "E2" and route == tx.LOOP1:
@@ -193,7 +193,9 @@ def analyze_error(err: dict, rep: dict, *, output: dict | None = None, envelope:
     if kind == "error" and certainty == "undetermined":
         kind = UNCERTAIN
     blocking = err.get("guardrail") in (blocking_guardrails or set()) or (err.get("finding_type") or "error") != "error"
-    terminal = entry["blocking"] == "terminal" or not err.get("correctable", True) or category == "E5"
+    # as decision.is_unrecoverable: an uncertainty is never terminal, whatever its category
+    terminal = (err.get("finding_type") or "error") == "error" and (
+        entry["blocking"] == "terminal" or not err.get("correctable", True) or category == "E5")
     if terminal:
         route = tx.TERMINAL
     elif not blocking:
@@ -209,7 +211,7 @@ def analyze_error(err: dict, rep: dict, *, output: dict | None = None, envelope:
         "related_categories": related, "emitted_error_class": err.get("error_class"),
         "severity": err.get("severity"), "blocking": blocking, "terminal": terminal, "finding_type": kind,
         "correction_eligible": route == tx.LOOP1,
-        "verification_required": {tx.HUMAN: "human", tx.UPSTREAM: "upstream_owner"}.get(route),
+        "verification_required": {tx.UPSTREAM: "upstream_owner"}.get(route),
         "affected_field": fld, "observed_value": observed_value(output, rep.get("event_index"),
                                                                 rep.get("company_id"), fld),
         "expected_constraint": entry["expected_constraint"], "supporting_evidence": [e for e in evidence if e],

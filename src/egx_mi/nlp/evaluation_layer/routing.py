@@ -9,14 +9,15 @@ REVIEW or REJECT unit is never promoted here; only a corrected prediction that p
 
 Primary-route priority (first rule that applies wins; documented in docs/nlp/evaluation_layer/README.md):
   P1 terminal_reject      decision REJECT, or a blocking terminal / unrecoverable error (E5, not correctable), or
-                          blocking errors with the correction budget used up (an uncertainty goes to P3 instead)
-  P2 upstream_component   a blocking error whose origin is upstream (generation infrastructure, Entity Layer,
-                          reference data, Laya pipeline): a valid correction needs the prerequisite first
-  P3 human_verification   a blocking error whose root cause cannot be established, an unresolved attribution policy,
-                          an unmapped error code, or an incomplete evaluation without errors
-  P4 loop1_correction     every remaining blocking error is model-correctable, the evidence is available, the budget
-                          is not used up and the originating model supports correction
-     human_verification   ... same, but the originating model has no correction capability
+                          any blocking finding (error or uncertainty) with the correction budget used up
+  P2 upstream_component   a blocking finding whose origin is upstream (generation infrastructure, Entity Layer,
+                          reference data, Laya, data and temporal alignment): that component corrects first
+  P3 upstream_component   an incomplete evaluation without errors, or no article text to correct from: the owner of the
+                          missing input supplies it
+  P4 loop1_correction     every remaining blocking finding is for the originating model, the evidence is available, the
+                          budget is not used up and the model supports correction
+     upstream_component   ... same, but the model has no correction interface: pending with its owner
+  No route needs a person (v1.7).
   P5 approved_deterministic  PASS unit to which an approved deterministic transformation was applied (v0.8 abs())
   P6 informational_log    PASS unit (observations only)
 Secondary routes: loop1_correction (deferred) behind P2/P3, loop2_pattern_record for E6 pattern members and hidden
@@ -29,17 +30,16 @@ from typing import Any
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
 from egx_mi.nlp.evaluation_layer.error_analysis import _uid, detect_patterns
 
-ROUTING_VERSION = "routing-policy-v1.2.0"
+ROUTING_VERSION = "routing-policy-v1.3.0"
 
 PRIORITY = [
     {"rule": "P1", "route": tx.TERMINAL, "condition": "decision REJECT, or blocking terminal/unrecoverable error, or "
                                                       "blocking errors with the correction budget used up"},
     {"rule": "P2", "route": tx.UPSTREAM, "condition": "blocking error with an upstream origin (prerequisite)"},
-    {"rule": "P3", "route": tx.HUMAN, "condition": "blocking error with undetermined root cause / policy, unmapped "
-                                                   "code, or incomplete evaluation"},
+    {"rule": "P3", "route": tx.UPSTREAM, "condition": "incomplete evaluation, or the article text is missing"},
     {"rule": "P4", "route": tx.LOOP1, "condition": "all blocking errors model-correctable, evidence available, budget "
                                                    "left, originating model supports correction"},
-    {"rule": "P4b", "route": tx.HUMAN, "condition": "as P4 but the originating model has no correction capability"},
+    {"rule": "P4b", "route": tx.UPSTREAM, "condition": "as P4 but the originating model has no correction capability"},
     {"rule": "P5", "route": tx.DETERMINISTIC, "condition": "PASS with an approved deterministic transformation"},
     {"rule": "P6", "route": tx.INFO, "condition": "PASS, observations only"},
 ]
@@ -98,9 +98,7 @@ def route_unit(analysis: dict, *, cfg: dict | None = None, attempts_used: int = 
     if dec == "REJECT" or any(e["terminal"] for e in blocking):
         codes = sorted({e["error_code"] for e in blocking if e["terminal"]}) or [analysis.get("reason_type")]
         return out(tx.TERMINAL, "P1", f"terminal: {', '.join(str(c) for c in codes)}")
-    if blocking and attempts_used >= max_att and deferred_loop1 and all(e["finding_type"] != "error" for e in blocking):
-        return out(tx.HUMAN, "P3", f"still uncertain after {attempts_used} correction attempt(s): a person decides")
-    if blocking and attempts_used >= max_att and any(e["finding_type"] == "error" for e in blocking):
+    if dec != "PASS" and attempts_used >= max_att:
         return out(tx.TERMINAL, "P1", f"correction budget used up ({attempts_used}/{max_att})")
     if dec == "PASS" and not blocking:
         if analysis.get("intensity_transform_status") in APPROVED_TRANSFORMS:
@@ -113,19 +111,13 @@ def route_unit(analysis: dict, *, cfg: dict | None = None, attempts_used: int = 
                               "codes": deferred_loop1})
         comps = sorted({e["responsible_component"] for e in up})
         return out(tx.UPSTREAM, "P2", f"upstream prerequisite: {', '.join(comps)}")
-    hu = [e for e in blocking if e["recommended_route"] == tx.HUMAN]
-    if hu:
-        if deferred_loop1:
-            secondary.append({"route": tx.LOOP1, "reason": "deferred until human verification", "codes": deferred_loop1})
-        return out(tx.HUMAN, "P3", "root cause or policy undetermined: "
-                   + ", ".join(sorted({e["error_code"] for e in hu})))
     if not blocking:      # REVIEW without errors: a mandatory guardrail could not be evaluated
-        return out(tx.HUMAN, "P3", "incomplete evaluation: " + str(analysis.get("reason_type")))
+        return out(tx.UPSTREAM, "P3", "incomplete evaluation: " + str(analysis.get("reason_type")))
     if not evidence_available:
-        return out(tx.HUMAN, "P3", "the evidence needed for a correction is not available")
+        return out(tx.UPSTREAM, "P3", "the evidence needed for a correction is not available")
     if not cap.get("supports_correction"):
-        return out(tx.HUMAN, "P4b", f"originating model {analysis.get('originating_model')!r} has no correction "
-                                    f"capability ({cap.get('reason') or cap.get('interface')})")
+        return out(tx.UPSTREAM, "P4b", f"originating model {analysis.get('originating_model')!r} has no correction "
+                                       f"capability ({cap.get('reason') or cap.get('interface')})")
     return out(tx.LOOP1, "P4", "model-correctable: " + ", ".join(sorted({e["error_code"] for e in blocking})))
 
 
@@ -160,9 +152,9 @@ def policy_document() -> dict[str, Any]:
             "priority": PRIORITY, "approved_deterministic_transforms": APPROVED_TRANSFORMS,
             "evaluation_status_is_never_changed_by_routing": True,
             "notes": ["E6 is secondary only (pattern records); Loop 2 is not executed",
-                      ("G4 disagreements are informational, except material_sentiment_disagreement (comparable signals, "
-                       "human verification) and conflict_blocks_pass"),
-                      ("a unit whose findings are all uncertainties or missing information is never rejected: when the "
-                       "correction budget is used up it goes to human verification"),
+                      ("a G4 disagreement is advisory: it never causes REVIEW, REJECT or a correction request (v1.6)"),
+                      ("a unit that is still REVIEW after decision.max_correction_attempts completed attempts is REJECT, "
+                       "and its article is not released; an answer that brings no correction is not an attempt"),
+                      "no route waits for a person (v1.7)",
                       "legacy_* compatibility notes are kept in the analysis and create no route",
                       "G5 is disabled", "G6 threshold is provisional and uncalibrated"]}
