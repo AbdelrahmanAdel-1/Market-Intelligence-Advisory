@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "egx_mi/nlp/evaluation_layer/prediction_packet.schema.json",
+  "title": "Prediction Packet (input of the Evaluation & Guardrail Layer)",
+  "description": "Built by egx_mi.nlp.evaluation_layer.adapters.build_packets (Record Integration, Direct-only PoC). One packet per (article, event, affected company) = event_company, or one Laya-only article_sentiment packet. Values are carried as produced; validity is judged by G1, not by this schema.",
+  "type": "object",
+  "required": [
+    "packet_id",
+    "record_kind",
+    "article_id",
+    "article",
+    "versions",
+    "attempt_count"
+  ],
+  "properties": {
+    "packet_id": {
+      "type": "string",
+      "description": "<article_id>|e<event_index>|<company_id or ->|a<attempt>"
+    },
+    "record_kind": {
+      "enum": [
+        "event_company",
+        "article_sentiment"
+      ]
+    },
+    "article_id": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "company_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_index": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "article": {
+      "type": "object",
+      "properties": {
+        "article_text": {
+          "type": "string"
+        },
+        "published_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO-8601; naive values are read as Africa/Cairo"
+        },
+        "available_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "collected_at / scraped_at"
+        },
+        "effective_trade_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "candidate_company_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "event": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Raw event from the LLM. Official profile llm_poc_numeric (v0.8): event_type, event_status, evidence_text, time_horizon (short | medium | long | unclear), affected_companies[]. Confidence is article-level (top-level 'confidence' of the output), not an event field; an event-level confidence is accepted only as input to the article mean."
+    },
+    "company": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Affected company used by the guardrails: company_id, sentiment_polarity, sentiment_intensity (UNSIGNED 0-1 after Record Integration; a signed input is normalized with abs() only after validation, see intensity_transform)."
+    },
+    "laya": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Laya final_article_sentiment record (docs/nlp/laya/output_schema.md), incl. aggregation_method, chunk_count, aggregation_results, methods_agree."
+    },
+    "versions": {
+      "type": "object",
+      "description": "model_name, model_version, prompt_version, codebook_version, laya_model_id, laya_model_version, laya_prompt_version"
+    },
+    "attempt_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "input_errors": {
+      "type": "array",
+      "items": {
+        "$ref": "guardrail_evaluation_report.schema.json#/$defs/error"
+      }
+    },
+    "normalized_event": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Event after Python normalization: impact_scope firm_level (official Loop contract); no news-origin field."
+    },
+    "article_confidence": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8: value, scope 'article', source (article_field | event_mean | null), article_field, event_values, n_distinct_events, n_event_values."
+    },
+    "raw_company": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8: affected company exactly as received (original signed intensity)."
+    },
+    "intensity_transform": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8: original and normalized intensity, convention, method and status."
+    },
+    "generation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v1.2 generation state derived from the envelope (generation_status.py); null for a Laya-only run"
+    }
+  }
+}

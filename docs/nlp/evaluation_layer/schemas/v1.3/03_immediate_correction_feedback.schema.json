@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "egx-evaluation-layer/v1.3/03_immediate_correction_feedback",
+  "title": "03 immediate correction feedback",
+  "type": "object",
+  "properties": {
+    "feedback_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evaluation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lineage_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "article_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ticket_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "article_text": {
+      "type": "string"
+    },
+    "article_context": {
+      "type": "object"
+    },
+    "entity_candidates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "original_prediction": {},
+    "current_prediction": {},
+    "original_generation_metadata": {
+      "type": "object"
+    },
+    "error_categories": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "E1",
+          "E2",
+          "E3",
+          "E4",
+          "E5",
+          "E6"
+        ]
+      },
+      "minItems": 1
+    },
+    "error_codes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "feedback_buckets": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "STRUCTURAL",
+          "ENTITY",
+          "SEMANTIC",
+          "RELIABILITY",
+          "DATA_TEMPORAL",
+          "SYSTEMATIC"
+        ]
+      },
+      "minItems": 1
+    },
+    "failed_guardrails": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "G1",
+          "G2",
+          "G3",
+          "G4",
+          "G5",
+          "G6",
+          "G7",
+          "G8"
+        ]
+      },
+      "minItems": 1
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "error_code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "error_category": {
+            "enum": [
+              "E1",
+              "E2",
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          "feedback_bucket": {
+            "enum": [
+              "STRUCTURAL",
+              "ENTITY",
+              "SEMANTIC",
+              "RELIABILITY",
+              "DATA_TEMPORAL",
+              "SYSTEMATIC"
+            ]
+          },
+          "guardrail_id": {
+            "enum": [
+              "G1",
+              "G2",
+              "G3",
+              "G4",
+              "G5",
+              "G6",
+              "G7",
+              "G8"
+            ]
+          },
+          "evaluation_unit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "finding_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "error_origin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "minLength": 1
+          },
+          "certainty": {
+            "type": "string",
+            "minLength": 1
+          },
+          "recoverability": {
+            "type": "string",
+            "minLength": 1
+          },
+          "affected_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required_action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action_type": {
+            "enum": [
+              "recover_generation_metadata",
+              "reprocess_failed_generation",
+              "recover_lost_events",
+              "resolve_entity_candidates",
+              "resolve_reference_data",
+              "refresh_upstream_record",
+              "same_model_correction",
+              "human_verification"
+            ]
+          },
+          "resolution_status": {
+            "enum": [
+              "PENDING",
+              "PENDING_HUMAN_VERIFICATION"
+            ]
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "finding_id",
+          "error_code",
+          "error_category",
+          "feedback_bucket",
+          "guardrail_id",
+          "evaluation_unit_ids",
+          "finding_type",
+          "error_origin",
+          "severity",
+          "certainty",
+          "recoverability",
+          "affected_fields",
+          "evidence",
+          "reason",
+          "required_action",
+          "action_type",
+          "resolution_status",
+          "constraints"
+        ]
+      },
+      "minItems": 1
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "required_actions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "action_types": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "recover_generation_metadata",
+          "reprocess_failed_generation",
+          "recover_lost_events",
+          "resolve_entity_candidates",
+          "resolve_reference_data",
+          "refresh_upstream_record",
+          "same_model_correction",
+          "human_verification"
+        ]
+      },
+      "minItems": 1
+    },
+    "attempt_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "max_attempts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "upstream_resolution_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "processing_status": {
+      "enum": [
+        "PENDING",
+        "PENDING_HUMAN_VERIFICATION",
+        "RESOLVED",
+        "CLOSED_REJECTED",
+        "SUPERSEDED"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "model_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "model_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "prompt_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "timestamp": {
+      "type": "string",
+      "minLength": 1
+    },
+    "schema_version": {
+      "const": "1.3"
+    }
+  },
+  "required": [
+    "feedback_id",
+    "evaluation_id",
+    "lineage_id",
+    "article_id",
+    "ticket_id",
+    "article_text",
+    "article_context",
+    "entity_candidates",
+    "original_prediction",
+    "current_prediction",
+    "original_generation_metadata",
+    "error_categories",
+    "error_codes",
+    "feedback_buckets",
+    "failed_guardrails",
+    "findings",
+    "evidence",
+    "reasons",
+    "required_actions",
+    "constraints",
+    "action_types",
+    "attempt_count",
+    "max_attempts",
+    "upstream_resolution_count",
+    "processing_status",
+    "revision",
+    "model_name",
+    "model_version",
+    "prompt_version",
+    "timestamp",
+    "schema_version"
+  ]
+}

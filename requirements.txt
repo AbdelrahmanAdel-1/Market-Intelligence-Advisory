@@ -30,4 +30,8 @@ tzdata==2026.6
 pyqlib==0.9.7
 lightgbm==4.7.0
 
+# Evaluation Layer (egx_mi.nlp.evaluation_layer): Excel report and schema tests
+openpyxl==3.1.5
+jsonschema==4.26.0
+
 -e .
