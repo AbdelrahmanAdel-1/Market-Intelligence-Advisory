@@ -2,6 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+# Needs the risk ranker (scikit-learn): runs in the quant CI job, skipped in core.
+pytest.importorskip("sklearn")
+
 from egx_mi.evaluation import news_market as nm
 
 
