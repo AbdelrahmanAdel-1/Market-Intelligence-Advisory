@@ -15,7 +15,7 @@ export default function CompanyNotFound() {
           </Link>
         }
       >
-        Only the 104 companies covered by the news data have a page. Check the ticker, or use search (Ctrl K).
+        Only the 15 companies in the proof of concept have a page. Check the ticker, or pick one from the list.
       </EmptyState>
     </Panel>
   );

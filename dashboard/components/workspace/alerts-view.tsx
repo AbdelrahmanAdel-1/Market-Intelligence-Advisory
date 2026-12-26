@@ -1,245 +1,223 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { BellRing, FileCheck2, Plus, Trash2, TrendingDown, ArrowUpDown } from "lucide-react";
-import { ProvenanceTag } from "@/components/data/provenance";
+import { ArrowUpDown, BellRing, FileText, Plus, ShieldAlert, Trash2, TrendingDown, type LucideIcon } from "lucide-react";
 import { EmptyState } from "@/components/data/states";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import type { Provenance, WatchSummaries, WatchSummary } from "@/lib/data/schemas";
-import { date, num, rankDelta } from "@/lib/format";
+import type { PocDaily } from "@/lib/data/schemas";
+import { int, session } from "@/lib/format";
 import { newId, useAlerts, useWatchlists, type AlertKind, type AlertRule, type Watchlist } from "@/lib/local-store";
 import { cn } from "@/lib/utils";
-import { rankChange } from "./watchlists-view";
+import { KIND_TEXT, hitsFor, sentence, type AlertHit } from "@/lib/watch";
 
-const KINDS: Record<AlertKind, { label: string; icon: typeof BellRing; unit?: string; min?: number; step?: number; defaultThreshold: number }> = {
-  "rank-move": { label: "Rank moves", icon: ArrowUpDown, unit: "places or more", min: 1, step: 1, defaultThreshold: 30 },
-  "negative-shock": { label: "Negative sentiment shock", icon: TrendingDown, unit: "below −", min: 0.05, step: 0.05, defaultThreshold: 0.8 },
-  "new-pass": { label: "New PASS article", icon: FileCheck2, defaultThreshold: 0 },
+const KINDS: Record<AlertKind, { icon: LucideIcon; min?: number; max?: number; step?: number; defaultThreshold: number }> = {
+  "high-risk": { icon: ShieldAlert, defaultThreshold: 0 },
+  "rank-move": { icon: ArrowUpDown, min: 1, max: 14, step: 1, defaultThreshold: 4 },
+  "negative-news": { icon: TrendingDown, min: 0.05, max: 1, step: 0.05, defaultThreshold: 0.5 },
+  "new-article": { icon: FileText, defaultThreshold: 0 },
 };
 
-function sentence(rule: AlertRule): string {
-  if (rule.kind === "rank-move") return `Rank moves ${rule.threshold} or more places between rebalances`;
-  if (rule.kind === "negative-shock") return `Sentiment shock falls below −${num(rule.threshold, 2)}`;
-  return "A new PASS article arrives";
-}
-
-function scopeLabel(scope: string, lists: Watchlist[]): string {
-  if (scope === "all") return "All EGX100 members";
-  return lists.find((l) => l.id === scope)?.name ?? "A deleted watchlist";
-}
-
-/** Companies the rule would have matched at the as-of rebalance (illustrative data). */
-function matches(rule: AlertRule, rows: WatchSummary[], lists: Watchlist[]): { ticker: string; detail: string }[] {
-  const scoped = rule.scope === "all" ? rows.filter((r) => r.rank != null) : rows.filter((r) => lists.find((l) => l.id === rule.scope)?.tickers.includes(r.ticker));
-  if (rule.kind === "rank-move")
-    return scoped
-      .filter((r) => Math.abs(rankChange(r) ?? 0) >= rule.threshold)
-      .sort((a, b) => Math.abs(rankChange(b)!) - Math.abs(rankChange(a)!))
-      .map((r) => ({ ticker: r.ticker, detail: rankDelta(rankChange(r)) }));
-  if (rule.kind === "negative-shock")
-    return scoped
-      .filter((r) => r.sentShock != null && r.sentShock <= -rule.threshold)
-      .sort((a, b) => a.sentShock! - b.sentShock!)
-      .map((r) => ({ ticker: r.ticker, detail: num(r.sentShock, 2, true) }));
-  return scoped.filter((r) => r.passSincePrev > 0).sort((a, b) => b.passSincePrev - a.passSincePrev).map((r) => ({ ticker: r.ticker, detail: `${r.passSincePrev}` }));
-}
-
-const PREVIEW_PROVENANCE: Provenance = { kind: "illustrative", note: "Matches use generated ranks, PASS routing and sentiment shocks. Rules are not evaluated on live data in this demo.", sources: [] };
-
+const HISTORY_PAGE = 12;
 const fieldCls = "h-8 rounded-md border border-border bg-surface-1 px-2.5 text-[13px] text-foreground";
 
-export function AlertsView({ summaries }: { summaries: WatchSummaries }) {
+function scopeLabel(scope: string, lists: Watchlist[]): string {
+  if (scope === "all") return "All 15 companies";
+  const list = lists.find((l) => l.id === scope);
+  return list ? `Watchlist: ${list.name}` : "A deleted watchlist";
+}
+
+function scopeTickers(scope: string, lists: Watchlist[], daily: PocDaily): Set<string> {
+  if (scope === "all") return new Set(daily.companies.map((c) => c.ticker));
+  return new Set(lists.find((l) => l.id === scope)?.tickers ?? []);
+}
+
+export function AlertsView({ daily }: { daily: PocDaily }) {
   const [rules, setRules] = useAlerts();
   const { lists } = useWatchlists();
   const update = (id: string, patch: Partial<AlertRule>) => setRules(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  const hits = useMemo(() => new Map(rules.map((r) => [r.id, hitsFor(r, daily, scopeTickers(r.scope, lists, daily))])), [rules, lists, daily]);
+  const last = daily.dates.at(-1)!;
 
   return (
     <div className="grid grid-cols-12 gap-6">
-      <section aria-labelledby="rules-title" className="col-span-12 grid content-start gap-4 xl:col-span-8">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="rules-title" className="text-[15px] leading-6 font-semibold text-foreground">
-            Rules <span className="num font-normal text-muted-foreground">({rules.length})</span>
-          </h2>
-          <span className="text-caption text-muted-foreground">
-            Previews use the {date(summaries.asOf)} rebalance{summaries.prevAsOf ? `, compared with ${date(summaries.prevAsOf)}` : ""}.
-          </span>
-        </div>
-        {rules.length === 0 && (
-          <div className="rounded-lg border border-border bg-surface-1">
-            <EmptyState icon={BellRing} title="No alert rules yet">
-              Create one with the form. Rules can watch every EGX100 member or one of your watchlists.
-            </EmptyState>
+      <div className="col-span-12 grid content-start gap-6 xl:col-span-8">
+        <section aria-labelledby="rules-title" className="grid content-start gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="rules-title" className="text-[15px] leading-6 font-semibold text-foreground">
+              Your rules <span className="num font-normal text-muted-foreground">({rules.length})</span>
+            </h2>
+            <span className="text-caption text-muted-foreground">Checked on every session from {session(daily.dates[0])} to {session(last)}.</span>
           </div>
-        )}
-        {rules.map((rule) => {
-          const K = KINDS[rule.kind];
-          const hits = matches(rule, summaries.rows, lists);
-          return (
-            <article key={rule.id} aria-label={sentence(rule)} className={cn("rounded-lg border border-border bg-surface-1", !rule.enabled && "opacity-70")}>
-              <div className="flex flex-wrap items-start gap-x-4 gap-y-3 p-5 pb-4">
-                <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-surface-2 text-accent-ink">
-                  <K.icon className="size-4" />
-                </span>
-                <div className="min-w-[min(100%,16rem)] flex-1">
-                  <h3 className="text-body font-semibold text-foreground">{sentence(rule)}</h3>
-                  <p className="text-dense text-muted-foreground">In {scopeLabel(rule.scope, lists)}</p>
+          {rules.length === 0 && (
+            <div className="rounded-lg border border-border bg-surface-1">
+              <EmptyState icon={BellRing} title="No alert rules yet">Create one with the form. A rule can watch all 15 companies or one of your watchlists.</EmptyState>
+            </div>
+          )}
+          {rules.map((rule) => {
+            const K = KINDS[rule.kind];
+            const h = hits.get(rule.id) ?? [];
+            const sessions = new Set(h.map((x) => x.date)).size;
+            const latest = h.length ? h.filter((x) => x.date === h[0].date) : [];
+            return (
+              <article key={rule.id} aria-label={sentence(rule)} className={cn("rounded-lg border border-border bg-surface-1", !rule.enabled && "opacity-70")}>
+                <div className="flex flex-wrap items-start gap-x-4 gap-y-3 p-4">
+                  <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-surface-2 text-accent-ink"><K.icon className="size-4" /></span>
+                  <div className="min-w-[min(100%,16rem)] flex-1">
+                    <h3 className="text-body font-semibold text-foreground">{sentence(rule)}</h3>
+                    <p className="text-dense text-muted-foreground">{scopeLabel(rule.scope, lists)}</p>
+                  </div>
+                  <div className="flex items-center gap-3 text-dense text-text-2">
+                    <label className="flex items-center gap-2">
+                      <Switch checked={rule.enabled} onCheckedChange={(v) => update(rule.id, { enabled: v })} aria-label={`${rule.enabled ? "Pause" : "Resume"}: ${sentence(rule)}`} />
+                      {rule.enabled ? "On" : "Paused"}
+                    </label>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Delete rule: ${sentence(rule)}`} title="Delete rule"
+                      onClick={() => window.confirm(`Delete the rule “${sentence(rule)}”?`) && setRules(rules.filter((r) => r.id !== rule.id))}>
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-dense text-text-2">
-                  <label className="flex items-center gap-2">
-                    <Checkbox checked={rule.channels.inApp} onCheckedChange={(v) => update(rule.id, { channels: { ...rule.channels, inApp: v === true } })} />
-                    In-app
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <Checkbox checked={rule.channels.email} onCheckedChange={(v) => update(rule.id, { channels: { ...rule.channels, email: v === true } })} />
-                    Email
-                  </label>
-                  <label className="flex items-center gap-2 border-l border-border pl-4">
-                    <Switch checked={rule.enabled} onCheckedChange={(v) => update(rule.id, { enabled: v })} aria-label={`${rule.enabled ? "Pause" : "Resume"}: ${sentence(rule)}`} />
-                    {rule.enabled ? "On" : "Paused"}
-                  </label>
-                  <Button variant="ghost" size="icon-sm" aria-label={`Delete rule: ${sentence(rule)}`} title="Delete rule" onClick={() => setRules(rules.filter((r) => r.id !== rule.id))}>
-                    <Trash2 className="size-4" />
-                  </Button>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-2.5 text-dense">
+                  {h.length === 0 ? (
+                    <span className="text-muted-foreground">Would not have fired during the POC year.</span>
+                  ) : (
+                    <>
+                      <span className="text-muted-foreground">
+                        Fired on <span className="num text-text-2">{int(sessions)}</span> {sessions === 1 ? "session" : "sessions"}. Latest, {session(h[0].date)}:
+                      </span>
+                      {latest.slice(0, 5).map((x) => <HitChip key={x.ticker} hit={x} />)}
+                      {latest.length > 5 && <span className="num text-[12px] text-muted-foreground">and {latest.length - 5} more</span>}
+                    </>
+                  )}
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5 py-3 text-dense">
-                <span className="text-muted-foreground">
-                  {hits.length === 0 ? "Would not have fired at this rebalance." : `Would have fired for ${hits.length} ${hits.length === 1 ? "company" : "companies"}:`}
-                </span>
-                {hits.slice(0, 6).map((h) => (
-                  <Link key={h.ticker} href={`/companies/${h.ticker}`} className="num inline-flex h-6 items-center gap-1.5 rounded-sm border border-border px-1.5 text-[12px] hover:border-border-strong">
-                    <span className="font-semibold text-foreground">{h.ticker}</span>
-                    <span className="text-muted-foreground">{h.detail}</span>
-                  </Link>
-                ))}
-                {hits.length > 6 && <span className="num text-[12px] text-muted-foreground">and {hits.length - 6} more</span>}
-                <ProvenanceTag provenance={PREVIEW_PROVENANCE} compact className="ml-auto" />
-              </div>
-            </article>
-          );
-        })}
-      </section>
+              </article>
+            );
+          })}
+        </section>
+
+        <History rules={rules.filter((r) => r.enabled)} hits={hits} />
+      </div>
 
       <aside className="col-span-12 grid content-start gap-4 xl:col-span-4">
         <NewRule lists={lists} onCreate={(r) => setRules([...rules, r])} />
         <p className="text-caption text-muted-foreground">
-          Rules are stored in this browser only, per workspace. They are not evaluated on live data in this demo, and email delivery is not connected.
+          Rules are stored in this browser only. The app replays them on the POC year; it does not watch the market live or send emails.
         </p>
       </aside>
     </div>
   );
 }
 
+function HitChip({ hit }: { hit: AlertHit }) {
+  return (
+    <Link href={`/companies/${hit.ticker}`} className="num inline-flex h-6 items-center gap-1.5 rounded-sm border border-border px-1.5 text-[12px] hover:border-border-strong">
+      <span className="font-semibold text-foreground">{hit.ticker}</span>
+      <span className="text-muted-foreground">{hit.detail}</span>
+    </Link>
+  );
+}
+
+/** Every firing of the active rules, newest session first, a page of sessions at a time. */
+function History({ rules, hits }: { rules: AlertRule[]; hits: Map<string, AlertHit[]> }) {
+  const [shown, setShown] = useState(HISTORY_PAGE);
+  const names = new Map(rules.map((r) => [r.id, sentence(r)]));
+  const bySession = new Map<string, AlertHit[]>();
+  for (const r of rules) for (const h of hits.get(r.id) ?? []) bySession.set(h.date, [...(bySession.get(h.date) ?? []), h]);
+  const sessions = [...bySession.keys()].sort().reverse();
+  return (
+    <section aria-labelledby="history-title" className="rounded-lg border border-border bg-surface-1">
+      <header className="px-5 pt-4">
+        <h2 id="history-title" className="text-[15px] leading-6 font-semibold text-foreground">Alert history</h2>
+        <p className="mt-0.5 text-dense text-muted-foreground">What your active rules would have flagged, session by session, newest first.</p>
+      </header>
+      <div className="p-5 pt-3">
+        {sessions.length === 0 ? (
+          <p className="text-dense text-muted-foreground">{rules.length ? "None of your active rules would have fired." : "Turn on a rule to see its history."}</p>
+        ) : (
+          <>
+            <ol className="divide-y divide-border/60">
+              {sessions.slice(0, shown).map((d) => (
+                <li key={d} className="grid gap-2 py-3 first:pt-0 sm:grid-cols-[150px_1fr]">
+                  <span className="num text-dense font-medium text-foreground">{session(d)}</span>
+                  <ul className="grid gap-1.5">
+                    {rules.map((r) => {
+                      const own = bySession.get(d)!.filter((h) => h.ruleId === r.id);
+                      if (!own.length) return null;
+                      return (
+                        <li key={r.id} className="flex flex-wrap items-center gap-1.5 text-dense">
+                          <span className="mr-1 text-muted-foreground">{names.get(r.id)}</span>
+                          {own.map((h) => <HitChip key={h.ticker} hit={h} />)}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-caption text-muted-foreground">
+              <span>Showing {int(Math.min(shown, sessions.length))} of {int(sessions.length)} sessions with alerts.</span>
+              {shown < sessions.length && <Button variant="outline" size="sm" onClick={() => setShown(shown + HISTORY_PAGE)}>Show more</Button>}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function NewRule({ lists, onCreate }: { lists: Watchlist[]; onCreate: (rule: AlertRule) => void }) {
-  const [kind, setKind] = useState<AlertKind>("rank-move");
-  const [threshold, setThreshold] = useState(String(KINDS["rank-move"].defaultThreshold));
+  const [kind, setKind] = useState<AlertKind>("high-risk");
+  const [threshold, setThreshold] = useState(String(KINDS["high-risk"].defaultThreshold));
   const [scope, setScope] = useState("all");
-  const [inApp, setInApp] = useState(true);
-  const [email, setEmail] = useState(false);
   const K = KINDS[kind];
+  const needsValue = K.min != null;
   const value = Number(threshold);
-  const valid = kind === "new-pass" || (Number.isFinite(value) && value >= (K.min ?? 0) && (kind !== "negative-shock" || value <= 2));
+  const valid = !needsValue || (Number.isFinite(value) && value >= K.min! && value <= K.max!);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    onCreate({ id: newId(), kind, threshold: kind === "new-pass" ? 0 : kind === "rank-move" ? Math.round(value) : value, scope, channels: { inApp, email }, enabled: true });
+    onCreate({ id: newId(), kind, threshold: !needsValue ? 0 : kind === "rank-move" ? Math.round(value) : value, scope, enabled: true });
   };
 
   return (
     <form onSubmit={submit} aria-labelledby="new-rule-title" className="rounded-lg border border-border bg-surface-1 p-5">
-      <h2 id="new-rule-title" className="text-[15px] leading-6 font-semibold text-foreground">
-        New rule
-      </h2>
+      <h2 id="new-rule-title" className="text-[15px] leading-6 font-semibold text-foreground">New rule</h2>
       <div className="mt-4 grid gap-4">
         <div className="grid gap-1.5">
-          <label htmlFor="rule-kind" className="text-caption font-medium text-muted-foreground">
-            When
-          </label>
-          <select
-            id="rule-kind"
-            value={kind}
-            onChange={(e) => {
-              const k = e.target.value as AlertKind;
-              setKind(k);
-              setThreshold(String(KINDS[k].defaultThreshold));
-            }}
-            className={fieldCls}
-          >
-            {(Object.keys(KINDS) as AlertKind[]).map((k) => (
-              <option key={k} value={k}>
-                {KINDS[k].label}
-              </option>
-            ))}
+          <label htmlFor="rule-kind" className="text-caption font-medium text-muted-foreground">Alert me when</label>
+          <select id="rule-kind" value={kind} onChange={(e) => { const k = e.target.value as AlertKind; setKind(k); setThreshold(String(KINDS[k].defaultThreshold)); }} className={fieldCls}>
+            {(Object.keys(KINDS) as AlertKind[]).map((k) => <option key={k} value={k}>{KIND_TEXT[k].label}</option>)}
           </select>
+          <span className="text-caption text-muted-foreground">{KIND_TEXT[kind].hint}</span>
         </div>
-        {kind !== "new-pass" && (
+        {needsValue && (
           <div className="grid gap-1.5">
-            <label htmlFor="rule-threshold" className="text-caption font-medium text-muted-foreground">
-              {kind === "rank-move" ? "By at least (places)" : "Shock below"}
-            </label>
+            <label htmlFor="rule-threshold" className="text-caption font-medium text-muted-foreground">{kind === "rank-move" ? "By at least (places)" : "Tone at or below"}</label>
             <span className="flex items-center gap-1.5">
-              {kind === "negative-shock" && (
-                <span aria-hidden className="num text-body text-text-2">
-                  −
-                </span>
-              )}
-              <Input
-                id="rule-threshold"
-                type="number"
-                inputMode="decimal"
-                min={K.min}
-                max={kind === "negative-shock" ? 2 : undefined}
-                step={K.step}
-                value={threshold}
-                onChange={(e) => setThreshold(e.target.value)}
-                aria-invalid={!valid}
-                aria-describedby={kind === "negative-shock" ? "rule-threshold-hint" : undefined}
-                className="h-8 w-32"
-              />
+              {kind === "negative-news" && <span aria-hidden className="num text-body text-text-2">−</span>}
+              <Input id="rule-threshold" type="number" inputMode="decimal" min={K.min} max={K.max} step={K.step} value={threshold} onChange={(e) => setThreshold(e.target.value)} aria-invalid={!valid} className="h-8 w-32" />
             </span>
-            {kind === "negative-shock" && (
-              <span id="rule-threshold-hint" className="text-caption text-muted-foreground">
-                A shock is the latest sentiment against its recent average; fires at or below minus this value.
-              </span>
-            )}
             {!valid && (
               <span className="text-caption text-neg" role="alert">
-                {kind === "rank-move" ? "Enter a whole number of 1 or more." : "Enter a value between 0.05 and 2."}
+                {kind === "rank-move" ? "Enter a whole number from 1 to 14." : "Enter a value from 0.05 to 1."}
               </span>
             )}
           </div>
         )}
         <div className="grid gap-1.5">
-          <label htmlFor="rule-scope" className="text-caption font-medium text-muted-foreground">
-            For
-          </label>
+          <label htmlFor="rule-scope" className="text-caption font-medium text-muted-foreground">For</label>
           <select id="rule-scope" value={scope} onChange={(e) => setScope(e.target.value)} className={fieldCls}>
-            <option value="all">All EGX100 members</option>
-            {lists.map((l) => (
-              <option key={l.id} value={l.id}>
-                Watchlist: {l.name}
-              </option>
-            ))}
+            <option value="all">All 15 companies</option>
+            {lists.map((l) => <option key={l.id} value={l.id}>Watchlist: {l.name}</option>)}
           </select>
         </div>
-        <fieldset className="grid gap-2">
-          <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Notify by</legend>
-          <label className="flex items-center gap-2 text-dense text-text-2">
-            <Checkbox checked={inApp} onCheckedChange={(v) => setInApp(v === true)} /> In-app
-          </label>
-          <label className="flex items-center gap-2 text-dense text-text-2">
-            <Checkbox checked={email} onCheckedChange={(v) => setEmail(v === true)} /> Email
-          </label>
-        </fieldset>
-        <Button type="submit" disabled={!valid || (!inApp && !email)} className="justify-self-start">
+        <Button type="submit" disabled={!valid} className="justify-self-start">
           <Plus className="size-4" aria-hidden /> Add rule
         </Button>
-        {!inApp && !email && <span className="text-caption text-muted-foreground">Choose at least one channel.</span>}
       </div>
     </form>
   );

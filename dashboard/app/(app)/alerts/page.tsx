@@ -1,31 +1,33 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
-import { ILLUSTRATIVE } from "@/components/data/provenance";
 import { PanelSkeleton } from "@/components/data/states";
+import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { AlertsView } from "@/components/workspace/alerts-view";
-import { resolveContext } from "@/lib/context";
-import { getMeta, getWatchSummaries } from "@/lib/data";
+import { getPocDaily } from "@/lib/data";
+import type { Provenance } from "@/lib/data/schemas";
 
 export const metadata: Metadata = { title: "Alerts" };
 
-type SearchParams = Record<string, string | string[] | undefined>;
+const REAL: Provenance = {
+  kind: "real",
+  note: "Rules are checked against the real daily data of the 15 POC companies (risk ranks and Laya news tone), replayed over the POC year. Rules are stored in this browser.",
+  sources: ["PostgreSQL: model_runs, predictions", "Laya output"],
+};
 
-export default function AlertsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default function AlertsPage() {
   return (
     <>
-      <PageHeader title="Alerts" description="Rules that flag rank moves, negative sentiment shocks and new PASS articles, with a preview of what each would have caught." provenance={ILLUSTRATIVE} />
+      <PageHeader title="Alerts" description="Rules that flag risk changes and news for the companies you follow, and every time they would have fired during the POC year." provenance={REAL} />
       <Suspense fallback={<PanelSkeleton height={360} />}>
-        <Alerts searchParams={searchParams} />
+        <Alerts />
       </Suspense>
     </>
   );
 }
 
-async function Alerts({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = await searchParams;
-  const { data: meta } = await getMeta();
-  const ctx = resolveContext(params, meta);
-  const { data } = await getWatchSummaries(ctx.asOf, ctx.model);
-  return <AlertsView summaries={data} />;
+async function Alerts() {
+  const result = await getPocDaily();
+  if (!result.ok) return <RiskUnavailable problem={result.problem} />;
+  return <AlertsView daily={result.data} />;
 }

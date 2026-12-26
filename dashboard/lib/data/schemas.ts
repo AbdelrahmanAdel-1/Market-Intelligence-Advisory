@@ -522,3 +522,431 @@ export const DataQualityReport = z.object({
   generatedAtUtc: IsoDateTime,
 });
 export type DataQualityReport = z.infer<typeof DataQualityReport>;
+
+// ── daily risk ranking (REAL, from the risk API) ─────────────────────────────
+export const RiskLight = z.enum(["red", "yellow", "green"]);
+export type RiskLight = z.infer<typeof RiskLight>;
+
+const RiskPeriod = z.object({
+  first: IsoDate,
+  last: IsoDate,
+  dates: z.number().int(),
+  ndcgAt3: z.number(),
+  randomNdcgAt3: z.number(),
+  /** Share of companies that fell more than `largeFall` from a peak within the horizon, by light. */
+  largeFallRate: z.record(RiskLight, z.number()),
+});
+
+export const RiskSummary = z.object({
+  dates: z.array(IsoDate).min(1),
+  horizonSessions: z.number().int(),
+  largeFall: z.number(),
+  development: RiskPeriod,
+  finalTest: RiskPeriod,
+});
+export type RiskSummary = z.infer<typeof RiskSummary>;
+
+export const RiskRow = z.object({
+  rank: z.number().int(),
+  light: RiskLight,
+  ticker: Ticker,
+  nameEn: z.string().nullable(),
+  nameAr: z.string().nullable(),
+  /** Financial-English headline, and the figures behind it. */
+  reason: z.string(),
+  evidence: z.string(),
+  /** Standard deviation of daily returns over the last 20 sessions. */
+  dailyMove20: z.number().nullable(),
+  /** Known only once the horizon has passed; null before that. */
+  actualRank: z.number().int().nullable(),
+  largestFall: z.number().nullable(),
+});
+export type RiskRow = z.infer<typeof RiskRow>;
+
+export const RiskDay = z.object({ date: IsoDate, rows: z.array(RiskRow) });
+export type RiskDay = z.infer<typeof RiskDay>;
+
+/** Why each company has its risk rank on one day. Pushes add up exactly to `fromAverage`. */
+export const RiskExplanation = z.object({
+  date: IsoDate,
+  groups: z.array(z.object({ id: z.string(), label: z.string(), share: z.number() })),
+  features: z.array(z.object({ id: z.string(), label: z.string(), unit: z.enum(["pct", "egp", "num", "count"]), group: z.string(), size: z.number() })),
+  companies: z.array(
+    z.object({
+      rank: z.number().int(),
+      light: RiskLight,
+      ticker: Ticker,
+      reason: z.string(),
+      evidence: z.string(),
+      fromAverage: z.number(),
+      // place, value and median are null when the company has no value that day (a news feature without news).
+      pushes: z.array(z.object({ feature: z.string(), push: z.number(), place: z.number().int().nullable(), value: z.number().nullable(), median: z.number().nullable() })),
+      notes: z.array(z.object({ group: z.string(), headline: z.string(), evidence: z.string() })),
+    }),
+  ),
+});
+export type RiskExplanation = z.infer<typeof RiskExplanation>;
+
+// ── news analysis (real research + Laya; LLM events illustrative until the JAIS output) ──
+export const Polarity = z.enum(["positive", "neutral", "negative"]);
+export type Polarity = z.infer<typeof Polarity>;
+
+const NewsInterval = z.object({
+  difference: z.number().nullable(),
+  low: z.number().nullable(),
+  high: z.number().nullable(),
+  p: z.number().nullable(),
+  nA: z.number().int(),
+  nB: z.number().int(),
+});
+export type NewsInterval = z.infer<typeof NewsInterval>;
+
+const NewsAgreement = z.object({
+  labels: z.array(Polarity),
+  matrix: z.array(z.array(z.number().int())),
+  pairs: z.number().int(),
+  rate: z.number().nullable(),
+});
+export type NewsAgreement = z.infer<typeof NewsAgreement>;
+
+export const NewsEvent = z.object({
+  type: z.string(),
+  label: z.string(),
+  status: z.string(),
+  horizon: z.string(),
+  polarity: Polarity,
+  intensity: z.number(),
+  evidence: z.string(),
+  riskSignal: z.boolean(),
+  pending: z.boolean(),
+});
+export type NewsEvent = z.infer<typeof NewsEvent>;
+
+const NewsBlocks = z.object({ research: Provenance, pulse: Provenance, events: Provenance });
+
+export const NewsCompanyRow = z.object({
+  ticker: Ticker,
+  companyId: z.string(),
+  nameEn: z.string().nullable(),
+  nameAr: z.string().nullable(),
+  latestRank: z.number().int(),
+  articles: z.number().int(),
+  newsDays: z.number().int(),
+  negativeShare: z.number().nullable(),
+  pendingEvents: z.number().int(),
+  riskSignals: z.number().int(),
+});
+export type NewsCompanyRow = z.infer<typeof NewsCompanyRow>;
+
+const NewsResearch = z.object({
+  period: z.object({ first: IsoDate, last: IsoDate, scoredDates: z.number().int() }),
+  horizons: z.array(
+    z.object({
+      sessions: z.number().int(),
+      label: z.string(),
+      newsVsNoNews: NewsInterval,
+      negativeVsOtherNews: NewsInterval,
+      layaBeyondRank: z.object({ r2: z.number(), low: z.number(), high: z.number() }),
+      rankBaselineR2: z.number(),
+    }),
+  ),
+  tests: z.array(z.object({ test: z.string(), p: z.number(), holmP: z.number() })),
+  smallestHolmP: z.number(),
+  calmHalfNextDay: NewsInterval.extend({ riskiest3WithNews: z.number(), riskiest3WithoutNews: z.number() }),
+  nextDayStability: z.object({
+    firstHalf: z.number().nullable(),
+    secondHalf: z.number().nullable(),
+    development: z.number().nullable(),
+    finalTest: z.number().nullable(),
+    leaveOneCompanyOut: z.tuple([z.number(), z.number()]),
+  }),
+});
+export type NewsResearch = z.infer<typeof NewsResearch>;
+
+const LayaProbs = z.object({ label: Polarity, positive: z.number(), neutral: z.number(), negative: z.number() });
+
+export const NewsAnalysis = z.object({
+  dates: z.array(IsoDate),
+  blocks: NewsBlocks,
+  pulse: z.object({
+    articles: z.number().int(),
+    links: z.number().int(),
+    labelCounts: z.record(Polarity, z.number().int()),
+    weeks: z.array(z.object({ week: IsoDate, positive: z.number().int(), neutral: z.number().int(), negative: z.number().int() })),
+    companies: z.array(z.object({ ticker: Ticker, articles: z.number().int(), negativeShare: z.number(), positiveShare: z.number(), netSentiment: z.number() })),
+    latest: z.array(z.object({ date: IsoDate, ticker: Ticker, title: z.string(), url: z.string(), label: Polarity })).default([]),
+  }),
+  coverage: z.object({ months: z.array(z.string()), rows: z.array(z.object({ ticker: Ticker, counts: z.array(z.number().int()) })) }),
+  events: z.object({
+    eventRows: z.number().int(),
+    types: z.array(z.object({ type: z.string(), label: z.string(), count: z.number().int(), positive: z.number().int(), neutral: z.number().int(), negative: z.number().int() })),
+    statuses: z.array(z.object({ status: z.string(), count: z.number().int() })),
+    agreement: NewsAgreement,
+    pending: z.array(NewsEvent.extend({ date: IsoDate, ticker: Ticker, articleId: z.string(), url: z.string().nullable() })),
+  }),
+  monthlyEvents: z.object({
+    series: z.array(z.object({ key: z.string(), label: z.string() })),
+    months: z.array(z.record(z.string(), z.union([z.string(), z.number()]))),
+  }),
+  disagreements: z.array(z.object({ date: IsoDate, ticker: Ticker, title: z.string(), url: z.string(), laya: LayaProbs, llmPolarity: Polarity, events: z.array(NewsEvent) })),
+  companies: z.array(NewsCompanyRow),
+});
+export type NewsAnalysis = z.infer<typeof NewsAnalysis>;
+
+export const NewsCompany = z.object({
+  company: NewsCompanyRow,
+  blocks: NewsBlocks,
+  days: z.array(
+    z.object({
+      date: IsoDate,
+      rank: z.number().int(),
+      actualRank: z.number().int().nullable(),
+      nextDayRank: z.number().int().nullable(),
+      articles: z.number().int(),
+      netSentiment: z.number().nullable(),
+      events: z.number().int(),
+      eventSentiment: z.number().nullable(),
+      pending: z.number().int(),
+      riskSignals: z.number().int(),
+    }),
+  ),
+  articles: z.array(
+    z.object({
+      id: z.string(),
+      date: IsoDate,
+      source: z.string(),
+      title: z.string(),
+      url: z.string(),
+      laya: z.object({ label: Polarity, positive: z.number(), neutral: z.number(), negative: z.number() }),
+      llmPolarity: Polarity.nullable(),
+      events: z.array(NewsEvent),
+    }),
+  ),
+  profile: z.object({
+    articles: z.number().int(),
+    newsDays: z.number().int(),
+    negativeShare: z.number().nullable(),
+    events: z.number().int(),
+    pendingEvents: z.number().int(),
+    riskSignals: z.number().int(),
+    eventTypes: z.array(z.object({ type: z.string(), label: z.string(), count: z.number().int() })),
+    agreement: NewsAgreement,
+    calmNewsDays: z.number().int(),
+    calmNewsNextDayRiskiest3: z.number().nullable(),
+    calmQuietNextDayRiskiest3: z.number().nullable(),
+  }),
+});
+export type NewsCompany = z.infer<typeof NewsCompany>;
+
+const Measure = z.object({ difference: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable(), p: z.number().nullable(), n: z.number().int() });
+export type NewsMeasure = z.infer<typeof Measure>;
+const Reaction = z.object({ group: z.string(), companyDays: z.number().int(), measures: z.record(z.string(), Measure) });
+export type NewsReaction = z.infer<typeof Reaction>;
+
+export const NewsMarket = z.object({
+  blocks: NewsBlocks,
+  measures: z.array(z.object({ key: z.string(), label: z.string() })),
+  noNewsDays: z.number().int(),
+  reactionTone: z.array(Reaction),
+  reactionEvents: z.array(Reaction),
+  jumpRule: z.object({ places: z.number().int(), sessions: z.number().int() }),
+  jumpRates: z.array(z.object({ condition: z.string(), jumps: z.number().int(), jumpRate: z.number().nullable(), low: z.number(), high: z.number(), baseRate: z.number() })),
+  jumps: z.array(
+    z.object({
+      date: IsoDate, ticker: Ticker, rankBefore: z.number().int(), rank: z.number().int(), articles: z.number().int(),
+      negative: z.number().int(), events: z.number().int(), riskSignals: z.number().int(),
+      headlines: z.array(z.object({ title: z.string(), url: z.string(), label: Polarity, date: IsoDate })),
+    }),
+  ),
+  correlations: z.array(z.object({ label: z.string(), x: z.string(), y: z.string(), kind: z.enum(["real", "llm"]), r: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable(), n: z.number().int() })),
+  weeks: z.array(z.object({ week: IsoDate, articles: z.number().int(), volatility: z.number(), negativeShare: z.number().nullable() })),
+});
+export type NewsMarket = z.infer<typeof NewsMarket>;
+
+const AblationArm = z.object({ arm: z.string(), added: z.string().nullable(), ndcgAt3: z.number(), difference: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable() });
+export type AblationArm = z.infer<typeof AblationArm>;
+
+export const NewsValue = z.object({
+  blocks: NewsBlocks,
+  research: NewsResearch,
+  llmResidual: z.array(z.object({ sessions: z.number().int(), test: z.string(), difference: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable(), p: z.number().nullable(), nA: z.number().int(), nB: z.number().int() })),
+  ablation: z.object({
+    rule: z.string(),
+    runs: z.array(z.object({ key: z.string(), label: z.string(), chosen: z.string(), passing: z.array(z.string()), randomNdcgAt3: z.number(), newsCoverage: z.number(), development: z.array(AblationArm), finalTest: z.array(AblationArm) })),
+  }),
+  screening: z.object({
+    from: IsoDate, to: IsoDate, sessions: z.number().int(), thresholds: z.record(z.string(), z.number()),
+    rows: z.array(z.object({
+      ticker: Ticker, rank: z.number().int(), articles: z.number().int(), negativeShare: z.number().nullable(), netSentiment: z.number().nullable(),
+      pendingEvents: z.number().int(), positiveStrong: z.number().int(), riskSignals: z.number().int(),
+      flagNegative: z.boolean(), flagPending: z.boolean(), flagPositive: z.boolean(),
+    })),
+  }),
+});
+export type NewsValue = z.infer<typeof NewsValue>;
+
+export const NewsContext = z.object({
+  date: IsoDate,
+  blocks: NewsBlocks,
+  companies: z.record(z.string(), z.object({
+    articles5: z.number().int(),
+    net5: z.number().nullable(),
+    latestEvent: z.object({ date: IsoDate, label: z.string(), status: z.string(), polarity: Polarity, riskSignal: z.boolean() }).nullable(),
+  })),
+});
+export type NewsContext = z.infer<typeof NewsContext>;
+
+const ComparePeriod = z.object({
+  key: z.string(), label: z.string(), first: IsoDate, last: IsoDate, dates: z.number().int(),
+  randomScore: z.number(), priceScore: z.number(), newsScore: z.number(),
+  difference: z.number(), low: z.number(), high: z.number(),
+  daysBetter: z.number(), daysSame: z.number(), daysWorse: z.number(), top3Changed: z.number(), meanRankChange: z.number(),
+});
+export type ComparePeriod = z.infer<typeof ComparePeriod>;
+
+/** Price model vs price + news model (the sentiment experiment), on days whose outcome is known. */
+export const ModelCompare = z.object({
+  arm: z.string(),
+  features: z.array(z.string()),
+  dates: z.array(IsoDate),
+  periods: z.array(ComparePeriod),
+  daily: z.array(z.object({ date: IsoDate, period: z.string(), price: z.number(), news: z.number(), top3Changed: z.boolean(), companiesWithNews: z.number().int() })).default([]),
+});
+export type ModelCompare = z.infer<typeof ModelCompare>;
+
+export const ModelCompareDay = z.object({
+  date: IsoDate,
+  rows: z.array(z.object({ ticker: Ticker, rank: z.number().int(), priceRank: z.number().int(), actualRank: z.number().int().nullable(), hadNews: z.boolean(), period: z.string() })),
+});
+export type ModelCompareDay = z.infer<typeof ModelCompareDay>;
+
+// ── NLP quality: the Evaluation Layer's guardrails G1–G8 (real run on the POC news) ──────────────
+const Decision = z.enum(["PASS", "REVIEW", "REJECT"]);
+export const GuardrailResult = z.object({
+  id: z.string(),
+  name: z.string(),
+  checks: z.string(),
+  role: z.enum(["blocks", "flags", "disabled", "logs"]),
+  appliesTo: z.enum(["every", "events", "none"]),
+  counts: z.object({ passed: z.number().int(), warning: z.number().int(), failed: z.number().int(), notApplicable: z.number().int(), skipped: z.number().int(), notEvaluated: z.number().int() }),
+  findings: z.array(z.object({ code: z.string(), label: z.string(), meaning: z.string(), count: z.number().int() })),
+});
+export type GuardrailResult = z.infer<typeof GuardrailResult>;
+
+const GuardrailExample = z.object({
+  id: z.string(), date: IsoDate, title: z.string(), url: z.string(), tickers: z.array(Ticker), sentiment: Polarity,
+  code: z.string(), methods: z.record(z.string(), Polarity.nullable()), topProbability: z.number().nullable(),
+});
+export type GuardrailExample = z.infer<typeof GuardrailExample>;
+
+export const Guardrails = z.object({
+  run: z.object({
+    runId: z.string(), configVersion: z.string(), schemaVersion: z.string(), unifiedOutput: z.string(), layaRequired: z.boolean(),
+    calendar: z.string(),
+    aliases: z.object({ usable_aliases: z.number().int(), companies: z.number().int(), companies_with_grounding_alias: z.number().int(), status_defaulted: z.number().int() }),
+    missingReference: z.array(z.string()), decisionCutoff: z.string().nullable(), sessionCutoff: z.string(), timezone: z.string(),
+  }),
+  units: z.object({ total: z.number().int(), articles: z.number().int(), eventUnits: z.number().int() }),
+  decisions: z.record(Decision, z.number().int()),
+  level2: z.number().int(),
+  guardrails: z.array(GuardrailResult),
+  laya: z.object({
+    labels: z.record(Polarity, z.number().int()),
+    methodsAgree: z.number().int(),
+    confidence: z.array(z.object({ from: z.number(), to: z.number(), count: z.number().int() })),
+    medianTop: z.number().nullable(), medianMargin: z.number().nullable(), closeCalls: z.number().int(),
+  }),
+  companies: z.array(z.object({
+    ticker: Ticker, nameEn: z.string().nullable().default(null), nameAr: z.string().nullable().default(null),
+    articles: z.number().int(), positive: z.number().int(), neutral: z.number().int(), negative: z.number().int(),
+    pass: z.number().int(), methodsDisagree: z.number().int(), timing: z.number().int(),
+  })),
+  monthly: z.array(z.object({ month: z.string(), articles: z.number().int(), pass: z.number().int(), methodsDisagree: z.number().int(), timing: z.number().int() })),
+  examples: z.object({ methods: z.array(GuardrailExample), timing: z.array(GuardrailExample) }),
+});
+export type Guardrails = z.infer<typeof Guardrails>;
+
+// ── News page: the real POC feed (15 companies) with Laya sentiment and guardrail flags ───────────
+export const FeedItem = z.object({
+  id: z.string(), date: IsoDate, publishedAt: z.string(), source: z.string(), title: z.string(), excerpt: z.string(), url: z.string(),
+  tickers: z.array(Ticker), sentiment: Polarity, positive: z.number(), neutral: z.number(), negative: z.number(),
+  decision: Decision, flags: z.array(z.string()),
+});
+export type FeedItem = z.infer<typeof FeedItem>;
+
+export const FeedPage = z.object({
+  items: z.array(FeedItem), total: z.number().int(), page: z.number().int(), pageSize: z.number().int(),
+  first: IsoDate.nullable(), last: IsoDate.nullable(),
+  facets: z.object({ companies: z.record(z.string(), z.number().int()), sentiment: z.record(Polarity, z.number().int()), sources: z.record(z.string(), z.number().int()), flagged: z.number().int() }),
+});
+export type FeedPage = z.infer<typeof FeedPage>;
+
+export type FeedQuery = { q?: string; company?: string; sentiment?: string; source?: string; from?: string; to?: string; flagged?: boolean; page?: number; pageSize?: number };
+
+
+// ── POC companies (/v1/poc-companies): real names, prices, ranks and Laya tone ──
+
+
+export const PocCompany = z.object({
+  ticker: Ticker,
+  companyId: z.string(),
+  isin: z.string(),
+  nameEn: z.string(),
+  nameAr: z.string().nullable(),
+  industry: z.string(),
+  lastDate: z.string().nullable(),
+  lastClose: z.number().nullable(),
+  yearChange: z.number().nullable(),
+  dailyMove20: z.number().nullable(),
+  riskRank: z.number().int().nullable(),
+  light: RiskLight.nullable(),
+  riskDate: z.string().nullable(),
+  articles: z.number().int(),
+  negativeShare: z.number().nullable(),
+  spark: z.array(z.number()),
+});
+export type PocCompany = z.infer<typeof PocCompany>;
+
+export const PocCompanyDetail = z.object({
+  company: PocCompany,
+  prices: z.array(z.object({ date: z.string(), close: z.number(), adjClose: z.number() })),
+  risk: z
+    .object({
+      asOf: z.string(),
+      rank: z.number().int(),
+      light: RiskLight,
+      companies: z.number().int(),
+      reason: z.string(),
+      evidence: z.string(),
+      notes: z.array(z.object({ group: z.string(), headline: z.string(), evidence: z.string() })),
+      history: z.array(z.object({ date: z.string(), price: z.number().int().nullable(), sentiment: z.number().int().nullable(), actual: z.number().int().nullable() })),
+    })
+    .nullable(),
+  news: z.object({
+    articles: z.number().int(),
+    newsDays: z.number().int(),
+    negativeShare: z.number().nullable(),
+    months: z.array(z.object({ month: z.string(), positive: z.number().int(), neutral: z.number().int(), negative: z.number().int() })),
+    latest: z.array(z.object({ id: z.string(), date: z.string(), source: z.string(), title: z.string(), url: z.string(), tone: z.enum(["positive", "neutral", "negative"]) })),
+  }),
+});
+export type PocCompanyDetail = z.infer<typeof PocCompanyDetail>;
+
+/** /v1/poc-companies/daily: one value per ranked session, aligned with `dates`. */
+export const PocDaily = z.object({
+  dates: z.array(z.string()),
+  companies: z.array(
+    z.object({
+      ticker: Ticker,
+      nameEn: z.string(),
+      nameAr: z.string().nullable(),
+      industry: z.string(),
+      rank: z.array(z.number().int().nullable()),
+      /** Laya net tone (positive − negative) on the session; null when there was no news (not 0). */
+      net: z.array(z.number().nullable()),
+      articles: z.array(z.number().int()),
+      close: z.array(z.number().nullable()),
+    }),
+  ),
+});
+export type PocDaily = z.infer<typeof PocDaily>;

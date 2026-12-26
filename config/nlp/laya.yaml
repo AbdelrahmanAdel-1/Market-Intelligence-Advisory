@@ -1,0 +1,62 @@
+# Initial configuration for article-level Laya sentiment experiments.
+# Keep this pipeline independent from company-level sentiment and Qwen.
+model:
+  identifier: convaiinnovations/laya-multilingual
+  device: auto
+  gpu_first: true
+  cpu_fallback: on_unavailable
+
+input:
+  path: data/exports/direct_poc_news_complete.json
+  format: json
+
+preprocessing:
+  unicode_normalization: NFC
+  remove_bidi_controls: true
+  collapse_whitespace: true
+  preserve_original_text: true
+
+output:
+  directory: data/processed/nlp/laya
+  checkpoint_path: data/interim/nlp/laya_raw/checkpoint.jsonl
+  results_path: data/processed/nlp/laya/final_article_sentiment.jsonl
+
+chunking:
+  target_tokens: 700
+  max_tokens: 760
+  overlap_tokens: 0
+  min_preferred_tokens: 100
+  sentence_aware: true
+  preserve_title: true
+  oversized_sentence_split: whitespace
+  lossless_reconstruction: true
+
+inference:
+  batch_size: 1
+  sequential: true
+  retry_limit: 2
+  fail_on_truncation: true
+
+aggregation:
+  methods:
+    - equal_weighted_mean
+    - token_count_weighted_mean
+    - majority_vote
+  majority_vote_tie_break: neutral_then_negative_then_positive
+
+checkpoint:
+  enabled: true
+  track_chunks: true
+  track_articles: true
+  retry_failed_chunks: true
+  incremental_persistence: true
+  resume: true
+  prevent_duplicate_outputs: true
+
+logging:
+  level: INFO
+  path: data/interim/nlp/laya_raw/laya.log
+
+reproducibility:
+  prompt_path: prompts/nlp/laya/sentiment.txt
+  prompt_version: laya-sentiment-v1

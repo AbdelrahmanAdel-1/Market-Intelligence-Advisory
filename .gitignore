@@ -24,3 +24,5 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+# Files shared privately with teammates (database copy, processed news): never in git
+team-share/

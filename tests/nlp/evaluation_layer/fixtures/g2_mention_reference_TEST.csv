@@ -1,0 +1,151 @@
+company_id,alias,verification_status,alias_type,language,valid_from,valid_to,preceded_by,exclude_after,financial_context,case_sensitive,exclusion_scope,source,notes
+EGXCO_EGS10001C013,ASCM,,,,,,,,,,,registry,
+EGXCO_EGS10001C013,ASCM,,,,,,,,,,,registry,
+EGXCO_EGS10001C013,ASCOM for Mining,,,,,,,,,,,registry,
+EGXCO_EGS10001C013,اسيك للتعدين - اسكوم,,,,,,,,,,,registry,
+EGXCO_EGS30201C015,Delta Sugar,,,,,,,,,,,registry,
+EGXCO_EGS30201C015,SUGR,,,,,,,,,,,registry,
+EGXCO_EGS30201C015,SUGR,,,,,,,,,,,registry,
+EGXCO_EGS37091C013,EAST,,,,,,,,,,,registry,
+EGXCO_EGS37091C013,EAST,,,,,,,,,,,registry,
+EGXCO_EGS37091C013,الشرقية - ايسترن كومباني,,,,,,,,,,,registry,
+EGXCO_EGS38081C013,PHAR,,,,,,,,,,,registry,
+EGXCO_EGS38081C013,PHAR,,,,,,,,,,,registry,
+EGXCO_EGS38081C013,المصرية الدولية للصناعات الدوائية - ايبيكو,,,,,,,,,,,registry,
+EGXCO_EGS380S1C017,SKPC,,,,,,,,,,,registry,
+EGXCO_EGS380S1C017,SKPC,,,,,,,,,,,registry,
+EGXCO_EGS380S1C017,سيدى كرير للبتروكيماويات - سيدبك,,,,,,,,,,,registry,
+EGXCO_EGS38191C010,ABUK,,,,,,,,,,,registry,
+EGXCO_EGS38191C010,ABUK,,,,,,,,,,,registry,
+EGXCO_EGS38191C010,ابوقير للاسمدة والصناعات الكيماوية,,,,,,,,,,,registry,
+EGXCO_EGS3E181C010,EGAL,,,,,,,,,,,registry,
+EGXCO_EGS3E181C010,EGAL,,,,,,,,,,,registry,
+EGXCO_EGS3E181C010,مصر للالومنيوم,,,,,,,,,,,registry,
+EGXCO_EGS3G0Z1C014,ELSWEDY ELECTRIC,,,,,,,,,,,registry,
+EGXCO_EGS3G0Z1C014,SWDY,,,,,,,,,,,registry,
+EGXCO_EGS3G0Z1C014,SWDY,,,,,,,,,,,registry,
+EGXCO_EGS3G0Z1C014,السويدى اليكتريك,,,,,,,,,,,registry,
+EGXCO_EGS48031C016,ETEL,,,,,,,,,,,registry,
+EGXCO_EGS48031C016,ETEL,,,,,,,,,,,registry,
+EGXCO_EGS48031C016,المصرية للاتصالات,,,,,,,,,,,registry,
+EGXCO_EGS512O1C012,ISPH,,,,,,,,,,,registry,
+EGXCO_EGS512O1C012,ISPH,,,,,,,,,,,registry,
+EGXCO_EGS512O1C012,ابن سينا فارما,,,,,,,,,,,registry,
+EGXCO_EGS60121C018,COMI,,,,,,,,,,,registry,
+EGXCO_EGS60121C018,COMI,,,,,,,,,,,registry,
+EGXCO_EGS60121C018,البنك التجاري الدولي -مصر (سى اى بى ),,,,,,,,,,,registry,
+EGXCO_EGS65571C019,MASR,,,,,,,,,,,registry,
+EGXCO_EGS65571C019,MASR,,,,,,,,,,,registry,
+EGXCO_EGS65571C019,مدينة مصر للاسكان والتعمير,,,,,,,,,,,registry,
+EGXCO_EGS655L1C012,PHDC,,,,,,,,,,,registry,
+EGXCO_EGS655L1C012,PHDC,,,,,,,,,,,registry,
+EGXCO_EGS655L1C012,بالم هيلز للتعمير,,,,,,,,,,,registry,
+EGXCO_EGS673T1C012,GBCO,,,,,,,,,,,registry,
+EGXCO_EGS673T1C012,GBCO,,,,,,,,,,,registry,
+EGXCO_EGS673T1C012,جى بى كوربوريشن,,,,,,,,,,,registry,
+EGXCO_EGS69101C011,HRHO,,,,,,,,,,,registry,
+EGXCO_EGS69101C011,HRHO,,,,,,,,,,,registry,
+EGXCO_EGS69101C011,مجموعة اي اف جي القابضة,,,,,,,,,,,registry,
+EGXCO_EGS693V1C014,Orascom Investment Holding,,,,,,,,,,,registry,
+EGXCO_EGS693V1C014,اوراسكوم للاستثمار القابضه,,,,,,,,,,,registry,
+EGXCO_EGS696S1C016,Orascom Financial Holding,,,,,,,,,,,registry,
+EGXCO_EGS70321C012,اوراسكوم للتنمية مصر,,,,,,,,,,,registry,
+EGXCO_EGS7D971C011,Macro Group Pharmaceuticals - Macro Capital,,,,,,,,,,,registry,
+EGXCO_EGS7D971C011,Macro Group Pharmaceuticals -Macro Capital,,,,,,,,,,,registry,
+EGXCO_EGS95001C011,اوراسكوم كونستراكشون بي ال سي,,,,,,,,,,,registry,
+EGXCO_EGS3E181C010,مصر للألومنيوم,verified_safe,short_official_name,ar,,,,,false,false,,MUB_EGAL;PG,registry name_ar
+EGXCO_EGS3E181C010,مصر للألمونيوم,unverified_candidate,spelling_variant,ar,,,,,false,false,,CORPUS,letter-order variant; not found in an external source
+EGXCO_EGS3E181C010,Egypt Aluminum,unverified_candidate,english_name,en,,,,,false,false,,,English name not checked externally in this sprint
+EGXCO_EGS3E181C010,Egyptalum,unverified_candidate,brand_name,en,,,,,false,false,,,brand used by the company per domain knowledge; not verified
+EGXCO_EGS3E181C010,الألومنيوم العربية,rejected,other_company,ar,,,,,false,false,,CORPUS,Arab Aluminium: a different listed company
+EGXCO_EGS3E181C010,الألومنيوم,rejected,generic_word,ar,,,,,false,false,,CORPUS,commodity word
+EGXCO_EGS30201C015,الدلتا للسكر,verified_safe,official_short_name,ar,,,,,false,false,,MUB_SUGR,missing from the registry (no name_ar row for SUGR)
+EGXCO_EGS30201C015,Delta Sugar,verified_safe,english_name,en,,,,,false,false,,MUBEN_SUGR;PG,
+EGXCO_EGS30201C015,دلتا للسكر,unverified_candidate,spelling_variant,ar,,,,,false,false,,CORPUS,article-less form; not in an external source
+EGXCO_EGS30201C015,الدلتا,ambiguous,generic_word,ar,,,,,false,false,,CORPUS,Nile Delta region and several other 'Delta' companies
+EGXCO_EGS30201C015,السكر,rejected,generic_word,ar,,,,,false,false,,CORPUS,commodity word
+EGXCO_EGS10001C013,أسيك للتعدين,verified_safe,official_short_name,ar,,,,,false,false,,PG;SA_ASCM,component of registry name_ar 'اسيك للتعدين - اسكوم'
+EGXCO_EGS10001C013,أسكوم,verified_context,brand_name,ar,,,,لتصنيع|للكربونات|الجزائر|الامارات,false,false,,PG;SA_ASCM;MUBEN_ASCM,"subsidiaries (ASCOM Carbonate & Chemicals, ASCOM Algeria) share the brand; whole word only (never inside اوراسكوم)"
+EGXCO_EGS10001C013,ASEC Company for Mining,verified_safe,english_name,en,,,,,false,false,,SA_ASCM,
+EGXCO_EGS10001C013,ASCOM,verified_context,brand_name,en,,,,,false,true,,SA_ASCM;PG,upper case whole token
+EGXCO_EGS10001C013,أسيك,ambiguous,short_name,ar,,,,,false,false,,CORPUS,ASEC is also used by other group companies (e.g. ASEC Cement)
+EGXCO_EGS10001C013,أوراسكوم,rejected,other_company,ar,,,,,false,false,,CORPUS,Orascom companies: different issuers; listed to document the substring collision
+EGXCO_EGS38191C010,أبوقير للأسمدة,verified_safe,official_short_name,ar,,,,,false,false,,DEC_ABUK;PG,
+EGXCO_EGS38191C010,أبو قير للأسمدة,verified_safe,spacing_variant,ar,,,,,false,false,,ALMAL_ABUK,
+EGXCO_EGS38191C010,Abu Qir Fertilizers,verified_safe,english_name,en,,,,,false,false,,WIKI_ABUK,
+EGXCO_EGS38191C010,Abou Kir Fertilizers,verified_safe,english_variant,en,,,,,false,false,,DECEN_ABUK,
+EGXCO_EGS38191C010,أبو قير,verified_context,short_name,ar,,,سهم|اسهم,,false,false,,ALMAL_ABUK,"otherwise a place (Abu Qir bay, port, train line) or Abu Qir Petroleum"
+EGXCO_EGS38191C010,أبوقير,verified_context,short_name,ar,,,سهم|اسهم,,false,false,,DEC_ABUK,as above
+EGXCO_EGS65571C019,مدينة نصر للإسكان والتعمير,verified_safe,former_official_name,ar,,2023-03-29,,,false,false,,FXN_MNHD;FORBES_MNHD;AF_MASR,official name during the whole PoC period; rebranded to Madinet Masr on 2023-03-30
+EGXCO_EGS65571C019,مدينة نصر للإسكان,verified_safe,former_short_name,ar,,2023-03-29,,,false,false,,ALMAL_MNHD,
+EGXCO_EGS65571C019,Madinet Nasr for Housing and Development,verified_safe,former_english_name,en,,2023-03-29,,,false,false,,FORBES_MNHD;AF_MASR,
+EGXCO_EGS65571C019,Madinet Nasr Housing,unverified_candidate,former_english_short,en,,,,,false,false,,,
+EGXCO_EGS65571C019,MNHD,verified_context,former_ticker,en,,2023-08-21,,,true,true,,FXN_MNHD;FORBES_MNHD,"ticker in 2022 sources; Invest-Gate (2023-08-22) names the previous symbol ORHD.CA, which conflicts (ORHD is Orascom Development) - kept with this note"
+EGXCO_EGS65571C019,مدينة نصر,verified_context,short_name,ar,,2023-03-29,شركة|لشركة|سهم|أسهم|اكتتاب,,false,false,,CORPUS;FXN_MNHD;AF_MASR,Nasr City is a Cairo district: the short name counts only after 'شركة' / 'سهم' / 'اكتتاب' and only while it was the company's name (to 2023-03-29)
+EGXCO_EGS65571C019,مدينة مصر,verified_safe,current_name,ar,2023-03-30,,,,false,false,,AF_MASR;PG,post-PoC name
+EGXCO_EGS65571C019,Madinet Masr,verified_safe,current_name,en,2023-03-30,,,,false,false,,AF_MASR,
+EGXCO_EGS60121C018,البنك التجاري الدولي,verified_safe,official_short_name,ar,,,,,false,false,,MUB_COMI;PG,
+EGXCO_EGS60121C018,التجاري الدولي,verified_context,short_name,ar,,,,للسمسره|للسمسرة|للوساطه,false,false,article,MUB_COMI,Commercial International Brokerage is a different company
+EGXCO_EGS60121C018,سي آي بي,verified_safe,acronym_transliteration,ar,,,,,false,false,,MUB_COMI,
+EGXCO_EGS60121C018,CIB,verified_safe,acronym,en,,,,,false,true,,MUB_COMI,
+EGXCO_EGS60121C018,Commercial International Bank,verified_safe,english_name,en,,,,,false,false,,MUB_COMI;PG,
+EGXCO_EGS69101C011,المجموعة المالية هيرميس القابضة,verified_safe,former_official_name,ar,,2023-05-24,,,false,false,,INV_HRHO;FXN_HRHO;MUBEN_HRHO,"renamed EFG Holding (approved 2023-05-22, announced 2023-05-25)"
+EGXCO_EGS69101C011,المجموعة المالية هيرمس القابضة,verified_safe,former_official_name_variant,ar,,2023-05-24,,,false,false,,INV_HRHO;FXN_HRHO,
+EGXCO_EGS69101C011,المجموعة المالية هيرميس,verified_context,former_short_name,ar,,2023-05-24,,للحلول|للتنميه|للتنمية|للوساطه|للوساطة|للتمويل|للتاجير|للتأجير|فاينانس|كينيا|السعوديه|السعودية|الامارات|الإمارات,false,false,,INV_HRHO;MUBEN_HRHO,subsidiary names start with the group name
+EGXCO_EGS69101C011,المجموعة المالية هيرمس,verified_context,former_short_name_variant,ar,,2023-05-24,,للحلول|للتنميه|للتنمية|للوساطه|للوساطة|للتمويل|للتاجير|للتأجير|فاينانس,false,false,,INV_HRHO;FXN_HRHO,
+EGXCO_EGS69101C011,هيرميس,verified_context,short_name,ar,,2023-05-24,سهم|اسهم|شهادة إيداع|شهادات إيداع|شهادة إيداع شركة,,false,false,,MUBEN_HRHO;LSE_EFGD;HL_EFGD,alone it also names subsidiaries (Hermes brokerage) and unrelated brands
+EGXCO_EGS69101C011,هيرمس,verified_context,short_name_variant,ar,,2023-05-24,سهم|اسهم|شهادة إيداع|شهادات إيداع|شهادة إيداع شركة,,false,false,,INV_HRHO;LSE_EFGD;HL_EFGD,
+EGXCO_EGS69101C011,EFG Hermes Holding,verified_safe,former_english_name,en,,2023-05-24,,,false,false,,MUBEN_HRHO,
+EGXCO_EGS69101C011,EFG Hermes,verified_context,former_english_short,en,,2023-05-24,,foundation|finance|kenya|ksa|uae,false,false,,MUBEN_HRHO,name of the investment-bank subsidiary after 2023
+EGXCO_EGS69101C011,إي إف جي هيرميس,unverified_candidate,transliteration,ar,,,,,false,false,,,
+EGXCO_EGS69101C011,مجموعة إي اف جي القابضة,verified_safe,current_name,ar,2023-05-25,,,,false,false,,MUB_HRHO;PG,
+EGXCO_EGS69101C011,EFG Holding,verified_safe,current_name,en,2023-05-25,,,,false,false,,MUBEN_HRHO,
+EGXCO_EGS69101C011,المجموعة المالية,ambiguous,generic_phrase,ar,,,,,false,false,,CORPUS,'financial group': generic
+EGXCO_EGS655L1C012,بالم هيلز للتعمير,verified_safe,official_name,ar,,,,,false,false,,MUB_PHDC;PG,
+EGXCO_EGS655L1C012,بالم هيلز,verified_safe,short_name,ar,,,,,false,false,,MUB_PHDC,company projects carry the brand; still the company
+EGXCO_EGS655L1C012,Palm Hills Developments,verified_safe,english_name,en,,,,,false,false,,SA_PHDC,
+EGXCO_EGS655L1C012,Palm Hills,verified_safe,english_short,en,,,,,false,false,,SA_PHDC,
+EGXCO_EGS37091C013,الشرقية للدخان,verified_safe,official_short_name,ar,,,,,false,false,,FXN_EAST,
+EGXCO_EGS37091C013,ايسترن كومباني,verified_safe,transliterated_name,ar,,,,,false,false,,MUB_EAST;FXN_EAST;PG,
+EGXCO_EGS37091C013,Eastern Company,verified_safe,english_name,en,,,,,false,false,,SA_EAST,
+EGXCO_EGS37091C013,Eastern Tobacco,verified_safe,english_variant,en,,,,,false,false,,INV_EAST,
+EGXCO_EGS37091C013,ايسترن,unverified_candidate,short_name,ar,,,,,false,false,,CORPUS,
+EGXCO_EGS37091C013,الشرقية,ambiguous,generic_word,ar,,,,,false,false,,CORPUS,Sharqia governorate; Eastern National Security; Sharqia Sugar
+EGXCO_EGS37091C013,EAST,verified_context,ticker,en,,,,,true,true,,PG,ordinary English word: needs upper case and a market cue
+EGXCO_EGS512O1C012,ابن سينا فارما,verified_safe,official_name,ar,,,,,false,false,,MUB_ISPH;PG,
+EGXCO_EGS512O1C012,Ibnsina Pharma,verified_safe,english_name,en,,,,,false,false,,MUBEN_ISPH,
+EGXCO_EGS512O1C012,ابن سينا,verified_context,short_name,ar,,,سهم|اسهم|شركه|شركة|لشركه|لشركة,,false,false,,MUB_ISPH,"also Avicenna: hospitals, schools, streets"
+EGXCO_EGS673T1C012,جي بي أوتو,verified_safe,former_name,ar,,2023-05-31,,,false,false,,FXN_AUTO;ZAW_GBCO,"GB Auto until the 2023 rebrand (approved 2023-03-26, effective May 2023)"
+EGXCO_EGS673T1C012,غبور أوتو,verified_safe,former_name_transliteration,ar,,2023-05-31,,,false,false,,ZAW_GBCO,Arabic form of 'Ghabbour Auto'
+EGXCO_EGS673T1C012,GB Auto,verified_safe,former_english_name,en,,2023-05-31,,,false,false,,IR_GBAUTO;ZAW_GBCO;SA_GBCO,
+EGXCO_EGS673T1C012,Ghabbour Auto,verified_safe,former_english_name,en,,2023-05-31,,,false,false,,ZAW_GBCO,
+EGXCO_EGS673T1C012,AUTO,verified_context,former_ticker,en,,2023-05-31,,,true,true,,FXN_AUTO;AFM_AUTO,
+EGXCO_EGS673T1C012,غبور,ambiguous,family_name,ar,,,,,false,false,,CORPUS,Ghabbour family name
+EGXCO_EGS673T1C012,جي بي كوربوريشن,verified_safe,current_name,ar,2023-03-26,,,,false,false,,MUB_GBCO;PG,
+EGXCO_EGS673T1C012,GB Corp,verified_safe,current_name,en,2023-03-26,,,,false,false,,SA_GBCO,
+EGXCO_EGS673T1C012,جي بي غبور,verified_safe,former_short_name,ar,,2023-05-31,,,false,false,,HATLA_GB;FORBES_GB,prefix of 'جي بي غبور أوتو' (GB Ghabbour Auto); 'غبور' alone stays ambiguous
+EGXCO_EGS48031C016,المصرية للاتصالات,verified_safe,official_short_name,ar,,,,,false,false,,MUB_ETEL;PG,
+EGXCO_EGS48031C016,Telecom Egypt,verified_safe,english_name,en,,,,,false,false,,WIKI_ETEL;IR_WE,
+EGXCO_EGS48031C016,وي,ambiguous,brand_name,ar,,,,,false,false,,IR_WE,2-letter brand; common word
+EGXCO_EGS48031C016,WE,ambiguous,brand_name,en,,,,,false,false,,IR_WE,English pronoun
+EGXCO_EGS3G0Z1C014,السويدي اليكتريك,verified_safe,official_short_name,ar,,,,,false,false,,MUB_SWDY;PG,
+EGXCO_EGS3G0Z1C014,السويدي الكتريك,verified_safe,spelling_variant,ar,,,,,false,false,,MUB_SWDY,orthographic variant of the verified name
+EGXCO_EGS3G0Z1C014,السويدي اليكترك,verified_safe,spelling_variant,ar,,,,,false,false,,MUB_SWDY,orthographic variant of the verified name
+EGXCO_EGS3G0Z1C014,Elsewedy Electric,verified_safe,english_name,en,,,,,false,false,,MUBEN_SWDY;PG,
+EGXCO_EGS3G0Z1C014,السويدي,ambiguous,family_name,ar,,,,,false,false,,CORPUS,"family name; Elsewedy Education, Elsewedy Industrial Development, Elsewedy Capital, the industrial park"
+EGXCO_EGS3G0Z1C014,مجموعة السويدي,ambiguous,group_name,ar,,,,,false,false,,CORPUS,
+EGXCO_EGS3G0Z1C014,السويدي للكابلات,unverified_candidate,possible_former_name,ar,,,,,false,false,,,
+EGXCO_EGS38081C013,المصرية الدولية للصناعات الدوائية,verified_safe,official_name,ar,,,,,false,false,,MUB_PHAR;PG,
+EGXCO_EGS38081C013,إيبيكو,verified_safe,brand_name,ar,,,,,false,false,,MUB_PHAR;PG,
+EGXCO_EGS38081C013,EIPICO,verified_safe,brand_name,en,,,,,false,false,,MUBEN_PHAR,
+EGXCO_EGS38081C013,Egyptian International Pharmaceutical Industries,verified_safe,english_name,en,,,,,false,false,,SA_PHAR,
+EGXCO_EGS380S1C017,سيدي كرير للبتروكيماويات,verified_safe,official_name,ar,,,,,false,false,,MUB_SKPC;PG,
+EGXCO_EGS380S1C017,سيدبك,verified_safe,brand_name,ar,,,,,false,false,,MUB_SKPC;PG,
+EGXCO_EGS380S1C017,Sidi Kerir Petrochemicals,verified_safe,english_name,en,,,,,false,false,,MUBEN_SKPC,
+EGXCO_EGS380S1C017,SIDPEC,verified_safe,brand_name,en,,,,,false,true,,MUBEN_SKPC,
+EGXCO_EGS380S1C017,سيدي كرير,verified_context,short_name,ar,,,سهم|اسهم,,false,false,,MUB_SKPC,otherwise the Sidi Kerir area near Alexandria
+EGXCO_EGS65571C019,مدينة مصر للاسكان والتعمير,verified_safe,current_name,,2023-03-30,,,,false,false,,correction_v07:AF_MASR; MM_REBRAND,verified: current name used only from the rebrand (press release 2023-03-30)
+EGXCO_EGS65571C019,MASR,verified_context,ticker,,2023-03-30,,,,true,true,,correction_v07:IG_MASR_TICKER; FXN_MNHD,unresolved (lower bound): exact ticker switch date not verified (Invest-Gate gives 'August 15' without a year; fxnewstoday shows MNHD to 2023-08-21). The rebrand date is used as a conservative lower bound
+EGXCO_EGS673T1C012,جى بى كوربوريشن,verified_safe,current_name,,2023-03-26,,,,false,false,,correction_v07:ZAW_GB_APPROVE; SA_GBCO_NAME,verified (approval date): shareholders approved 2023-03-26; StockAnalysis says the name changed in May 2023: the approval date is used
+EGXCO_EGS673T1C012,GBCO,verified_context,ticker,,2023-03-26,,,,true,true,,correction_v07:ZAW_GB_APPROVE; SA_GBCO_NAME,unresolved (lower bound): date of the AUTO -> GBCO ticker change not found; approval date used as lower bound
+EGXCO_EGS69101C011,مجموعة اي اف جي القابضة,verified_safe,current_name,,2023-05-25,,,,false,false,,correction_v07:GULF_EFG; MUBEN_HRHO; SA_HRHO_NAME,verified (announcement date): rebrand announced 2023-05-25; legal name change July 2023 per StockAnalysis: the announcement date is used
