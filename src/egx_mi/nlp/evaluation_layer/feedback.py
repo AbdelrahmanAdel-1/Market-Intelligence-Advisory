@@ -17,11 +17,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
-from egx_mi.nlp.evaluation_layer.config import active_profile
+from egx_mi.nlp.evaluation_layer.config import active_profile, poc_company_ids
 from egx_mi.nlp.evaluation_layer.error_analysis import ANALYSIS_VERSION, _uid
 from egx_mi.nlp.evaluation_layer.routing import ROUTING_VERSION
 
-FEEDBACK_SCHEMA_VERSION = "feedback-packet-v1.2.0"
+FEEDBACK_SCHEMA_VERSION = "feedback-packet-v1.8.0"
 REQUIRED_KEYS = ("feedback_id", "schema_version", "lineage_id", "article_id", "original_prediction_id",
                  "evaluation_ids", "originating_model", "targets", "error_codes", "taxonomy_categories",
                  "failed_guardrails", "affected_fields", "original_prediction", "article_context",
@@ -55,16 +55,16 @@ def prediction_id(article_id: Any, model_name: Any, output: Any) -> str:
 def _instruction(e: dict, event_index: Any, company_id: Any) -> str:
     code, fld, obs = e["error_code"], e["affected_field"], e["observed_value"]
     where = f"event {event_index}" + (f", company {company_id}" if company_id not in (None, "") else "")
-    if code in ("company_not_in_candidates", "company_not_mentioned"):
+    if code in ("company_outside_poc_universe", "company_not_mentioned"):
         return (f"{where}: verify the company-event relationship. Guardrail G2 found: {e['supporting_evidence'][0]} "
-                "If the article does not support the attribution, correct or remove it; attribute only companies "
-                "from constraints.allowed_company_candidates, and re-check that company's evidence, polarity and "
+                "If the article does not support the attribution, correct or remove it; choose only from the complete "
+                "PoC universe in constraints.poc_company_universe, and re-check that company's evidence, polarity and "
                 "intensity.")
     if code in ("evidence_names_other_company", "evidence_target_unverified"):
         return (f"{where}: the cited evidence does not establish this company. Guardrail G2 found: "
                 f"{e['supporting_evidence'][0]} Re-read the article. If it supports the event for this company, cite the "
-                "passage that names or clearly refers to it; if not, correct or remove the attribution. Attribute only "
-                "companies from constraints.allowed_company_candidates, and re-check that company's evidence, polarity "
+                "passage that names or clearly refers to it; if not, correct or remove the attribution. Choose "
+                "only from the complete PoC universe in constraints.poc_company_universe, and re-check that company's evidence, polarity "
                 "and intensity.")
     if code in ("evidence_not_in_article", "evidence_not_verbatim", "evidence_too_short", "missing_evidence"):
         return (f"{where}: the evidence_text does not satisfy '{e['expected_constraint']}'. Select a verbatim "
@@ -152,8 +152,7 @@ def build_feedback_packet(*, article: dict, output: dict | None, envelope: dict 
                                      "dependent_fields": ["evidence_text", "affected_companies",
                                                           "sentiment_polarity", "sentiment_intensity",
                                                           "confidence"]},
-            "allowed_company_candidates": list(article.get("company_ids") or article.get("candidate_company_ids")
-                                               or []),
+            "poc_company_universe": poc_company_ids(cfg),        # the same complete list for every article
             "allowed_output_schema": allowed_schema(cfg),
             "temporal": {"published_at": article.get("published_at"), "decision_cutoff": decision_cutoff,
                          "rule": "use only the supplied article; no information published after it"},

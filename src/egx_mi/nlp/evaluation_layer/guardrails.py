@@ -23,14 +23,20 @@ from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from egx_mi.nlp.evaluation_layer.company_mentions import MentionMatcher
-from egx_mi.nlp.evaluation_layer.config import active_profile
-from egx_mi.nlp.evaluation_layer.contracts import UNCERTAIN, ErrorItem, GuardrailResult
+from egx_mi.nlp.evaluation_layer.config import active_profile, poc_company_ids
+from egx_mi.nlp.evaluation_layer.contracts import (
+    MISSING_INFORMATION,
+    UNCERTAIN,
+    ErrorItem,
+    GuardrailResult,
+)
 from egx_mi.nlp.evaluation_layer.contracts import GuardrailStatus as S
 from egx_mi.nlp.evaluation_layer.evidence import (
     APPROXIMATE,
     CANNOT_EVALUATE,
     NOT_FOUND,
     match_evidence,
+    normalize_orthographic,
 )
 from egx_mi.nlp.evaluation_layer.evidence_attribution import (
     ERROR_CODES,
@@ -296,34 +302,23 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
         errs.append(_err("company_id_not_canonical", "E2", "company_id",
                          f"{cid} does not have the canonical EGXCO_<ISIN> format"))
     details["canonical_company_id"] = canon if resolver is not None else None
-    cands = [str(c) for c in packet.article.get("candidate_company_ids") or []]
-    if cands:
+    # The company must belong to the fixed PoC universe. The company_ids of the source article are historical metadata:
+    # they are not a list of allowed companies and are never read here (v1.8).
+    universe = poc_company_ids(cfg)
+    known = (ctx.get("company_master") is None or (canon or cid) in ctx["company_master"])
+    if not universe:
+        checks["poc_universe"] = "not_evaluated: no PoC company universe configured"
+    elif canon is None:
+        checks["poc_universe"] = f"not_evaluated: {cid} is not resolved to one canonical company"
+    elif canon in universe:
         evaluated = True
-        cand_canon = cands
-        unverified = []
-        if resolver is not None:
-            cand_canon = []
-            for c in cands:
-                r = resolver.resolve(c, as_of)
-                cand_canon.append(r.canonical_id if r.status == "resolved" else c)
-                if r.status == "not_valid_as_of":
-                    unverified.append(c)
-        target = canon or cid
-        target_unverified = checks.get("company_resolution") == "not_valid_as_of"
-        if target in cand_canon:
-            checks["entity_layer_candidates"] = "pass"
-        elif target_unverified:
-            checks["entity_layer_candidates"] = (f"not_evaluated: {cid} cannot be resolved as of {as_of} "
-                                                 "(see company_id_not_valid_as_of)")
-        elif unverified:
-            checks["entity_layer_candidates"] = (f"not_evaluated: candidates {unverified} cannot be resolved as of "
-                                                 f"{as_of}")
-        else:
-            checks["entity_layer_candidates"] = "fail"
-            errs.append(_err("company_not_in_candidates", "E2", "company_id",
-                             f"{cid} is not among the Entity Layer company_ids {cands}"))
+        checks["poc_universe"] = "pass"
     else:
-        checks["entity_layer_candidates"] = "not_evaluated: no candidates supplied"
+        evaluated = True
+        checks["poc_universe"] = "fail"
+        if known and checks.get("company_resolution", "pass") == "pass":          # an unknown ID is reported as such
+            errs.append(_err("company_outside_poc_universe", "E2", "company_id",
+                             f"{canon} is not one of the {len(universe)} companies of the PoC universe"))
     master = ctx.get("company_master")
     if master is not None:
         evaluated = True
@@ -372,9 +367,11 @@ def _company_path(packet, cfg: dict, ctx: dict, gc: dict):
                                           f"({', '.join(m['historical_invalid_aliases'])})"}.get(
                     m["status"], "no verified name or ticker")
                 errs.append(_err("company_not_mentioned", "E2", "company_id",
-                                 f"{why} of {cid} appear in the article: the company target is not grounded"))
+                                 f"{why} of {cid} appear in the article: the company target is not grounded",
+                                 # a name in an ambiguous, excluded or out-of-date form proves nothing either way
+                                 kind=UNCERTAIN if m["status"] != "not_found" or m["context_failed"] else "error"))
     if not evaluated:
-        details["reason"] = ("canonical format checked, but no Entity Layer candidates, Company Master, resolver "
+        details["reason"] = ("canonical format checked, but no PoC company universe, Company Master, resolver "
                              "or aliases were supplied: the entity grounding cannot be verified")
         return errs, flags, details, (S.FAIL if errs else S.NOT_EVALUATED)
     return errs, flags, details, None
@@ -447,6 +444,14 @@ def g3_evidence_grounding(packet, cfg: dict, ctx: dict) -> GuardrailResult:
                          f"evidence is not one verbatim passage: {what}", evidence=ev_text[:300]))
     if m.location == "headline":
         flags.append("evidence_from_headline")
+    cues = (gc.get("event_label_cues") or {}).get(str(packet.event.get("event_type")))
+    if cues:                                         # v1.5: the quote must speak of what the label says
+        text = normalize_orthographic(ev_text)
+        details["event_label_supported"] = any(normalize_orthographic(c) in text for c in cues)
+        if not details["event_label_supported"]:
+            errs.append(_err("event_label_unsupported", "E3", "event_type",
+                             f"the quote has no wording that supports the label {packet.event['event_type']}",
+                             evidence=ev_text[:300], kind=UNCERTAIN))
     return _result("G3", "G3_evidence_grounding", cfg, errs, flags, details)
 
 
@@ -463,20 +468,94 @@ def _g4_overall(sub: dict) -> S:
     return S.NOT_APPLICABLE
 
 
+def explain_disagreement(packet, pol, lay, stable: bool, ctx: dict) -> dict | None:
+    """Why Laya's article label may differ from this unit's polarity, using only the article's other targets; None =
+    not explained. A target counts when it is another company, or another event with its own evidence passage: two
+    polarities for one company from one passage contradict each other. An unstable Laya label explains nothing.
+    article_label_matches_other_target   another target carries exactly the polarity Laya gives the article
+    opposing_targets_in_neutral_article  Laya is neutral and the article has both a positive and a negative target"""
+    if not stable or lay is None or pol == lay:
+        return None
+    own = normalize_orthographic(str((packet.event or {}).get("evidence_text") or ""))
+    others = [t for t in (ctx.get("article_sentiment_targets") or {}).get(str(packet.article_id)) or []
+              if t["packet_id"] != packet.packet_id
+              and (t["company_id"] != packet.company_id or t["evidence"] != own)]
+    same = [t["packet_id"] for t in others if t["polarity"] == lay]
+    if same:
+        return {"reason": "article_label_matches_other_target", "supported_by": same}
+    against = [t["packet_id"] for t in others if {t["polarity"], pol} == {"positive", "negative"}]
+    if lay == "neutral" and against:
+        return {"reason": "opposing_targets_in_neutral_article", "supported_by": against}
+    return None
+
+
+def classify_disagreement(event_sentiment, article_sentiment) -> str:
+    """none | neutral_vs_directional | opposite_direction: event-company label (JAIS) next to the article label (Laya).
+    A description, not a finding: NLP Level 2 processes the difference."""
+    if event_sentiment not in LAYA_LABELS or article_sentiment not in LAYA_LABELS:
+        raise ValueError(f"not a sentiment pair: {event_sentiment!r}, {article_sentiment!r}")
+    if event_sentiment == article_sentiment:
+        return "none"
+    return "neutral_vs_directional" if "neutral" in (event_sentiment, article_sentiment) else "opposite_direction"
+
+
+def assess_cross_scope(packet, pol: str, lay: str, policy: str, cfg: dict, ctx: dict) -> dict:
+    """Is a disagreement that the article's other targets do not explain a material problem? {"material", "basis", ...}.
+    The two labels answer different questions (effect of one event on one company / tone of the whole article), so the
+    difference alone proves nothing. What decides is the unit's own quote, read by the deterministic financial-logic
+    rules, which know neither model's reasoning; G5 as a guardrail stays disabled.
+    context    neutral event: material only when the quote states a financial direction the neutral label leaves out.
+               directional event, neutral article: material unless the quote supports the direction, or Laya's own
+               probabilities lean the same way and the quote does not speak against it.
+               opposite directions: material unless the quote supports the event's direction.
+    advisory   (v1.6, default) never used to block: g4 records the disagreement and leaves it to NLP Level 2.
+    unsupported_negative_article_label = review: Laya's label and probabilities are delivered too, and a negative label
+    that no event of the article carries is held for the extraction model."""
+    logic = _g5_rule_engine(packet, cfg, ctx)
+    outcome = logic.details.get("logic_outcome")
+    p = distribution(packet.laya) if packet.laya else None
+    out = {"logic_outcome": outcome, "rules_fired": logic.details.get("rules_fired") or []}
+    if outcome == CONTRADICTION:
+        return {**out, "material": True, "basis": "quote_contradicts_event_sentiment"}
+    if lay == "negative" and _gcfg(cfg, "G4_independent_signals").get("unsupported_negative_article_label") == "review":
+        return {**out, "material": True, "basis": "negative_article_label_without_negative_event"}
+    if pol == "neutral":
+        ignored = "neutral_despite_directional_evidence" in logic.flags
+        return {**out, "material": ignored,
+                "basis": "neutral_label_ignores_stated_direction" if ignored else "no_stated_financial_direction"}
+    if outcome == "CONSISTENT":
+        return {**out, "material": False, "basis": "quote_supports_event_sentiment"}
+    if lay == "neutral" and p and outcome == NOT_APPLICABLE:
+        same, against = (p[0], p[1]) if pol == "positive" else (p[1], p[0])
+        if same > against:
+            return {**out, "material": False, "basis": "article_probabilities_lean_the_same_way"}
+    return {**out, "material": True, "basis": "direction_not_supported_by_quote_rules"}
+
+
 def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
-    """Informational, two sub-checks reported separately:
+    """Two sub-checks reported separately:
     cross_model_agreement      LLM company polarity vs Laya article sentiment, only where comparable:
                                agree -> pass, disagree -> flag, not comparable -> not_applicable,
                                a required signal missing or invalid -> not_evaluated. Article-level sentiment is
-                               not automatically comparable with event-company sentiment: articles whose targets
-                               have different polarities are not_applicable, and so are Laya-only records.
+                               not automatically comparable with event-company sentiment: a difference explained by
+                               the article's other targets is not_applicable, and so are Laya-only records.
     laya_aggregation_agreement equal-weight mean vs token-weighted mean vs majority vote of Laya (recomputed):
-                               agree -> pass, disagree -> flag, no Laya record -> not_evaluated.
+                               agree -> pass, disagree -> flag, no Laya record -> not_evaluated. A diagnostic only
+                               (v1.7.1): how Laya aggregates never blocks; G1 validates its official final output.
     Neither sub-check can fail G4 (never mandatory, never a correction towards the other model).
-    comparable_opposite_direction = review (v1.2, a separate explicit policy): an OPPOSITE direction becomes the
-    material uncertainty material_sentiment_disagreement (REVIEW, human verification) only when both signals describe
-    the same thing: the article has exactly one event-company target and Laya's three aggregations give one label."""
+    comparable_opposite_direction = review (v1.2): an OPPOSITE direction where both signals describe the same thing (one
+    event-company target, one label from Laya's three aggregations) is the material uncertainty
+    material_sentiment_disagreement (REVIEW, extraction model re-examines).
+    unexplained_disagreement = review (v1.4): so is every other disagreement that the article's own targets do not
+    explain (see explain_disagreement). An explained one is recorded and does not block. No prediction is changed.
+    unexplained_disagreement = context | advisory (v1.5): assess_cross_scope decides between REVIEW and PASS with the
+    non-blocking warning cross_scope_disagreement_warning; it then also replaces comparable_opposite_direction.
+    advisory (v1.6, default): a disagreement is never a finding. Every unit is compared on its own, mixed news included,
+    and gets the flag of its type. Separate from Laya, a quote whose figures contradict the unit's own sentiment is
+    event_sentiment_contradicted_by_quote (REVIEW), whether or not the two models agree."""
     gc = _gcfg(cfg, "G4_independent_signals")
+    policy = gc.get("unexplained_disagreement", "flag")
+    review = policy != "flag"
     flags, errs, uncertain = [], [], []
     details: dict[str, Any] = {"levels": "Laya article-level vs LLM event/company-level"}
     sub: dict[str, str] = {}
@@ -485,6 +564,10 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
         sub["laya_aggregation_agreement"] = "not_evaluated: no Laya output for this article"
         if ctx.get("laya_supplied"):
             flags.append("laya_record_missing")      # a Laya file was supplied but has no record for this article
+            if review and not _gcfg(cfg, "G1_schema").get("laya_required"):          # else G1 reports it
+                uncertain.append(_err("missing_laya_record", "E1", "laya",
+                                      "Laya output was supplied for this run but not for this article: no traceable "
+                                      "article probabilities", kind=MISSING_INFORMATION))
     else:
         details["laya"] = diag
         if diag.get("methods_agree_recomputed") is False:
@@ -498,12 +581,19 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
     if packet.record_kind == COMPANY and packet.company is not None and "_raw" not in packet.company:
         pol = packet.company.get("sentiment_polarity")
         pols = (ctx.get("article_polarities") or {}).get(str(packet.article_id))
+        advisory = policy == "advisory"
+        mixed = not advisory and gc.get("compare_only_single_direction_articles", True) and pols is not None and len(pols) > 1
+        stable = diag is not None and diag.get("methods_agree_recomputed") is True
+        explained = explain_disagreement(packet, pol, lay, stable, ctx) if mixed else None
         if packet.laya is None:
             comparison = "not_evaluated: no Laya output for this article"
-        elif lay is None or pol not in LAYA_LABELS:
+        elif lay is None or pol not in LAYA_LABELS or packet.laya.get("predicted_sentiment") != lay:
             comparison = "not_evaluated: a signal is invalid (see G1)"
-        elif gc.get("compare_only_single_direction_articles", True) and pols is not None and len(pols) > 1:
+        elif mixed and (lay == pol or explained or not review):
             comparison = "not_comparable: the article has targets with different polarities (mixed news)"
+            details.update({"laya_label": lay, "llm_polarity": pol})
+            if lay != pol:
+                details["disagreement"] = {"status": "explained" if explained else "unexplained", **(explained or {})}
         else:
             if {lay, pol} == {"positive", "negative"}:
                 comparison = "opposite"
@@ -517,17 +607,52 @@ def g4_independent_signals(packet, cfg: dict, ctx: dict) -> GuardrailResult:
             if comparison == "opposite" and gc.get("conflict_blocks_pass"):
                 errs.append(_err("independent_signal_conflict", "E3", "sentiment_polarity", f"Laya {lay} vs LLM {pol}"))
             single = (ctx.get("article_targets") or {}).get(str(packet.article_id)) == 1
-            stable = diag is not None and diag.get("methods_agree_recomputed") is True
             details["article_level_comparable"] = single and stable
-            if comparison == "opposite" and single and stable and gc.get("comparable_opposite_direction") == "review":
+            if comparison != "agree":
+                details["disagreement"] = {"status": "unexplained"}
+            if advisory:
+                details["disagreement_type"] = classify_disagreement(pol, lay)
+                if comparison != "agree":
+                    details["disagreement"] = {"status": "advisory", "policy": policy}
+                    flags.append("cross_scope_disagreement_warning")
+            elif comparison != "agree" and policy == "context":
+                a = assess_cross_scope(packet, pol, lay, policy, cfg, ctx)
+                details["disagreement"] = {"status": "material" if a["material"] else "warning", "policy": policy, **a}
+                if a["material"]:
+                    uncertain.append(_err(
+                        "material_sentiment_disagreement", "E3", "sentiment_polarity",
+                        f"extraction model (event-company): {pol}; Laya (whole article): {lay}; {a['basis']}. Neither is "
+                        "ground truth", kind=UNCERTAIN))
+                else:
+                    flags.append("cross_scope_disagreement_warning")
+            elif comparison == "opposite" and single and stable:
+                if gc.get("comparable_opposite_direction") == "review":
+                    uncertain.append(_err(
+                        "material_sentiment_disagreement", "E3", "sentiment_polarity",
+                        f"extraction model: {pol}; Laya: {lay} (all three aggregations). The article has one event and "
+                        "one company, so both describe the same news; neither is ground truth", kind=UNCERTAIN))
+            elif comparison != "agree" and review:
                 uncertain.append(_err(
                     "material_sentiment_disagreement", "E3", "sentiment_polarity",
-                    f"extraction model: {pol}; Laya: {lay} (all three aggregations). The article has one event and one "
-                    "company, so both describe the same news; neither is ground truth", kind=UNCERTAIN))
+                    f"extraction model (event-company): {pol}; Laya (whole article): {lay}. The article's other targets "
+                    "do not explain the difference; neither is ground truth", kind=UNCERTAIN))
+        if advisory and pol in LAYA_LABELS and gc.get("quote_contradicts_sentiment", "off") == "review":
+            logic = _g5_rule_engine(packet, cfg, ctx)
+            if logic.errors:                                                    # hard contradictions only
+                details["quote_contradiction"] = logic.details.get("rules_fired") or []
+                uncertain.append(_err("event_sentiment_contradicted_by_quote", "E3", "sentiment_polarity",
+                                      f"the figures in the quote contradict the event sentiment {pol}", kind=UNCERTAIN))
     elif packet.record_kind == COMPANY:
         comparison = "not_evaluated: no valid company target (see G1)"
     else:
         comparison = "not_applicable: article-level record has no LLM company sentiment"
+    for key, text in (("same_passage_conflict", "one passage is given two sentiments for one company"),
+                      ("cross_article_conflict", "one transaction is given opposite sentiments in several articles")):
+        other = (ctx.get(key) or {}).get(packet.packet_id)
+        if other and gc.get(key, "off") == "review":
+            details[key] = other
+            uncertain.append(_err("inconsistent_event_sentiment", "E3", "sentiment_polarity",
+                                  f"{text}: {', '.join(other)}", kind=UNCERTAIN))
     sub["cross_model_agreement"] = {"agree": "pass", "opposite": "flag", "neutral_vs_directional": "flag"}.get(
         comparison, "not_applicable" if comparison.startswith("not_comparable") else comparison)
     if comparison.startswith("not_comparable"):
@@ -747,6 +872,11 @@ def g7_temporal_and_duplicates(packet, cfg: dict, ctx: dict) -> GuardrailResult:
                 close = cal.get_session_close(eff.effective_trade_date)
                 if close is not None and not cal.session_hours_provisional(eff.effective_trade_date) and pub >= close:
                     flags.append("published_after_session_close")
+                    if gc.get("published_after_session_close", "flag") == "review" \
+                            and parse_date(packet.article.get("effective_trade_date")) == eff.effective_trade_date:
+                        errs.append(_err("effective_date_after_close", "E5", "effective_trade_date",
+                                         f"published after the {close.isoformat()} close of its own effective session",
+                                         kind=UNCERTAIN))
                     details["calendar"]["session_close"] = close.isoformat()
         else:
             flags.append("no_trading_calendar")
@@ -834,9 +964,11 @@ def applicability(record_kind: str, guardrail: str, cfg: dict) -> Optional[str]:
     return ((cfg.get("guardrail_applicability") or {}).get(record_kind) or {}).get(guardrail)
 
 
-def run_guardrails(packet, cfg: dict, ctx: dict) -> list[GuardrailResult]:
+def run_guardrails(packet, cfg: dict, ctx: dict, only: tuple | None = None) -> list[GuardrailResult]:
     out = []
     for name, key, fn in GUARDRAILS:
+        if only and name not in only:
+            continue
         gcfg = cfg["guardrails"][key]
         if not gcfg["enabled"]:
             # Disabled guardrails are not executed, never count as passed and never affect the decision.

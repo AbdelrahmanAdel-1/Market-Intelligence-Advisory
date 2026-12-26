@@ -8,12 +8,14 @@ Feedback Loop 1 - immediate evidence-guided correction (architecture Figure 3, B
                                -> compare with the previous evaluation -> stop or try again (max 2 attempts)
                         -> REJECT: Feedback Repository
 
-Stopping conditions: every unit PASS; no Loop-1 route left (upstream / human / informational); an unrecoverable
-violation; the budget (decision.max_correction_attempts, per lineage = article output of one model) is used up; the
-same blocking errors persist without progress (a higher confidence alone is not progress); the correction
-introduced an integrity violation (other model, other article, information after the article); the provider is
-unavailable, unsupported, failed or timed out. Persistent model errors after Loop 1 are REJECT (unresolved
-prediction); units waiting for an upstream fix, a human or an external correction run stay REVIEW. The original
+An attempt is COMPLETED when a corrected output came back and the whole article was evaluated again. No answer, a
+timeout, a provider failure and a repeated answer are not attempts: the article stays pending. The counter belongs to
+the lineage (article output of one model), is shared with the ticket path and is never reset.
+
+Stopping conditions: the article PASSES (at any attempt: no further correction, no voting); two completed attempts
+(decision.max_correction_attempts) and something is still open: the ARTICLE is REJECT with every unresolved finding
+recorded; a fatal integrity violation (other model, other article, information after the article): REJECT at once; no
+Loop-1 route left (another component corrects first) or no answer yet: the article stays REVIEW, pending. The original
 prediction is never modified; every version, evaluation, packet and comparison is recorded in the repository.
 Loop 1 works at inference time only and never changes model weights.
 """
@@ -43,6 +45,7 @@ from egx_mi.nlp.evaluation_layer.correction import (
     request_id,
     same_model,
 )
+from egx_mi.nlp.evaluation_layer.decision import UNRESOLVED_PREDICTION
 from egx_mi.nlp.evaluation_layer.error_analysis import (
     analyze_article,
     analyze_report,
@@ -64,14 +67,14 @@ from egx_mi.nlp.evaluation_layer.guardrails import parse_timestamp
 from egx_mi.nlp.evaluation_layer.pipeline import evaluate_packets
 from egx_mi.nlp.evaluation_layer.routing import route_article
 
-LOOP1_VERSION = "loop1-v1.2.0"
+LOOP1_VERSION = "loop1-v1.3.0"
 VERSION_KEYS = ("model_name", "model_version", "prompt_version", "codebook_version", "architecture_id",
                 "architecture_version")
 # attempt outcome classes
 RESOLVED, PARTIAL, NO_PROGRESS, REGRESSION, INVALID, INTEGRITY = (
     "resolved", "partial", "no_progress", "regression", "invalid_response", "integrity_violation")
-UNRESOLVED_STOPS = ("no_progress", "budget_exhausted", "integrity_violation")
-RETRY_STOPS = ("provider_failure", "timeout", "no_progress")        # a later run may use the remaining budget
+UNRESOLVED_STOPS = ("budget_exhausted", "integrity_violation")
+RETRY_STOPS = ("provider_failure", "timeout")        # no attempt was completed: a later run asks again
 
 
 def input_fingerprint(article: dict, env: dict, reports: list[dict], cfg: dict) -> str:
@@ -79,7 +82,6 @@ def input_fingerprint(article: dict, env: dict, reports: list[dict], cfg: dict) 
     initial decisions. Stored with every record of the lineage so that a later run resumes instead of repeating."""
     return hashlib.sha256(json.dumps([
         sha256_text(article.get("article_text")), article.get("published_at"), article.get("effective_trade_date"),
-        list(article.get("company_ids") or article.get("candidate_company_ids") or []),
         env.get("output"), env.get("run_error"), env.get("pipeline_completeness"), env.get("generation_status"),
         [env.get(k) for k in VERSION_KEYS], cfg.get("_config_hash"),
         sorted([unit_key(r["packet_id"]), r["decision"], sorted(e["code"] for e in r.get("errors") or [])]
@@ -217,7 +219,10 @@ class Loop1Orchestrator:
             return None if provider is not None and (has is None or has(rid)) else last
         if stop == "provider_unavailable":
             return None if provider is not None else last
-        return None if stop in RETRY_STOPS and provider is not None else last
+        if stop in RETRY_STOPS and provider is not None:
+            usable = getattr(provider, "usable_response", None)     # the same recorded failure is not read again
+            return None if usable is None or usable(stored["correction_attempt"][-1].get("request_id")) else last
+        return last
 
     def _request_id(self, lineage: str, attempt: int, fb: dict, provider: Any) -> str:
         """Deterministic; bound to the prediction: a request id already used for ANOTHER prediction of this article
@@ -331,9 +336,7 @@ class Loop1Orchestrator:
             if not loop1:
                 if all(r["decision"] == "PASS" for r in routes):
                     stop = "passed"
-                elif any(r["priority_rule"] == "P1" and "budget" in r["reason"] for r in routes) or (
-                        used >= self.max_attempts and any(r["unit_key"] in targeted and r["decision"] != "PASS"
-                                                          for r in routes)):
+                elif any(r["priority_rule"] == "P1" and "budget" in r["reason"] for r in routes):
                     stop = "budget_exhausted"
                 elif any(r["primary_route"] == tx.TERMINAL for r in routes) and not attempts:
                     stop = "terminal_error"
@@ -370,15 +373,13 @@ class Loop1Orchestrator:
                 resp = CorrectionResponse(FAILED, model_name=getattr(provider, "model_name", None),
                                           error=f"{type(exc).__name__}: {exc}")
             call_ms = round((time.perf_counter() - t1) * 1000, 3)
-            consumed = resp.status in (OK, FAILED, TIMEOUT)
+            consumed = resp.status == OK       # only a returned output is a completed attempt
             att = {"attempt_number": attempt, "request_id": req.request_id, "feedback_id": fb["feedback_id"],
                    "provider_status": resp.status, "provider_model": resp.model_name, "attempt_consumed": consumed,
                    "provider_latency_ms": call_ms, "model_latency_s": resp.latency_s, "cost": resp.cost,
                    "error": resp.error, "request": req.to_dict(), "response": resp.to_dict(),
                    "targets": sorted(r["unit_key"] for r in loop1)}
             if resp.status != OK:
-                if consumed:                 # provider failure / timeout consume an attempt (as recorded)
-                    used += 1
                 self._rec("correction_attempt", att, lineage, aid)
                 attempts.append(att)
                 stop = {UNSUPPORTED: "unsupported_capability", PENDING: "pending_external",
@@ -417,10 +418,9 @@ class Loop1Orchestrator:
             if cmp["outcome"] == INTEGRITY:
                 stop = "integrity_violation"
                 break
-            if cmp["outcome"] == NO_PROGRESS:
-                stop = "no_progress"
-                break
-        final, release = self._finalize(base_reports, stop, targeted, used, routes_last)
+        final, release = self._finalize(base_reports, stop, used, routes_last)
+        if release["rejected_after_corrections"]:
+            stop = "integrity_violation" if stop == "integrity_violation" else "budget_exhausted"
         outcome = {"loop1_version": LOOP1_VERSION, "input_fingerprint": fp, "lineage_id": lineage, "article_id": aid,
                    "originating_model": model, "synthetic": self.synthetic, "stop_reason": stop,
                    "attempts_used": used, "max_attempts": self.max_attempts, "attempts": [
@@ -451,9 +451,9 @@ class Loop1Orchestrator:
         return {**outcome, "resumed": bool(stored),
                 "corrected_units": self._released(final, base_reports, initial, attempts, reports)}
 
-    def _finalize(self, reports: list[dict], stop: str, targeted: set, used: int, routes: list[dict]
-                  ) -> tuple[list[dict], dict]:
-        """Final unit decisions, then the article decision and release recomputed from them."""
+    def _finalize(self, reports: list[dict], stop: str, used: int, routes: list[dict]) -> tuple[list[dict], dict]:
+        """Final unit decisions, then the article decision and release recomputed from them. Something still open after
+        the last allowed attempt, or a correction that broke integrity, rejects the article: none of it is released."""
         route_of = {r["unit_key"]: r for r in routes}
         out = []
         for r in reports:
@@ -461,22 +461,22 @@ class Loop1Orchestrator:
             dec, reason = r["decision"], r["decision_reason"]
             rt = route_of.get(uk, {})
             route = rt.get("primary_route")
-            uncertain = bool(rt.get("finding_types")) and "error" not in rt["finding_types"]
-            if dec == "REVIEW" and stop in UNRESOLVED_STOPS and uk in targeted and uncertain:
-                reason, route = f"still uncertain after {used} correction attempt(s): {stop}", tx.HUMAN
-            elif dec != "PASS" and stop in UNRESOLVED_STOPS and uk in targeted:
-                dec, reason = "REJECT", f"unresolved after {used} correction attempt(s): {stop}"
+            unresolved = r.get("reason_type") == UNRESOLVED_PREDICTION
+            if dec == "REVIEW" and (used >= self.max_attempts or stop in UNRESOLVED_STOPS):
+                dec, unresolved = "REJECT", True
+                reason = f"unresolved after {used} correction attempt(s): {stop}: {r['decision_reason']}"
             elif dec != "PASS" and rt.get("primary_route") == tx.TERMINAL:
                 dec, reason = "REJECT", rt.get("reason") or reason
             out.append({"unit_key": uk, "packet_id": r["packet_id"], "evaluation_id": r.get("evaluation_id"),
                         "final_decision": dec, "final_reason": reason, "source_attempt": r.get("attempt_count", 0),
-                        "final_route": tx.TERMINAL if dec == "REJECT" else route, "pending": dec == "REVIEW"})
+                        "final_route": tx.TERMINAL if dec == "REJECT" else route, "pending": dec == "REVIEW",
+                        "unresolved": unresolved})
         first = (reports[0].get("article_release") or {}) if reports else {}
         codes = {unit_key(r["packet_id"]): sorted({e["code"] for e in r.get("errors") or []}) for r in reports}
         rel = article_release([{"unit_key": u["unit_key"], "decision": u["final_decision"], "codes": codes[u["unit_key"]],
-                                "reason": u["final_reason"]} for u in out],
+                                "reason": u["final_reason"], "unresolved": u["unresolved"]} for u in out],
                               {"state": first.get("generation_state"), "findings": first.get("article_findings"),
-                               "missing_metadata": first.get("missing_metadata")}, self.cfg)
+                               "missing_metadata": first.get("missing_metadata")}, self.cfg, used)
         for u in out:
             u["level2_eligible"] = u["final_decision"] == "PASS" and u["unit_key"] not in rel["held_units"]
         return out, rel

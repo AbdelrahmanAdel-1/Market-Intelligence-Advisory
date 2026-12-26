@@ -6,8 +6,8 @@ resolves outside this service, and Component H only prepares and validates datas
 
 REVIEW articles have exactly two feedback paths, shown as two groups in Swagger: "1 Immediate Correction" and
 "2 Long-term Improvement". The v1.2 endpoints still work and are marked deprecated where a v1.3 endpoint replaces them.
-Article text is never echoed back, with one deliberate exception: GET /v1/feedback/immediate/tickets/{ticket_id}
-delivers the complete packet, text included, to NLP Level 1.
+Article text is never echoed back, with two deliberate exceptions for NLP Level 1: GET /v1/feedback/immediate/packets (the
+official external packets) and GET /v1/feedback/immediate/tickets/{ticket_id} (the internal ticket).
 
 Start (repository root):  python -m uvicorn egx_mi.nlp.evaluation_layer.api:app --app-dir src --host 127.0.0.1 --port 8000
 then open http://127.0.0.1:8000/docs
@@ -27,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import LAYER_VERSION
 from . import unified_schemas as us
+from .config import poc_company_reference
+from .feedback_export import correction_config, feedback_packet
 from .prompt_optimization import NotEligible
 from .run import corrected_level2_records
 from .service import FeedbackService
@@ -47,7 +49,8 @@ class Article(BaseModel):
     collected_at: str | None = None
     source: str | None = None
     url: str | None = None
-    company_ids: list[str] = Field(default_factory=list, description="Entity Layer candidates")
+    company_ids: list[str] = Field(default_factory=list, description="historical company tags of the source "
+                             "dataset; metadata only, never a list of allowed companies")
 
 
 class Extraction(BaseModel):
@@ -99,7 +102,7 @@ class EvaluateResponse(BaseModel):
 class RouteResponse(BaseModel):
     article_id: str
     attempts_used: int
-    routes: list[dict] = Field(description="internal action per unit (v1.2 names, see MIGRATION_v1.3.md)")
+    routes: list[dict] = Field(description="internal action per unit (v1.2 names, see MIGRATION.md)")
     article_decision: str | None = None
     branch: str | None = Field(default=None, description="level_2 | feedback | blocked_and_audited")
     evaluation_feedback: dict | None = Field(default=None, description="Schema 02; null for PASS and REJECT")
@@ -144,7 +147,7 @@ class HumanVerification(BaseModel):
 
 
 class NLPResponse(BaseModel):
-    """Correction response of NLP Level 1 (contract: schemas/v1.3/nlp_correction_response.schema.json)."""
+    """Correction response of NLP Level 1 (contract: schemas/v1.4/nlp_correction_response.schema.json)."""
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
     feedback_id: str
     ticket_id: str
@@ -155,7 +158,6 @@ class NLPResponse(BaseModel):
     actions_performed: list[str] = Field(min_length=1, description=", ".join(us.RESPONSE_ACTIONS))
     updated_prediction: Any = Field(default=None, description="complete output object; null when unchanged")
     updated_generation_metadata: dict | None = None
-    updated_entity_candidates: list[str] | None = None
     resolved_findings: list[str] = Field(default_factory=list, description="finding_id values")
     unresolved_findings: list[str] = Field(default_factory=list)
     resolution_evidence: list[ResolutionEvidence] = Field(default_factory=list)
@@ -167,7 +169,7 @@ class NLPResponse(BaseModel):
     human_verification: HumanVerification | None = None
     provenance: dict | None = Field(default=None, description="kind 'mock' is refused outside isolated tests")
     timestamp: str | None = None
-    schema_version: Literal["1.3"]
+    schema_version: Literal["1.4"]
 
 
 class LongTermFilter(BaseModel):
@@ -330,6 +332,21 @@ def create_app(service: FeedbackService | None = None) -> FastAPI:
             {k: t[k] for k in ("ticket_id", "feedback_id", "article_id", "lineage_id", "processing_status", "action_types",
                                "feedback_buckets", "error_codes", "attempt_count", "max_attempts",
                                "upstream_resolution_count", "revision", "timestamp")} for t in rows[offset:offset + limit]]}
+
+    @app.get("/v1/feedback/immediate/packets", tags=[T_IMMEDIATE])
+    def packets(article_id: str | None = None, limit: int = Query(100, ge=1, le=1000),
+                offset: int = Query(0, ge=0)) -> dict:
+        """Official external feedback for NLP Level 1 (schemas/external/v1.0/nlp_level1_feedback.schema.json): one packet per
+        open REVIEW article, article text included, without internal ids."""
+        rows = svc.tickets.tickets("PENDING", article_id)
+        names = poc_company_reference(svc.cfg)
+        return {"total": len(rows), "offset": offset, "packets": [
+            feedback_packet(svc.tickets.get(t["ticket_id"]), names) for t in rows[offset:offset + limit]]}
+
+    @app.get("/v1/feedback/immediate/correction-config", tags=[T_IMMEDIATE])
+    def shared_correction_config() -> dict:
+        """What holds for every packet: company universe, allowed prediction schema and correction constraints."""
+        return correction_config(svc.cfg)
 
     @app.get("/v1/feedback/immediate/tickets/{ticket_id}", tags=[T_IMMEDIATE])
     def ticket(ticket_id: str, include_text: bool = True) -> dict:

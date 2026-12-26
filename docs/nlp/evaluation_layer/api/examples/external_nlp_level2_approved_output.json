@@ -1,0 +1,30 @@
+[
+  {
+    "article_id": "DEMO-PASS",
+    "article_text": "ابوقير للاسمدة\n\nاقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه عن العام المالي 2020-2021 بواقع كوبون 1.2 جنيه للسهم.",
+    "source": "Synthetic example",
+    "published_at": "2021-09-01T10:00:00+02:00",
+    "effective_trade_date": "2021-09-01",
+    "company_id": "EGXCO_EGS38191C010",
+    "company_name": "ابوقير للاسمدة والصناعات الكيماوية",
+    "ticker": "ABUK",
+    "event_id": "DEMO-PASS|e0",
+    "event_type": "dividends",
+    "event_status": "proposed",
+    "time_horizon": "short",
+    "impact_scope": "firm_level",
+    "event_sentiment": "positive",
+    "event_intensity": 0.6,
+    "event_confidence": 0.9,
+    "evidence": "اقترح مجلس إدارة شركة ابوقير للاسمدة والصناعات الكيماوية، توزيعات نقدية للمساهمين بقيمة 1.5 مليار جنيه",
+    "article_sentiment": "positive",
+    "article_sentiment_probabilities": {
+      "positive": 0.7,
+      "negative": 0.1,
+      "neutral": 0.2
+    },
+    "disagreement_flag": false,
+    "disagreement_type": "none",
+    "evaluation_decision": "PASS"
+  }
+]

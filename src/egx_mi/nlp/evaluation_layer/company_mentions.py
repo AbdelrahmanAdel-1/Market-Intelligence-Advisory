@@ -43,7 +43,9 @@ DEFAULT_CUE_WINDOW = 60
 _TICKER = re.compile(r"[A-Z0-9]{2,6}(\.CA)?")
 _PUNCT = re.compile(r"[^\w\s]|_", re.UNICODE)
 _FOLD = ((re.compile("[أإآٱ]"), "ا"), (re.compile("ى"), "ي"), (re.compile("ة"), "ه"), (re.compile("ؤ"), "و"),
-         (re.compile("ئ"), "ي"), (re.compile("\u0640"), ""))
+         (re.compile("ئ"), "ي"), (re.compile("\u0640"), ""),
+         # the same letters typed with Persian / Urdu code points
+         (re.compile("[\u06cc\u06d2]"), "ي"), (re.compile("\u06a9"), "ك"), (re.compile("[\u06be\u06c1\u06d5]"), "ه"))
 _LET = "\u0621-\u064Aa-zA-Z0-9"
 _CLITIC = "وفبلك"
 

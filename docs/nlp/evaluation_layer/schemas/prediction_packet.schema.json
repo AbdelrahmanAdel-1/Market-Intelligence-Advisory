@@ -86,7 +86,8 @@
             "null"
           ]
         },
-        "candidate_company_ids": {
+        "source_company_ids": {
+          "description": "historical company tags of the source dataset: metadata only, never used by a guardrail (v1.8)",
           "type": "array",
           "items": {
             "type": "string"

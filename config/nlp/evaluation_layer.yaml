@@ -4,7 +4,7 @@
 # been validated experimentally. The architecture requires "experimentally validated
 # thresholds" for G6; none exist yet, so these are placeholders to be replaced once
 # human-labelled data is available. Changing any value here = a new config_version.
-config_version: evaluation-layer-config-v1.3.0-direct-only-provisional
+config_version: evaluation-layer-config-v1.9.0-direct-only-provisional
 
 # Direct-only Proof of Concept: Indirect News is outside the PoC scope. The layer evaluates Direct
 # Financial News only; a record marked as another news type, or carrying Indirect-only values, is rejected
@@ -72,7 +72,25 @@ guardrails:
     enabled: true
     mandatory: true
     # Canonical EGXCO_<ISIN> format, Company Master / resolver (historical validity for tickers and
-    # aliases only), Entity Layer candidates, and the company name/ticker in the article (alias table).
+    # aliases only), the fixed PoC company universe, and the company name/ticker in the article (alias table).
+    # v1.8: JAIS chooses the relevant companies from this complete list. company_ids of the source dataset are historical
+    # tags: metadata only, a company missing there is not an error.
+    poc_company_universe:
+      - {company_id: EGXCO_EGS10001C013, ticker: ASCM}
+      - {company_id: EGXCO_EGS30201C015, ticker: SUGR}
+      - {company_id: EGXCO_EGS37091C013, ticker: EAST}
+      - {company_id: EGXCO_EGS38081C013, ticker: PHAR}
+      - {company_id: EGXCO_EGS380S1C017, ticker: SKPC}
+      - {company_id: EGXCO_EGS38191C010, ticker: ABUK}
+      - {company_id: EGXCO_EGS3E181C010, ticker: EGAL}
+      - {company_id: EGXCO_EGS3G0Z1C014, ticker: SWDY}
+      - {company_id: EGXCO_EGS48031C016, ticker: ETEL}
+      - {company_id: EGXCO_EGS512O1C012, ticker: ISPH}
+      - {company_id: EGXCO_EGS60121C018, ticker: COMI}
+      - {company_id: EGXCO_EGS65571C019, ticker: MASR}
+      - {company_id: EGXCO_EGS655L1C012, ticker: PHDC}
+      - {company_id: EGXCO_EGS673T1C012, ticker: GBCO}
+      - {company_id: EGXCO_EGS69101C011, ticker: HRHO}
     require_alias_in_text: true
     # v0.7 Option D mention matching (company_mentions.py): whole-word / phrase, Arabic clitics, alias validity,
     # ambiguity, context rules. Aliases are data (--aliases CSV), never code. A ticker must be upper case and
@@ -81,12 +99,33 @@ guardrails:
       ticker_market_cues: [سهم, اسهم, البورصه, رمز, كود, egx, ticker, shares, stock]
       ticker_cue_window_chars: 60
     # v1.2 The cited evidence must support the assigned company (evidence_attribution.py): by name, by a short form the
-    # article defines, or by one of these references when the headline names the company. Another known company named
-    # instead = error; anything else = material uncertainty. Both -> REVIEW.
+    # article defines, or by one of these references when the nearest organisation named before it (v1.9; the headline
+    # when there is none) is the company. Another known company named instead = error; anything else = material
+    # uncertainty. Both -> REVIEW.
     evidence_attribution:
       enabled: true
       contextual_references: [الشركة, المجموعة, البنك, المصرف, العمومية, الجمعية, مجلس الإدارة, المجلس,
                               النظام الأساسي, القوائم المالية]
+      # v1.8: words of a contract or deal between two companies (class multi_company)
+      transaction_terms: [عقد, عقدا, اتفاق, اتفاقية, بروتوكول, مذكرة, صفقة, شراكة, تعاون, استحواذ, معاوضة]
+      # v1.9: the assigned company after one of these, in a quote led by another company, is only a yardstick or a past job
+      comparison_terms: [متفوقة على, متفوقا على, مقارنة ب, مقابل, أعلى من, أقل من, أكبر من, بخلاف, باستثناء, على عكس,
+                         سابقا في, السابق ل, سابقا ب]
+      # v1.9: a quote that opens with one of these (after و or ف) and names nobody continues the sentence before it
+      implied_subject_verbs: [أضاف, أوضح, أشار, ذكر, أكد, لفت, تابع, حقق, سجل, ارتفع, انخفض, تراجع, بلغ, زاد, أعلن, قرر,
+                              وافق]
+      # v1.9: a quote with one of these and none of company_action_terms only lists the company in a price ranking or an
+      # index report. A price move reported for one company alone is not affected.
+      market_list_terms: [الأكثر ارتفاعا, الأكثر انخفاضا, الأكثر تراجعا, الأكثر صعودا, الأكثر هبوطا, الأكثر نشاطا,
+                          ليغلق عند, EGX30, EGX70, EGX100, مؤشر البورصة, المؤشر الرئيسي, البورصة تصعد, البورصة تهبط,
+                          البورصة ترتفع, البورصة تتراجع, البورصة المصرية تصعد, البورصة المصرية تهبط,
+                          البورصة المصرية ترتفع, البورصة المصرية تتراجع]
+      company_action_terms: [أرباح, أرباحها, أرباحه, صافي ربح, خسائر, إيرادات, إيراداتها, مبيعات, توزيع, توزيعات, كوبون,
+                             عقد, عقدا, عقود, اتفاق, اتفاقية, بروتوكول, مذكرة, صفقة, استحواذ, الاستحواذ, عرض شراء, قرض,
+                             تمويل, مشروع, مصنع, زيادة رأس المال, زيادة رأسمال, خفض رأس المال, مجلس إدارة,
+                             مجلس الإدارة, العمومية, أعلنت, أعلن, أفصحت, أفصح, قررت, قرر, تعتزم, وافقت, وافق, اشترت,
+                             باعت, أسهم خزينة, إيقاف, شطب, إدراج, انضمام, ينضم, استبعاد, القيمة العادلة, السعر المستهدف]
+      profit_taking_terms: [جني أرباح, جنى أرباح, جني الأرباح, جنى الأرباح]
       market_wide_terms: [البورصة, المؤشر, المؤشرات, الأسهم, السوق, قطاع, القطاع, شركات, الشركات]
   G3_evidence_grounding:
     enabled: true
@@ -98,18 +137,43 @@ guardrails:
     pass_levels: [exact, normalized]
     approx_min_coverage: 0.8             # token share for "approximate" (reporting only, never a pass)
     min_evidence_chars: 15               # provisional
+    # v1.5 A label needs one of its words in the quote (part of a word is enough), otherwise REVIEW. Only the types
+    # below are checked; the word lists were made from this dataset and are provisional.
+    event_label_cues:
+      capital_increase: &capital [رأس المال, رأس مال, رأسمال, راس المال, راس مال, راسمال, مجانية, مجاني, اكتتاب]
+      capital_decrease: *capital
+      stock_exchange_decision: [قرر, قرار, واف, لجنة القيد, إيقاف, ايقاف, شطب, قيد, إلغاء, الغاء, الرقابة المالية, إدراج,
+                                ادراج, حذف, تعليق, مراجعة, اعتمد, إدارة البورصة, أعلنت البورصة, رئيس البورصة,
+                                البورصة المصرية تعلن, كشفت البورصة]
   G4_independent_signals:
     enabled: true
     mandatory: false
-    # Informational only, two sub-checks: LLM-vs-Laya direction where comparable, and Laya aggregation stability.
-    # Never blocks (no cross-model correction). A comparison is made only when the article's LLM company
-    # targets share one polarity (mixed news is not comparable with one article-level label).
+    # Two sub-checks: LLM-vs-Laya direction (event-company level vs article level), and Laya aggregation stability.
+    # Never a correction towards the other model. In mixed news a difference is explained only by another target.
     conflict_blocks_pass: false
     compare_only_single_direction_articles: true
     # v1.2 (explicit policy, G4 itself stays informational): an OPPOSITE direction on an article with exactly one
-    # event-company target and a stable Laya label is a material uncertainty -> REVIEW, human verification. flag = v1.1.
-    # neutral-vs-directional and aggregation differences stay informational.
+    # event-company target and a stable Laya label is a material uncertainty -> REVIEW, corrected by the extraction model. flag = v1.1.
+    # Aggregation differences stay informational.
     comparable_opposite_direction: review   # review | flag
+    # v1.4: every other disagreement (neutral vs directional, several targets, unstable Laya label) that the article's
+    # own targets do not explain -> REVIEW, and so is a missing Laya record when Laya was supplied. flag = v1.3.
+    # v1.5: context = the event's own quote and Laya's probabilities decide whether the difference is material (REVIEW)
+    # or only a difference in scope (PASS with the flag cross_scope_disagreement_warning).
+    # v1.6 (team agreement): NLP Level 2 processes JAIS-Laya disagreements. advisory = a disagreement never blocks; each
+    # unit gets a flag and a type. The two keys above and unsupported_negative_article_label then have no effect.
+    unexplained_disagreement: advisory      # review | context | advisory | flag
+    # context only: Laya negative without any negative event in the article -> REVIEW. A disagreement rule, so off.
+    unsupported_negative_article_label: "off"    # review | flag | "off"
+    # v1.7.1: Laya's aggregation methods giving different labels is a diagnostic only (details.laya and the flag
+    # laya_aggregation_methods_disagree). It never blocks: G1 validates Laya's official final output.
+    # advisory only: a hard contradiction between the figures of the quote (profit fell) and the unit's own sentiment
+    # (positive) -> REVIEW, whatever Laya says. Read by the deterministic rules; G5 as a guardrail stays disabled.
+    quote_contradicts_sentiment: review     # review | flag | off
+    # The extraction model against itself: one passage with two sentiments for one company; one transaction (same
+    # company, event type, distinctive number, at most 3 days apart) positive in one article and negative in another.
+    same_passage_conflict: review           # review | flag | off
+    cross_article_conflict: review          # review | flag | off
   G5_financial_logic:
     # DEFERRED (2026-12-22): the context-aware rule engine (financial_logic.py, FL-01..FL-16) applied to only
     # 23/112 records (20.5%) in the development test. It is kept for a separate research phase but NOT executed:
@@ -145,6 +209,8 @@ guardrails:
     require_effective_trade_date: true
     # Same story at a different article_id (same evidence + company + event type) -> flag only.
     flag_cross_article_duplicates: true
+    # v1.5: published after the verified close of its own effective session (Ramadan: 13:30) -> REVIEW, corrected by the data component.
+    published_after_session_close: review   # review | flag | off
   G8_monitoring:
     enabled: true
     mandatory: false
@@ -201,7 +267,9 @@ trading_calendar:
 # corrected prediction passes G1-G8 again.
 # ---------------------------------------------------------------------------
 decision:
-  max_correction_attempts: 2            # architecture: Loop 1 allows at most two attempts
+  # v1.7 completed correction attempts per article after the initial evaluation, model and upstream corrections together.
+  # Still REVIEW after the last one = the article is REJECT. No answer, a timeout or a repeated answer is no attempt.
+  max_correction_attempts: 2
   # Error classes that make data unrecoverable -> REJECT with reason type invalid_data.
   unrecoverable_error_classes: [E5]
   # Specific error codes that are always unrecoverable, whatever their class.
@@ -224,11 +292,8 @@ feedback_layer:
   enabled: true
   min_pattern_occurrences: 3         # E6 candidate when the same pattern + origin recurs in >= N articles (provisional)
   correction_timeout_s: 600
-  # v1.3 responses of NLP Level 1 without model inference (recovered metadata, events, candidates) per ticket; then the
-  # ticket waits for a person. Model attempts keep their own limit (decision.max_correction_attempts).
-  max_upstream_resolutions: 5
   # Feedback Loop 2 (pattern analysis, Component G / H, release). Thresholds are PROVISIONAL: a pattern is a candidate
-  # for human verification, never proof of a model defect.
+  # for the improvement loop, never proof of a model defect.
   loop2:
     enabled: true
     pattern_min_distinct_articles: 3     # distinct articles (default = min_pattern_occurrences)

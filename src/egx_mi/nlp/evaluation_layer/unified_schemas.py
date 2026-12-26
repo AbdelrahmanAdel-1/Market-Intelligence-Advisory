@@ -1,4 +1,4 @@
-"""The four feedback schemas of v1.3 and the NLP Level 1 response contract (JSON Schema, single source).
+"""The four feedback schemas and the NLP Level 1 response contract (JSON Schema, single source).
 
   01 Unified Guardrail Output        every guardrail G1-G8, one object per guardrail and evaluation unit
   02 Evaluation Feedback             one per REVIEW article, after the taxonomy and before routing
@@ -6,7 +6,7 @@
   04 Long-term Improvement Feedback  one record per REVIEW article (append-only revisions), input of Components G and H
   NLP correction response            what NLP Level 1 returns for a ticket
 
-docs/nlp/evaluation_layer/schemas/v1.3/*.schema.json are written from here (python -m
+docs/nlp/evaluation_layer/schemas/v1.4/*.schema.json are written from here (python -m
 egx_mi.nlp.evaluation_layer.unified_schemas <dir>); a test keeps both equal. ``validate`` needs no dependency and
 supports exactly the JSON Schema keywords used below.
 
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 GUARDRAIL_STATUSES = ("PASSED", "FAILED", "WARNING", "SKIPPED", "NOT_APPLICABLE", "ERROR")
 CATEGORIES = ("E1", "E2", "E3", "E4", "E5", "E6")
 BUCKETS = {"E1": "STRUCTURAL", "E2": "ENTITY", "E3": "SEMANTIC", "E4": "RELIABILITY", "E5": "DATA_TEMPORAL",
@@ -29,6 +29,9 @@ IMMEDIATE, LONG_TERM = "immediate_correction", "long_term_improvement"
 PATHS = (IMMEDIATE, LONG_TERM)                      # exactly two; they are not mutually exclusive
 
 # Ticket processing status = resolution status of the REVIEW article. Only RESOLVED can reach Level 2.
+# v1.7 removed Human Review. The schemas are unchanged, so records written up to v1.6 stay readable, but the values
+# PENDING_HUMAN_VERIFICATION, human_verification, HUMAN_VERIFICATION_REQUESTED, requested_ and
+# recorded_human_verification are legacy: never produced, and refused in a new response (tickets.LEGACY_HUMAN).
 PENDING, PENDING_HUMAN, RESOLVED, CLOSED_REJECTED, SUPERSEDED = (
     "PENDING", "PENDING_HUMAN_VERIFICATION", "RESOLVED", "CLOSED_REJECTED", "SUPERSEDED")
 TICKET_STATUSES = (PENDING, PENDING_HUMAN, RESOLVED, CLOSED_REJECTED, SUPERSEDED)
@@ -37,11 +40,11 @@ VERIFICATION_STATUSES = ("unverified", "human_verified", "human_rejected")
 
 # Internal action types (what a finding needs). They replace the v1.2 routes R1-R7 inside the immediate path.
 ACTION_TYPES = ("recover_generation_metadata", "reprocess_failed_generation", "recover_lost_events",
-                "resolve_entity_candidates", "resolve_reference_data", "refresh_upstream_record",
+                "resolve_reference_data", "refresh_upstream_record",
                 "same_model_correction", "human_verification")
 RESPONSE_STATUSES = ("RESOLVED", "PARTIALLY_RESOLVED", "UNRESOLVED", "FAILED", "HUMAN_VERIFICATION_REQUESTED")
 RESPONSE_ACTIONS = ("recovered_generation_metadata", "inspected_generation_logs", "recovered_events",
-                    "resolved_entity_candidates", "resolved_reference_data", "deterministic_correction",
+                    "resolved_reference_data", "deterministic_correction",
                     "reassessed_prediction", "same_model_inference", "requested_human_verification",
                     "recorded_human_verification", "no_action")
 
@@ -96,7 +99,7 @@ EVALUATION_FEEDBACK = _obj({
 
 IMMEDIATE_CORRECTION = _obj({
     **_FEEDBACK_CORE, "ticket_id": TXT, "article_text": _s(), "article_context": {"type": "object"},
-    "entity_candidates": STRS, "original_prediction": ANY, "current_prediction": ANY,
+    "poc_company_universe": _arr(TXT, minItems=1), "original_prediction": ANY, "current_prediction": ANY,
     "original_generation_metadata": {"type": "object"}, "error_categories": _arr(CAT, minItems=1),
     "error_codes": _arr(_s(), minItems=1), "feedback_buckets": _arr(BUCKET, minItems=1),
     "failed_guardrails": _arr(GUARD, minItems=1), "findings": _arr(FINDING, minItems=1), "evidence": STRS,
@@ -121,7 +124,6 @@ NLP_RESPONSE = _obj({
     "processing_status": {"enum": list(RESPONSE_STATUSES)}, "inference_performed": {"type": "boolean"},
     "actions_performed": _arr({"enum": list(RESPONSE_ACTIONS)}, minItems=1),
     "updated_prediction": ANY, "updated_generation_metadata": {"type": ["object", "null"]},
-    "updated_entity_candidates": {"type": ["array", "null"], "items": _s(minLength=1)},
     "resolved_findings": STRS, "unresolved_findings": STRS,
     "resolution_evidence": _arr(_obj({"source": TXT, "detail": TXT})),
     "attempt_history": _arr({"type": "object"}), "model_name": NUL, "model_version": NUL, "prompt_version": NUL,
@@ -153,6 +155,8 @@ def validate(value: Any, schema: dict, path: str = "$") -> list[str]:
     types = schema.get("type")
     if types is not None and not any(_is(value, t) for t in ([types] if isinstance(types, str) else types)):
         return [f"{path}: expected {types}, got {type(value).__name__}"]
+    if "anyOf" in schema and all(validate(value, s, path) for s in schema["anyOf"]):
+        return [f"{path}: matches none of the allowed forms"]
     out = []
     if isinstance(value, dict):
         props = schema.get("properties") or {}
@@ -172,6 +176,8 @@ def validate(value: Any, schema: dict, path: str = "$") -> list[str]:
         out.append(f"{path}: empty")
     elif _is(value, "number") and value < schema.get("minimum", value):
         out.append(f"{path}: {value} below {schema['minimum']}")
+    elif _is(value, "number") and value > schema.get("maximum", value):
+        out.append(f"{path}: {value} above {schema['maximum']}")
     return out
 
 
@@ -184,7 +190,7 @@ def check(value: dict, name: str) -> dict:
 
 
 def document(name: str) -> dict:
-    return {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": f"egx-evaluation-layer/v1.3/{name}",
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": f"egx-evaluation-layer/v1.4/{name}",
             "title": name.replace("_", " "), **SCHEMAS[name]}
 
 

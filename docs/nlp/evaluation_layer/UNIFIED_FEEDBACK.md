@@ -1,7 +1,7 @@
-# Unified feedback architecture (v1.3)
+# Unified feedback architecture (schemas 1.4)
 
 One structure for every guardrail result, one feedback object per REVIEW article, exactly two feedback paths. Guardrail
-rules, thresholds and decisions are those of v1.2. Mapping of the seven old routes: [MIGRATION_v1.3.md](MIGRATION_v1.3.md).
+rules, thresholds and decisions are those of v1.2. The correction loop is that of v1.7 (README, *Automatic correction loop*). Mapping of the seven old routes and changes of schema 1.4: [MIGRATION.md](MIGRATION.md).
 
 ```mermaid
 flowchart TD
@@ -9,7 +9,8 @@ flowchart TD
   D -->|PASS| L2["Level 2 (article release protection)"]
   D -->|REJECT| RJ["Block output and audit (terminal)"]
   D -->|REVIEW| T["Decision + Error Taxonomy E1-E6"] --> S2["Evaluation Feedback (Schema 02)"] --> R{"Feedback Routing"}
-  R -->|Immediate Correction| S3["Immediate Correction Feedback (Schema 03)"] --> N2["NLP Level 1 resolves"] --> U["Updated prediction + metadata"] -->|re-evaluation| G
+  R -->|Immediate Correction| S3["Immediate Correction Feedback (Schema 03)"] --> N2["NLP Level 1 resolves"] --> U["Updated prediction + metadata"] -->|"whole article again, at most 2 attempts"| G
+  D -->|"still REVIEW after attempt 2"| RX["Article REJECT, findings recorded"]
   R -->|Long-term Improvement| S4["Long-term Improvement Feedback (Schema 04)"] --> FR["Feedback Repository"] --> PA["Pattern Analysis"] --> RC["Root Cause Analysis"]
   RC --> CG["Approach G: prompt optimization"] --> IV["Independent validation"]
   RC --> CH["Approach H: fine-tuning"] --> IV --> N3["Improved NLP Level 1"]
@@ -21,7 +22,9 @@ flowchart TD
 | REJECT | output blocked, `reject_audit` record with reasons and evidence; terminal; never a correction ticket |
 | REVIEW | Schemas 02, 03 and 04 are written; blocked until resolved **and** evaluated again |
 
-## The schemas (`schemas/v1.3/`)
+## The schemas (`schemas/v1.4/`)
+
+These are internal. What leaves the layer: [EXTERNAL_OUTPUTS.md](EXTERNAL_OUTPUTS.md).
 
 | Schema | Written | One per |
 |---|---|---|
@@ -48,13 +51,14 @@ Every REVIEW article has one ticket with the full article text. A ticket starts 
 
 | Ticket status (= resolution status) | Meaning |
 |---|---|
-| `PENDING` | NLP Level 1 can act |
-| `PENDING_HUMAN_VERIFICATION` | only a person can settle it (an internal status, not a third path) |
+| `PENDING` | waits for the responsible component; no time limit and no attempt counted |
 | `RESOLVED` | the whole article passed G1-G8 again; released |
-| `CLOSED_REJECTED` | terminal after unsuccessful correction |
+| `CLOSED_REJECTED` | still not resolved after two completed attempts; every open finding is kept |
 | `SUPERSEDED` | a newer prediction or configuration has its own ticket |
 
-Each finding also has its own `resolution_status`, so a human question stays visible in an article with other work.
+Each finding names its `responsible_component` (`jais`, `laya`, `data_temporal_alignment`). The ticket also has
+`attempt_history`: what each attempt solved, left open or broke. `PENDING_HUMAN_VERIFICATION`, `human_verification` and the
+other human values stay in the schema files only so that records up to v1.6 can be read; they are never written.
 
 How NLP Level 1 decides whether inference is needed (`action_type` of each finding):
 
@@ -63,31 +67,32 @@ How NLP Level 1 decides whether inference is needed (`action_type` of each findi
 | `recover_generation_metadata` | read run logs / trace; return status, versions, `pipeline_completeness` | no; only if the run itself failed |
 | `recover_lost_events` | return the dropped events from logs or saved state | only if not recoverable |
 | `reprocess_failed_generation` | check the logs for a complete output | yes, same model, when there is none |
-| `resolve_entity_candidates` | ask the Entity Layer for the candidate list | no |
 | `resolve_reference_data`, `refresh_upstream_record` | the owner fixes the reference or the record | no |
 | `same_model_correction` | deterministic correction when it is enough | same model otherwise |
-| `human_verification` | a person decides | no |
+
+Company corrections use the complete PoC universe (`poc_company_universe`, the same 15 ids in every ticket, not a hint):
+select from it, support every company with the article, link it to the correct event, correct or remove unsupported links,
+keep the valid predictions, and return the complete output.
 
 ### Response rules
 
 - The ids must be those of an open ticket. Declared mock responses are refused outside isolated tests.
-- Recovered metadata, candidates or events need `resolution_evidence` (which log, record or owner). Metadata is never
+- Recovered metadata or events need `resolution_evidence` (which log, record or owner). Metadata is never
   invented: if the run is not documented, answer `UNRESOLVED`.
-- `inference_performed: true` must name the originating model, and is one of at most two model attempts per article and
-  model (shared with the v1.2 queue). Other responses are counted separately; after `max_upstream_resolutions` (5) the
-  ticket waits for a person.
-- Every changed article is evaluated again completely. The same response twice is processed once; an unchanged prediction
-  is not evaluated again. A correction that breaks another part of the article is not accepted.
+- `inference_performed: true` must name the originating model, and is one of at most two attempts per article and
+  model. The v1.2 queue and corrections without inference use the same counter.
+- Every changed article is evaluated again completely. The same response twice is processed once; a model that
+  returns the same prediction used an attempt; `FAILED` and `UNRESOLVED` use none. A correction that breaks another part of the article is not accepted.
 - An empty result after a rerun still needs `pipeline_completeness`.
-- After two attempts, or no progress: a confirmed error becomes REJECT, an uncertainty waits for a person.
-- A human verdict is recorded (`verification_status`). It does **not** release the article: no policy for that is approved.
+- After two completed attempts without PASS the article is REJECT, whatever kind of finding is open.
+- A human verdict is refused (`human_review_removed`).
 
 ## Path 2: Long-term Improvement
 
 Schema 04 is read by `GET /v1/feedback/long-term/records` and `/patterns` (`long_term.py`): recurring categories, codes,
 guardrails, versions, root causes and correction results, with distinct articles counted apart from findings and responses.
 Loop 2 still decides what reaches Components G and H, with unchanged rules; each pattern now carries `long_term_input`, the
-Schema 04 records behind it. Only RESOLVED corrections confirmed by a person can become training examples
+Schema 04 records behind it. Only RESOLVED corrections with a verified label can become training examples
 (`long_term.training_candidates`), and Component H checks them again. Nothing is trained and no prompt is changed here.
 
 ## Storage

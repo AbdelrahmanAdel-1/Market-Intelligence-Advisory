@@ -63,7 +63,7 @@ def packets_for(event=None, company=None, article=None, laya="default", output=N
     if company is not None:
         ev = dict(ev, affected_companies=[company])
     out = output if output is not None else {"events": [ev]}
-    lay = make_laya() if laya == "default" else laya
+    lay = make_laya(article_id=(article or make_article()).get("article_id")) if laya == "default" else laya
     return build_packets(article or make_article(), out, lay, versions or {"model_name": "qwen3.5:9b"}, attempt,
                          envelope=envelope)
 
@@ -71,6 +71,12 @@ def packets_for(event=None, company=None, article=None, laya="default", output=N
 # Metadata with which an empty events array is a verified "no event" result (v1.2).
 NO_EVENT = {"generation_status": "success", "pipeline_completeness": {
     "status": "complete", "candidate_events": 0, "emitted_events": 0, "dropped": []}}
+
+
+def with_universe(cfg, *extra):
+    """The PoC universe plus invented test companies."""
+    cfg["guardrails"]["G2_target_grounding"]["poc_company_universe"] += [{"company_id": c, "ticker": "TEST"} for c in extra]
+    return cfg
 
 
 def without_evidence_attribution(cfg):

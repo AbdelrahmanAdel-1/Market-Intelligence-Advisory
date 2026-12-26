@@ -18,6 +18,7 @@ from el_helpers import (
     make_event,
     make_laya,
     run_loop,
+    with_universe,
 )
 
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
@@ -56,6 +57,11 @@ def matcher():
 @pytest.fixture
 def ctx(matcher):
     return {"now": NOW, "company_aliases": matcher}
+
+
+@pytest.fixture
+def cfg(cfg):
+    return with_universe(cfg, SHARED1)
 
 
 def company(cid, pol="positive"):
@@ -111,11 +117,31 @@ ATTRIBUTION = [
     ("multi_company_brand_REAL_22298", "«بالم هيلز» و«WE» توقعان بروتوكول تعاون",
      "«بالم هيلز» و«WE» توقعان بروتوكول تعاون. وقعت المصرية للاتصالات WE البروتوكول",
      "«بالم هيلز» و«WE» توقعان بروتوكول تعاون", TE, None, None),
+    ("company_named_in_the_sentence_before", ROUNDUP, f"{P_NEWS}. وأوضحت الشركة في بيان أن الأرباح زادت",
+     "وأوضحت الشركة في بيان أن الأرباح زادت", PALM, None, None),
+    ("the_company_and_a_named_counterparty", "بالم هيلز توقع عقدا مع المصرية للاتصالات",
+     "بالم هيلز توقع عقدا مع المصرية للاتصالات. ووقعت الشركة عقد معاوضة مع المصرية للاتصالات لمدة عام",
+     "ووقعت الشركة عقد معاوضة مع المصرية للاتصالات لمدة عام", PALM, None, None),
+    ("persian_letters", "إعلان", "أعلنت المجموعة المالیة ھیرمیس القابضة نتائجها", "أعلنت المجموعة المالیة ھیرمیس القابضة نتائجها",
+     HERMES, None, None),
     # ---- another company
     ("roundup_other_company_REAL_11732", ROUNDUP,
      f"المصرية للاتصالات تعدل موعد الكشف عن القوائم المالية السنوية. {P_NEWS}",
      "المصرية للاتصالات تعدل موعد الكشف عن القوائم المالية السنوية", PALM, OTHER, tx.LOOP1),
-    ("other_company_same_headline", P_NEWS, f"{A_NEWS}. {P_NEWS}", A_NEWS, PALM, OTHER, tx.LOOP1),
+    # the headline names the assigned company: a quote about another one is not proof that it is unrelated (v1.8)
+    ("other_company_quote_in_an_article_about_the_company", P_NEWS, f"{A_NEWS}. {P_NEWS}", A_NEWS, PALM, UNCERTAIN_T,
+     tx.LOOP1),
+    ("mentioned_elsewhere_but_not_in_this_event", A_NEWS, f"{A_NEWS}. {P_NEWS}. وأضافت أبو قير للأسمدة أن المبيعات زادت",
+     "وأضافت أبو قير للأسمدة أن المبيعات زادت", PALM, OTHER, tx.LOOP1),
+    ("source_company_in_the_sentence_before_but_another_one_in_the_quote", ROUNDUP,
+     f"{P_NEWS}. وأوضحت الشركة أن المصرية للاتصالات زادت أرباحها", "وأوضحت الشركة أن المصرية للاتصالات زادت أرباحها",
+     PALM, OTHER, tx.LOOP1),
+    # v1.9: the place of "the company" in the quote does not matter; the nearest named organisation does
+    ("noun_does_not_open_the_quote", ROUNDUP, f"{P_NEWS}. ارتفعت أسعار مواد البناء عالميا وقالت الشركة إنها مستعدة",
+     "ارتفعت أسعار مواد البناء عالميا وقالت الشركة إنها مستعدة", PALM, None, None),
+    ("two_companies_in_the_sentence_before", ROUNDUP,
+     "تراجع سهم بالم هيلز وصعد سهم أبو قير للأسمدة. وأوضحت الشركة في بيان أن الأرباح زادت",
+     "وأوضحت الشركة في بيان أن الأرباح زادت", PALM, UNCERTAIN_T, tx.LOOP1),
     ("other_company_with_pronoun_in_roundup", ROUNDUP,
      f"كشفت أبو قير للأسمدة عن ارتفاع صافي ربح الشركة بنسبة 10%. {P_NEWS}",
      "كشفت أبو قير للأسمدة عن ارتفاع صافي ربح الشركة بنسبة 10%", PALM, OTHER, tx.LOOP1),
@@ -137,10 +163,10 @@ ATTRIBUTION = [
      "وقال إن مصر ستحقق الاكتفاء الذاتي من هذه السلعة خلال عامين", CID, UNCERTAIN_T, tx.LOOP1),
     ("subsidiary_REAL_21700", "«هيرميس للحلول التمويلية» تعتزم إصدار سندات",
      "«هيرميس للحلول التمويلية» تعتزم إصدار سندات. وتتبع الشركة المجموعة المالية هيرميس القابضة",
-     "«هيرميس للحلول التمويلية» تعتزم إصدار سندات", HERMES, AMBIGUOUS, tx.HUMAN),
+     "«هيرميس للحلول التمويلية» تعتزم إصدار سندات", HERMES, AMBIGUOUS, tx.LOOP1),
     ("undefined_ambiguous_alias", "«WE» تقدم منتجها الجديد",
      "«WE» تقدم منتجها الجديد للعملاء. ومن جهة أخرى زادت إيرادات المصرية للاتصالات",
-     "«WE» تقدم منتجها الجديد للعملاء", TE, AMBIGUOUS, tx.HUMAN),
+     "«WE» تقدم منتجها الجديد للعملاء", TE, AMBIGUOUS, tx.LOOP1),
     ("shared_name_grounds_nobody", ROUNDUP, "ارتفعت أرباح النيل بنسبة 10% هذا العام. النيل للادوية تعلن نتائجها",
      "ارتفعت أرباح النيل بنسبة 10% هذا العام", SHARED1, UNCERTAIN_T, tx.LOOP1),
 ]
@@ -176,19 +202,31 @@ class TestEvidenceAttribution:
                                [event("المصرية للاتصالات تعدل موعد النتائج", PALM)])
         assert rep.decision.value == "PASS" and "company_not_named_in_evidence" in rep.conflict_flags
 
-    def test_missing_candidate_with_supporting_evidence_stays_an_entity_layer_case(self, cfg, ctx):
+    def test_company_missing_from_the_source_tags_passes(self, cfg, ctx):
         art = make_article(title=A_NEWS, article_text=A_NEWS, company_ids=[PALM])
         out = {"events": [event(A_NEWS, CID)], "confidence": 0.9}
-        reps = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
-        [r] = route_article(analyze_article(reps, output=out, cfg=cfg), cfg=cfg)
-        assert codes(reps[0]) == {"company_not_in_candidates"} and r["primary_route"] == tx.UPSTREAM
+        [rep] = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
+        assert codes(rep) == set() and rep.decision.value == "PASS"
 
-    def test_several_findings_are_all_kept_and_upstream_goes_first(self, cfg, ctx):
-        # evidence of an outside company, assigned company not a candidate either
+    def test_every_transaction_participant_is_supported_whatever_the_tags(self, cfg, ctx):
+        ev = "عمومية بالم هيلز توافق على إبرام عقد معاوضة مع المصرية للاتصالات"
+        art = make_article(title=ev, article_text=ev, company_ids=[PALM])
+        out = {"events": [event(ev, PALM, TE)], "confidence": 0.9}
+        reps = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
+        assert [r.decision.value for r in reps] == ["PASS", "PASS"]
+
+    def test_a_short_or_excluded_name_is_uncertain_and_an_absent_one_is_an_error(self, cfg, ctx):
+        t = "هيرميس للوساطة تتصدر شركات السمسرة"
+        [rep], _, _ = evaluate(cfg, ctx, t, t, [event(t, HERMES)])
+        assert codes(rep) == {"company_not_mentioned"} and rep.errors[0].finding_type == "material_uncertainty"
+        [rep], _, _ = evaluate(cfg, ctx, A_NEWS, A_NEWS, [event(A_NEWS, HERMES)])
+        assert codes(rep) == {"company_not_mentioned"} and rep.errors[0].finding_type == "error"
+
+    def test_several_findings_are_all_kept(self, cfg, ctx):
         art = make_article(title=ROUNDUP, article_text=f"{A_NEWS}. {P_NEWS}", company_ids=[CID])
         out = {"events": [event(A_NEWS, PALM, event_status="maybe")], "confidence": 0.9}
         reps = evaluate_packets(build_packets(art, out, make_laya(), {"model_name": JAIS}), cfg, ctx)
-        assert codes(reps[0]) == {"company_not_in_candidates", OTHER, "invalid_category"}
+        assert codes(reps[0]) == {OTHER, "invalid_category"}
 
 
 def sentiment(cfg, ctx, pol, laya, n_events=1, cids=(CID,)):
@@ -224,22 +262,24 @@ class TestMaterialSentimentDisagreement:
 
     @pytest.mark.parametrize("pol,lab,stable,n,cids,review", [
         ("positive", "negative", True, 1, (CID,), True), ("negative", "positive", True, 1, (CID,), True),
-        ("positive", "positive", True, 1, (CID,), False), ("positive", "neutral", True, 1, (CID,), False),
-        ("neutral", "negative", True, 1, (CID,), False), ("positive", "negative", False, 1, (CID,), False),
-        ("positive", "negative", True, 2, (CID,), False)],
+        ("positive", "positive", True, 1, (CID,), False), ("positive", "neutral", True, 1, (CID,), True),
+        ("neutral", "negative", True, 1, (CID,), True), ("positive", "negative", False, 1, (CID,), True),
+        ("positive", "negative", True, 2, (CID,), True)],
         ids=["opposite", "opposite_reversed", "agree", "neutral_vs_directional", "directional_vs_neutral",
-             "unstable_laya", "two_events_not_comparable"])
-    def test_only_comparable_opposites_are_material(self, cfg, ctx, pol, lab, stable, n, cids, review):
+             "unstable_laya", "two_events_same_polarity"])
+    def test_unexplained_disagreements_are_material(self, cfg, ctx, pol, lab, stable, n, cids, review):
+        cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "review"
         reps, _, routes = sentiment(cfg, ctx, pol, laya(lab, stable), n, cids)
         assert ("material_sentiment_disagreement" in codes(reps[0])) is review
         assert reps[0].decision.value == ("REVIEW" if review else "PASS")
         g4 = next(r for r in reps[0].results if r.guardrail == "G4")
         assert not g4.mandatory and g4.status.value != "fail"                 # G4 stays an independent comparison
         if review:
-            assert routes[0]["primary_route"] == tx.HUMAN and reps[0].reason_type == "material_uncertainty"
+            assert routes[0]["primary_route"] == tx.LOOP1 and reps[0].reason_type == "material_uncertainty"
 
     def test_policy_can_be_switched_off(self, cfg, ctx):
-        cfg["guardrails"]["G4_independent_signals"]["comparable_opposite_direction"] = "flag"
+        cfg["guardrails"]["G4_independent_signals"].update(comparable_opposite_direction="flag",
+                                                           unexplained_disagreement="flag")
         reps, _, _ = sentiment(cfg, ctx, "positive", laya("negative"))
         assert reps[0].decision.value == "PASS" and "laya_llm_opposite_direction" in reps[0].conflict_flags
 
@@ -353,12 +393,13 @@ class TestLoop1:
         out, _, prov = self.run(cfg, ctx, self.BAD, still)
         assert len(prov.calls) <= 2 and set(out["final_decisions"].values()) == {"REJECT"}
 
-    def test_uncertainty_is_never_rejected_but_goes_to_a_person(self, cfg, ctx):
+    def test_uncertainty_is_rejected_after_two_completed_attempts(self, cfg, ctx):
         unsure = {"events": [event("المصرية تعدل موعد إعلان نتائج العام", PALM)], "confidence": 0.9}
         art = make_article(title=ROUNDUP, article_text=f"المصرية تعدل موعد إعلان نتائج العام. {P_NEWS}", company_ids=ALL)
         out, _, _ = run_loop(cfg, ctx, unsure, [copy.deepcopy(unsure), copy.deepcopy(unsure)], article=art)
-        assert set(out["final_decisions"].values()) == {"REVIEW"} and out["level2_units"] == []
-        assert out["final_units"][0]["final_route"] == tx.HUMAN
+        assert set(out["final_decisions"].values()) == {"REJECT"} and out["level2_units"] == []
+        assert out["attempts_used"] == 2 and out["article_release"]["rejected_after_corrections"]
+        assert out["article_release"]["hold_reasons"][0]["codes"]                  # the unresolved finding is recorded
 
     def test_removing_the_unsupported_event_is_a_valid_correction(self, cfg, ctx):
         out, _, _ = self.run(cfg, ctx, self.BAD, [{"events": [], "confidence": 0.9}])
@@ -444,6 +485,7 @@ class TestStorageLoop2AndApi:
     {"guardrails": {"G1_schema": {"generation_completeness": {"empty_events_policy": "ignore"}}}},
     {"guardrails": {"G2_target_grounding": {"evidence_attribution": {"contextual_references": []}}}},
     {"guardrails": {"G4_independent_signals": {"comparable_opposite_direction": "reject"}}},
+    {"guardrails": {"G4_independent_signals": {"unexplained_disagreement": "ignore"}}},
     {"decision": {"article_release_protection": "yes"}}])
 def test_invalid_settings_are_refused(override):
     with pytest.raises(ConfigError):

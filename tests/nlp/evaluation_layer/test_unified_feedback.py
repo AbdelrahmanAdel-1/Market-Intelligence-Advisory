@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from el_helpers import (
     ALIAS_CSV,
-    CID,
     JAIS,
     NO_EVENT,
     TE,
@@ -20,7 +19,7 @@ from el_helpers import (
     make_event,
     make_laya,
 )
-from test_conservative_validation import laya as laya_with_methods
+from test_evidence_and_article_release import laya as laya_with_methods
 
 from egx_mi.nlp.evaluation_layer import guardrails, long_term
 from egx_mi.nlp.evaluation_layer import taxonomy as tx
@@ -50,8 +49,10 @@ def svc(cfg, ctx):
 
 
 @pytest.fixture
-def opposite(monkeypatch):
-    """A stable, directly comparable Laya record of the opposite direction (as in test_conservative_validation)."""
+def opposite(monkeypatch, cfg):
+    """A stable, directly comparable Laya record of the opposite direction (as in test_evidence_and_article_release), under
+    the strict policy: an uncertainty about the extraction model's direction."""
+    cfg["guardrails"]["G4_independent_signals"]["unexplained_disagreement"] = "review"
     real = guardrails.laya_diagnostics
     monkeypatch.setattr(guardrails, "laya_diagnostics", lambda r: {
         **real({k: v for k, v in r.items() if k != "aggregation_results"}), "methods_agree_recomputed": True})
@@ -72,7 +73,7 @@ def ticket_of(svc, out):
 def answer(t, status="RESOLVED", actions=("recovered_generation_metadata",), infer=False, **kw):
     r = {**{k: t[k] for k in ("feedback_id", "ticket_id", "article_id", "lineage_id")}, "processing_status": status,
          "inference_performed": infer, "actions_performed": list(actions), "resolved_findings": [],
-         "unresolved_findings": [], "resolution_evidence": LOG, "schema_version": "1.3", "provenance": MOCK}
+         "unresolved_findings": [], "resolution_evidence": LOG, "schema_version": "1.4", "provenance": MOCK}
     if infer:
         r.update(model_name=JAIS, actions_performed=["same_model_inference"])
     return {**r, **kw}
@@ -87,7 +88,7 @@ def refused(svc, resp):
 class TestSchemas:
     def test_documents_equal_the_code_and_are_valid_json_schema(self):
         js = pytest.importorskip("jsonschema")
-        files = {p.name.removesuffix(".schema.json"): p for p in (DOCS / "schemas" / "v1.3").glob("*.json")}
+        files = {p.name.removesuffix(".schema.json"): p for p in (DOCS / "schemas" / "v1.4").glob("*.json")}
         assert set(files) == set(us.SCHEMAS) and len(us.SCHEMAS) == 5
         for n, p in files.items():
             doc = json.loads(p.read_text(encoding="utf-8"))
@@ -107,7 +108,7 @@ class TestSchemas:
             assert us.validate(o, us.SCHEMAS[n]) == []
 
     @pytest.mark.parametrize("change,part", [
-        ({"status": "pass"}, "status"), ({"schema_version": "1.2"}, "1.3"), ({"evidence": "x"}, "evidence"),
+        ({"status": "pass"}, "status"), ({"schema_version": "1.3"}, "1.4"), ({"evidence": "x"}, "evidence"),
         ({"blocking": 1}, "blocking"), ({"extra": 1}, "extra"), ({"guardrail_id": "G9"}, "G9"), ({"reason": ""}, "empty")])
     def test_validator_rejects(self, cfg, ctx, svc, change, part):
         o = svc.unified_results(make_article(), jais_envelope(GOOD), svc.evaluate(
@@ -194,7 +195,7 @@ class TestThreeBranches:
 class TestTickets:
     def test_ticket_is_complete_and_repository_holds_no_text(self, svc):
         t = ticket_of(svc, start(svc, BAD))
-        assert t["article_text"] == TEXT and t["entity_candidates"] == [CID] and t["original_prediction"] == BAD
+        assert t["article_text"] == TEXT and len(t["poc_company_universe"]) == 15 and t["original_prediction"] == BAD
         assert t["max_attempts"] == 2 and t["attempt_count"] == 0 and t["model_name"] == JAIS
         assert "generation_status" in t["original_generation_metadata"]["missing_fields"]
         assert t["findings"][0]["required_action"] and t["feedback_buckets"] == ["STRUCTURAL"]
@@ -225,11 +226,12 @@ class TestTickets:
         start(svc, BAD)                                             # the first input again: its ticket is open again
         assert ticket_of(svc, a)["processing_status"] == "PENDING" and ticket_of(svc, b)["processing_status"] == "SUPERSEDED"
 
-    def test_human_only_case_has_an_explicit_status(self, svc, opposite):
+    def test_a_former_human_case_goes_to_the_extraction_model(self, svc, opposite):
         out = start(svc, GOOD, laya=opposite)
         t = ticket_of(svc, out)
-        assert t["error_codes"] == ["material_sentiment_disagreement"] and t["action_types"] == ["human_verification"]
-        assert t["processing_status"] == "PENDING_HUMAN_VERIFICATION" and out["article_release"]["level2_status"] == "none"
+        assert t["error_codes"] == ["material_sentiment_disagreement"] and t["action_types"] == ["same_model_correction"]
+        assert t["processing_status"] == "PENDING" and out["article_release"]["level2_status"] == "none"
+        assert t["findings"][0]["responsible_component"] == "jais"
         assert any("force agreement" in c for c in t["constraints"])
 
 
@@ -240,8 +242,8 @@ class TestResponsesWithoutInference:
         assert t["action_types"] == ["recover_generation_metadata"]
         r = svc.submit_response(answer(t, updated_generation_metadata=NO_EVENT, model_version="v1"))
         assert r["accepted"] and r["re_evaluated"] and r["processing_status"] == "RESOLVED"
-        assert r["attempt_count"] == 0 and r["upstream_resolution_count"] == 1                 # no model attempt
-        assert svc.attempts_used("17407", JAIS) == 0
+        assert r["attempt_count"] == 1 and r["upstream_resolution_count"] == 1   # an upstream correction is an attempt
+        assert svc.attempts_used("17407", JAIS) == 1
         again = start(svc, EMPTY)
         assert again["ticket_status"] == "RESOLVED" and len(again["corrected_units"]) == 1
         assert long_term.latest(svc.repository.records(), True)[0]["resolution_status"] == "RESOLVED"
@@ -266,7 +268,7 @@ class TestResponsesWithoutInference:
         t2 = svc.tickets.get(t["ticket_id"])["ticket"]
         assert r["accepted"] and t2["action_types"] == ["reprocess_failed_generation"] and t2["processing_status"] == "PENDING"
         ok = svc.submit_response(answer(t2, infer=True, updated_prediction=GOOD))          # then one same-model rerun
-        assert ok["processing_status"] == "RESOLVED" and ok["attempt_count"] == 1
+        assert ok["processing_status"] == "RESOLVED" and ok["attempt_count"] == 2
 
     def test_lost_events_are_recovered(self, svc):
         pc = {"status": "partial", "candidate_events": 2, "emitted_events": 1, "source": "production",
@@ -279,18 +281,19 @@ class TestResponsesWithoutInference:
         r = svc.submit_response(answer(t, actions=["recovered_events"], updated_prediction={
             "events": [make_event(), second], "confidence": 0.9}, updated_generation_metadata={
             "pipeline_completeness": {"status": "complete", "candidate_events": 2, "emitted_events": 2, "dropped": []}}))
-        assert r["processing_status"] == "RESOLVED" and len(r["level2_units"]) == 2 and r["attempt_count"] == 0
+        assert r["processing_status"] == "RESOLVED" and len(r["level2_units"]) == 2 and r["attempt_count"] == 1
         units = start(svc, GOOD, generation_status="success", pipeline_completeness=pc)["corrected_units"]
         assert sorted(bool(u.get("held_original")) for u in units) == [False, True]
 
-    def test_missing_candidate_is_resolved_by_the_entity_layer(self, svc):
+    def test_company_missing_from_the_source_tags_opens_no_ticket(self, svc):
         out = start(svc, GOOD, article=make_article(company_ids=[TE]))
-        t = ticket_of(svc, out)
-        assert t["action_types"] == ["resolve_entity_candidates"] and t["feedback_buckets"] == ["ENTITY"]
-        r = svc.submit_response(answer(t, actions=["resolved_entity_candidates"], updated_entity_candidates=[TE, CID]))
-        t2 = svc.tickets.get(t["ticket_id"])["ticket"]
-        assert r["processing_status"] == "RESOLVED" and t2["entity_candidates"] == [TE, CID]
-        assert t2["current_prediction"] == GOOD and r["attempt_count"] == 0
+        assert out["article_release"]["article_decision"] == "PASS" and not svc.tickets.tickets()
+
+    def test_correction_request_gives_the_complete_universe_as_a_neutral_list(self, svc, cfg):
+        a = ticket_of(svc, start(svc, BAD, article=make_article(company_ids=[TE])))
+        assert a["poc_company_universe"] == [c["company_id"] for c in
+                                             cfg["guardrails"]["G2_target_grounding"]["poc_company_universe"]]
+        assert "not a hint" in " ".join(a["constraints"]) and "correct event" in " ".join(a["constraints"])
 
     @pytest.mark.parametrize("kw,code", [
         ({"resolution_evidence": []}, "missing_evidence"),
@@ -313,20 +316,20 @@ class TestResponsesWithoutInference:
         with pytest.raises(SyntheticRecordRefused):
             s.repository.append("nlp_response", {}, synthetic=True)
 
-    def test_endless_upstream_answers_end_with_a_person(self, svc):
+    def test_answers_without_a_correction_leave_the_ticket_pending(self, svc):
         t = ticket_of(svc, start(svc, EMPTY))
-        for i in range(svc.immediate.max_upstream):
+        for i in range(8):
             r = svc.submit_response(answer(t, "UNRESOLVED", actions=["inspected_generation_logs"], resolution_evidence=[
                 {"source": "mock", "detail": f"nothing found, search {i}"}]))
-        assert r["processing_status"] == "PENDING_HUMAN_VERIFICATION" and not r["re_evaluated"]
+        assert r["processing_status"] == "PENDING" and not r["re_evaluated"] and r["attempt_count"] == 0
 
-    def test_human_verdict_is_recorded_and_never_releases(self, svc, opposite):
+    @pytest.mark.parametrize("kw", [
+        {"actions": ["recorded_human_verification"], "human_verification": {"verified_by": "x", "verdict": "confirmed"}},
+        {"actions": ["requested_human_verification"]}, {"status": "HUMAN_VERIFICATION_REQUESTED"}])
+    def test_human_verdicts_are_no_longer_accepted(self, svc, opposite, kw):
         t = ticket_of(svc, start(svc, GOOD, laya=opposite))
-        r = svc.submit_response(answer(t, actions=["recorded_human_verification"], human_verification={
-            "verified_by": "mock analyst", "verdict": "confirmed"}))
-        lt = long_term.latest(svc.repository.records(), True)[0]
-        assert lt["verification_status"] == "human_verified" and r["level2_units"] == []
-        assert r["processing_status"] == "PENDING_HUMAN_VERIFICATION" and lt["final_decision"] == "REVIEW"
+        assert refused(svc, answer(t, **kw)) == "human_review_removed"
+        assert svc.tickets.get(t["ticket_id"])["ticket"] == t
 
 
 class TestResponsesWithInference:
@@ -339,34 +342,41 @@ class TestResponsesWithInference:
         assert lt["correction_history"][0]["kind"] == "model_inference" and lt["revision"] == 2
         assert lt["reevaluation_results"]["units"][0]["decision"] == "PASS"
 
-    def test_failure_uses_attempts_then_stops_by_the_loop1_rules(self, svc):
+    def test_failed_runs_are_no_attempts_and_two_bad_corrections_reject(self, svc):
         t = ticket_of(svc, start(svc, BAD))
-        r1 = svc.submit_response(answer(t, "FAILED", infer=True, resolution_evidence=[{"source": "m", "detail": "1"}]))
-        assert r1["outcome"] == "provider_failure" and r1["attempt_count"] == 1 and r1["processing_status"] == "PENDING"
-        r2 = svc.submit_response(answer(t, "FAILED", infer=True, resolution_evidence=[{"source": "m", "detail": "2"}]))
+        for i in "123":
+            r = svc.submit_response(answer(t, "FAILED", infer=True, resolution_evidence=[{"source": "m", "detail": i}]))
+            assert r["outcome"] == "provider_failure" and r["attempt_count"] == 0 and r["processing_status"] == "PENDING"
+        still = lambda c: {"events": [make_event(event_status=c)], "confidence": 0.9}
+        r1 = svc.submit_response(answer(t, infer=True, updated_prediction=still("perhaps")))
+        assert r1["attempt_count"] == 1 and r1["re_evaluated"] and r1["processing_status"] == "PENDING"
+        r2 = svc.submit_response(answer(t, infer=True, updated_prediction=still("unknown")))
+        assert [f["error_code"] for f in r2["remaining_findings"]] == ["invalid_category"]
         assert r2["attempt_count"] == 2 and r2["processing_status"] == "CLOSED_REJECTED" and r2["level2_units"] == []
         assert svc.repository.records("reject_audit")
         assert refused(svc, answer(t, infer=True, updated_prediction=GOOD)) == "ticket_closed"
 
-    def test_uncertain_case_is_never_rejected_after_two_attempts(self, svc, opposite):
+    def test_uncertain_case_is_rejected_after_two_attempts(self, svc, opposite):
         t = ticket_of(svc, start(svc, GOOD, laya=opposite))
         for i in "12":
-            r = svc.submit_response(answer(t, "FAILED", infer=True, resolution_evidence=[{"source": "m", "detail": i}]))
-        assert r["processing_status"] == "PENDING_HUMAN_VERIFICATION"
-        assert refused(svc, answer(t, infer=True, updated_prediction=BAD)) == "attempts_exhausted"
+            r = svc.submit_response(answer(t, infer=True, updated_prediction=GOOD, resolution_evidence=[
+                {"source": "m", "detail": i}]))
+        assert r["processing_status"] == "CLOSED_REJECTED" and r["attempt_count"] == 2 and r["level2_units"] == []
+        assert refused(svc, answer(t, infer=True, updated_prediction=BAD)) == "ticket_closed"
 
-    def test_mixed_article_shows_the_human_part_and_keeps_its_second_attempt(self, svc, opposite):
+    def test_mixed_article_shows_every_finding_and_stays_open(self, svc, opposite):
         t = ticket_of(svc, start(svc, {"events": [make_event(event_status="maybe")], "confidence": 0.9}, laya=opposite))
         assert {f["error_code"]: f["resolution_status"] for f in t["findings"]} == {
-            "invalid_category": "PENDING", "material_sentiment_disagreement": "PENDING_HUMAN_VERIFICATION"}
+            "invalid_category": "PENDING", "material_sentiment_disagreement": "PENDING"}
         fail = lambda i: svc.submit_response(answer(t, "FAILED", infer=True, resolution_evidence=[
             {"source": "m", "detail": i}]))["processing_status"]
         assert t["processing_status"] == "PENDING" == fail("1")
 
-    def test_unchanged_prediction_is_not_evaluated_again(self, svc):
+    def test_unchanged_prediction_is_a_completed_attempt(self, svc):
         t = ticket_of(svc, start(svc, BAD))
         r = svc.submit_response(answer(t, infer=True, updated_prediction=BAD))
-        assert r["outcome"] == "no_progress" and not r["re_evaluated"] and r["processing_status"] == "CLOSED_REJECTED"
+        assert r["outcome"] == "no_progress" and r["re_evaluated"] and r["attempt_count"] == 1
+        assert r["processing_status"] == "PENDING"                                       # one attempt is left
 
     def test_other_model_and_later_information_are_refused(self, svc):
         t = ticket_of(svc, start(svc, BAD))
@@ -386,7 +396,7 @@ class TestResponsesWithInference:
 
     def test_same_answer_twice_is_processed_once(self, svc):
         t = ticket_of(svc, start(svc, BAD))
-        a = answer(t, "FAILED", infer=True)
+        a = answer(t, infer=True, updated_prediction=BAD)
         svc.submit_response(a)
         n = len(svc.repository.records())
         again = svc.submit_response({**a, "timestamp": "later"})

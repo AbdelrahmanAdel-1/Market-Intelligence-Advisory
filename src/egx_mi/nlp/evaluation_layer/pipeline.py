@@ -1,19 +1,35 @@
 """Direct-only evaluation pipeline: duplicates -> G1-G8 -> decision -> report + audit."""
 from __future__ import annotations
 
+import re
 import time as _time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
-from egx_mi.nlp.evaluation_layer.article_release import HELD, article_release
+from egx_mi.nlp.evaluation_layer.article_release import article_release
 from egx_mi.nlp.evaluation_layer.audit import AuditLogger
-from egx_mi.nlp.evaluation_layer.contracts import (GuardrailEvaluationReport, GuardrailStatus as S,
-                                                   PredictionPacket)
-from egx_mi.nlp.evaluation_layer.decision import blocking_errors, decide, enters_level2, max_severity
+from egx_mi.nlp.evaluation_layer.contracts import (
+    GuardrailEvaluationReport,
+    PredictionPacket,
+)
+from egx_mi.nlp.evaluation_layer.contracts import GuardrailStatus as S
+from egx_mi.nlp.evaluation_layer.decision import (
+    UNRESOLVED_PREDICTION,
+    blocking_errors,
+    decide,
+    enters_level2,
+    max_severity,
+)
 from egx_mi.nlp.evaluation_layer.error_analysis import unit_key
 from egx_mi.nlp.evaluation_layer.evidence import normalize_orthographic
-from egx_mi.nlp.evaluation_layer.guardrails import COMPANY, build_vector_9d, mention_matcher, run_guardrails
+from egx_mi.nlp.evaluation_layer.guardrails import (
+    COMPANY,
+    build_vector_9d,
+    mention_matcher,
+    parse_date,
+    run_guardrails,
+)
 
 SKIPPED = (S.NOT_APPLICABLE, S.NOT_EVALUATED, S.DISABLED)
 POLARITIES = ("positive", "negative", "neutral")
@@ -101,6 +117,64 @@ def article_targets(packets: list[PredictionPacket]) -> dict:
     return dict(Counter(str(p.article_id) for p in packets if p.record_kind == COMPANY))
 
 
+def article_sentiment_targets(packets: list[PredictionPacket], polarities: dict, cfg: dict, ctx: dict) -> dict:
+    """article_id -> the grounded targets of a mixed article, used by G4 to explain a difference from Laya. A target
+    that is itself invalid, or fails G2 / G3, explains nothing."""
+    out = defaultdict(list)
+    for p in packets:
+        aid = str(p.article_id)
+        if len(polarities.get(aid) or ()) < 2 or p.record_kind != COMPANY or p.input_errors \
+                or (p.company or {}).get("sentiment_polarity") not in POLARITIES:
+            continue
+        if any(r.errors for r in run_guardrails(p, cfg, ctx, only=("G2", "G3"))):
+            continue
+        out[aid].append({"packet_id": p.packet_id, "company_id": p.company_id,
+                         "polarity": p.company["sentiment_polarity"],
+                         "evidence": normalize_orthographic(str((p.event or {}).get("evidence_text") or ""))})
+    return dict(out)
+
+
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _distinctive_numbers(text: str) -> set[str]:
+    """Numbers with three or more digits, without years: they identify a transaction."""
+    found = {n.replace(",", "") for n in _NUMBER.findall(normalize_orthographic(text))}
+    return {n for n in found if len(n.replace(".", "")) >= 3 and not re.fullmatch(r"(?:19|20)\d\d", n)}
+
+
+def sentiment_conflicts(packets: list[PredictionPacket], days: int = 3) -> tuple[dict, dict]:
+    """The extraction model against itself (Laya plays no part). packet_id -> the conflicting packet_ids.
+    same passage    one company, two polarities, and one quote is contained in the other (same article)
+    cross article   one company and event type, positive in one article and negative in another, effective dates at most
+                    `days` apart, and both quotes share a distinctive number (the size of the transaction)"""
+    rows = []
+    for p in packets:
+        pol, text = (p.company or {}).get("sentiment_polarity"), (p.event or {}).get("evidence_text")
+        if p.record_kind == COMPANY and pol in POLARITIES and isinstance(text, str) and text.strip():
+            rows.append((p, pol, normalize_orthographic(text), parse_date(p.article.get("effective_trade_date")),
+                         _distinctive_numbers(text)))
+    by_company = defaultdict(list)
+    for r in rows:
+        by_company[str(r[0].company_id)].append(r)
+    same, cross = defaultdict(list), defaultdict(list)
+    for group in by_company.values():
+        for i, (p, pol, text, day, nums) in enumerate(group):
+            for q, pol2, text2, day2, nums2 in group[i + 1:]:
+                if pol == pol2 or p.packet_id == q.packet_id:
+                    continue
+                if str(p.article_id) == str(q.article_id):
+                    out = same if text in text2 or text2 in text else None
+                else:
+                    out = cross if ({pol, pol2} == {"positive", "negative"} and nums & nums2 and day and day2
+                                    and abs((day - day2).days) <= days
+                                    and p.event.get("event_type") == q.event.get("event_type")) else None
+                if out is not None:
+                    out[p.packet_id].append(q.packet_id)
+                    out[q.packet_id].append(p.packet_id)
+    return dict(same), dict(cross)
+
+
 def apply_article_release(packets: list[PredictionPacket], reports: list[GuardrailEvaluationReport], cfg: dict,
                           audit: AuditLogger) -> None:
     """Article-level release protection: unit decisions stay as they are, enters_level2 is withdrawn from PASS units of
@@ -110,13 +184,14 @@ def apply_article_release(packets: list[PredictionPacket], reports: list[Guardra
         groups.setdefault((id(p.article), str(p.article_id), p.attempt_count), []).append((p, r))
     for members in groups.values():
         rel = article_release([{"unit_key": unit_key(r.packet_id), "decision": r.decision.value,
-                                "codes": sorted({e.code for e in r.errors}), "reason": r.decision_reason}
-                               for _, r in members], members[0][0].generation, cfg)
+                                "codes": sorted({e.code for e in r.errors}), "reason": r.decision_reason,
+                                "unresolved": r.reason_type == UNRESOLVED_PREDICTION}
+                               for _, r in members], members[0][0].generation, cfg, members[0][0].attempt_count)
         for _, r in members:
             r.article_release = rel
-            if rel["level2_status"] == HELD:
+            if unit_key(r.packet_id) in rel["held_units"]:
                 r.enters_level2 = False
-        if rel["level2_status"] == HELD:
+        if rel["held_units"]:
             audit.log("article_release_held", article_id=members[0][0].article_id, **rel)
 
 
@@ -133,6 +208,10 @@ def evaluate_packets(packets: Iterable[PredictionPacket], cfg: dict, context: Op
     context["article_polarities"] = article_polarities(
         [p for i, p in enumerate(packets) if i not in art_dup])     # later occurrences never shape G4 context
     context["article_targets"] = article_targets([p for i, p in enumerate(packets) if i not in art_dup])
+    context["article_sentiment_targets"] = article_sentiment_targets(
+        [p for i, p in enumerate(packets) if i not in art_dup], context["article_polarities"], cfg, context)
+    context["same_passage_conflict"], context["cross_article_conflict"] = sentiment_conflicts(
+        [p for i, p in enumerate(packets) if i not in art_dup])
     g5 = cfg["guardrails"]["G5_financial_logic"]
     audit.log("run_start", n_packets=len(packets), config_version=cfg["config_version"],
               config_hash=cfg.get("_config_hash"), schema_profile=cfg["active_schema_profile"],

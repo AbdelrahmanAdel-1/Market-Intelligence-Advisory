@@ -32,7 +32,6 @@ from typing import Any, Optional
 CLASSES = ("positive", "negative", "neutral")
 PROB_FIELDS = tuple(f"sentiment_{c}_probability" for c in CLASSES)
 METHODS = ("equal_weighted_mean", "token_count_weighted_mean", "majority_vote")
-PRODUCTION_METHOD = "token_count_weighted_mean"
 MAJORITY_TIE_BREAK = ("neutral", "negative", "positive")
 LN3, LN2 = math.log(3), math.log(2)
 

@@ -126,7 +126,7 @@ class TestPersistenceAndRecovery:
         batch.run()
         assert len(rows(batch.queue)) == 1 and len(rows(batch.repo)) == n
 
-    @pytest.mark.parametrize("status,used", [("failed", 1), ("timeout", 1), ("nonsense", 1), ("pending_external", 1)])
+    @pytest.mark.parametrize("status,used", [("failed", 0), ("timeout", 0), ("nonsense", 0), ("pending_external", 0)])
     def test_response_status_accounting(self, batch, status, used):
         batch.run()
         batch.respond(None, status=status)

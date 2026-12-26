@@ -32,8 +32,8 @@ GUARDRAIL_DOC = [
      "official Direct contract: required fields, enums, numeric ranges, polarity-intensity, truncation, Laya "
      "probabilities/aggregation; non-Direct records rejected (unsupported_news_scope)",
      "mandatory: errors -> REVIEW / REJECT"),
-    ("G2 Company/entity grounding", "company_id, Entity Layer candidates, Company Master, resolver, aliases",
-     "canonical EGXCO_<ISIN>, resolution as of publication for tickers/aliases (never guessed), candidates, "
+    ("G2 Company/entity grounding", "company_id, PoC company universe, Company Master, resolver, aliases",
+     "canonical EGXCO_<ISIN>, resolution as of publication for tickers/aliases (never guessed), PoC universe, "
      "master, name in article", "mandatory: REVIEW"),
     ("G3 Evidence", "evidence_text, article text", "exact / normalized pass; loose, segmented, approximate, "
      "not found -> recoverable error", "mandatory: REVIEW"),
@@ -136,8 +136,8 @@ def markdown_summary(metrics: dict, run_meta: dict) -> str:
             ("Company target validation (G2 overall)", tv["rate"], ne(tv)),
             ("Canonical company-ID format", eg["company_id_format"]["rate"],
              f"{eg['company_id_format']['evaluated']} evaluated"),
-            ("Company among Entity-Layer candidates", eg["entity_layer_candidates"]["rate"],
-             ne(eg["entity_layer_candidates"])),
+            ("Company in the PoC universe", eg["poc_universe"]["rate"],
+             ne(eg["poc_universe"])),
             ("Company named in article", eg["entity_mention"]["rate"], ne(eg["entity_mention"])),
             ("Evidence grounding (G3)", ev["grounding_rate"], f"{ev['evaluated']} evaluated; levels {ev['levels']}"),
             ("G4 cross-model agreement", g4s["cross_model_agreement"]["agreement_rate"],

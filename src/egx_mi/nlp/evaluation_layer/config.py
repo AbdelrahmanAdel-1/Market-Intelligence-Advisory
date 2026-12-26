@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import copy
+import csv
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,9 @@ import yaml
 from egx_mi.nlp.evaluation_layer.contracts import LEGACY_INDIRECT_EVENT_TYPES
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[4] / "config" / "nlp" / "evaluation_layer.yaml"
+
+# Official PoC company names and tickers (Company Master export, table companies). Read for external output only.
+COMPANY_REFERENCE_PATH = DEFAULT_CONFIG_PATH.with_name("poc_company_reference.csv")
 
 GUARDRAIL_KEYS = (
     "G1_schema", "G2_target_grounding", "G3_evidence_grounding", "G4_independent_signals",
@@ -46,6 +51,24 @@ def _is_hhmm(v: Any) -> bool:
 
 def _is_number(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def poc_company_ids(cfg: dict) -> list[str]:
+    """The complete, fixed company universe of the PoC (config). The same list applies to every article."""
+    return [c["company_id"] for c in cfg["guardrails"]["G2_target_grounding"].get("poc_company_universe") or []]
+
+
+def poc_company_reference(cfg: dict) -> dict[str, dict]:
+    """company_id -> {"ticker", "company_name"} of the PoC companies, in the order of the configured universe."""
+    with COMPANY_REFERENCE_PATH.open(encoding="utf-8-sig", newline="") as fh:
+        rows = {r["company_id"]: {"ticker": r["ticker"], "company_name": r["company_name"]} for r in csv.DictReader(fh)}
+    out = {}
+    for c in cfg["guardrails"]["G2_target_grounding"].get("poc_company_universe") or []:
+        r = rows.get(c["company_id"])
+        _require(bool(r and r["company_name"] and r["ticker"] == c.get("ticker")),
+                 f"{COMPANY_REFERENCE_PATH.name} has no name, or another ticker, for {c['company_id']}")
+        out[c["company_id"]] = r
+    return out
 
 
 def validate_config(cfg: Any) -> dict:
@@ -99,14 +122,36 @@ def validate_config(cfg: Any) -> dict:
              "G1 generation_completeness.empty_events_policy must be review or pass")
     _require(gen.get("event_loss_policy", "hold") in ("hold", "note"),
              "G1 generation_completeness.event_loss_policy must be hold or note")
+    uni = g["G2_target_grounding"].get("poc_company_universe")
+    ids = [c.get("company_id") for c in uni if isinstance(c, dict)] if isinstance(uni, list) else []
+    _require(ids and len(ids) == len(uni) == len(set(ids)) and all(re.fullmatch(r"EGXCO_[A-Z0-9]{12}", str(i)) for i in ids),
+             "G2 poc_company_universe must list the PoC companies once each, with canonical company_id values")
     ea = g["G2_target_grounding"].get("evidence_attribution") or {}
     _require(isinstance(ea.get("enabled", False), bool), "G2 evidence_attribution.enabled must be true/false")
     for k in ("contextual_references", "market_wide_terms"):
         _require(not ea.get("enabled") or (isinstance(ea.get(k), list) and ea[k]
                                            and all(isinstance(x, str) and x.strip() for x in ea[k])),
                  f"G2 evidence_attribution.{k} must be a non-empty list of strings")
+    for k in ("transaction_terms", "comparison_terms", "implied_subject_verbs", "market_list_terms",
+              "company_action_terms", "profit_taking_terms"):
+        v = ea.get(k, [])
+        _require(isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v),
+                 f"G2 evidence_attribution.{k} must be a list of strings")
     _require(g["G4_independent_signals"].get("comparable_opposite_direction", "flag") in ("review", "flag"),
              "G4 comparable_opposite_direction must be review or flag")
+    _require(g["G4_independent_signals"].get("unexplained_disagreement", "flag")
+             in ("review", "context", "advisory", "flag"),
+             "G4 unexplained_disagreement must be review, context, advisory or flag")
+    for gk, k in (("G4_independent_signals", "same_passage_conflict"),
+                  ("G4_independent_signals", "cross_article_conflict"),
+                  ("G4_independent_signals", "unsupported_negative_article_label"),
+                  ("G4_independent_signals", "quote_contradicts_sentiment"),
+                  ("G7_temporal_and_duplicates", "published_after_session_close")):
+        _require(g[gk].get(k, "off") in ("review", "flag", "off"), f"{gk[:2]} {k} must be review, flag or off")
+    cues = g["G3_evidence_grounding"].get("event_label_cues") or {}
+    _require(isinstance(cues, dict) and all(isinstance(v, list) and v and all(isinstance(x, str) and x.strip()
+                                                                              for x in v) for v in cues.values()),
+             "G3 event_label_cues must map event types to non-empty lists of words")
     tol = g["G1_schema"].get("probability_sum_tolerance")
     _require(_is_number(tol) and 0 <= tol < 1, "G1 probability_sum_tolerance must be in [0, 1)")
     mc = g["G6_confidence"].get("min_confidence")

@@ -24,7 +24,6 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-CANONICAL_PATTERN = re.compile(r"^EGXCO_[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 ISIN_PATTERN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 
 

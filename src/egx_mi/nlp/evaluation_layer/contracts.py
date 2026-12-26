@@ -1,7 +1,7 @@
 """
 Data contracts of the Evaluation & Guardrail Layer.
 
-Direct-only PoC: Direct Financial News -> Entity Layer (company IDs, candidates) -> NLP L1
+Direct-only PoC: Direct Financial News + the complete PoC company universe -> NLP L1
 (financial event LLM + Laya sentiment) -> Record Integration -> Evaluation G1-G8 -> decision -> Level 2.
 Indirect News is outside the PoC: such records are rejected by G1 (unsupported_news_scope).
 
@@ -97,7 +97,7 @@ class PredictionPacket:
     article_id: Any
     company_id: Any = None
     event_index: Optional[int] = None
-    article: dict[str, Any] = field(default_factory=dict)   # text, timestamps, candidates, source
+    article: dict[str, Any] = field(default_factory=dict)   # text, timestamps, source
     event: Optional[dict[str, Any]] = None                  # raw event object from Qwen/LLM
     company: Optional[dict[str, Any]] = None                # raw affected-company object
     laya: Optional[dict[str, Any]] = None                   # Laya article-level record
