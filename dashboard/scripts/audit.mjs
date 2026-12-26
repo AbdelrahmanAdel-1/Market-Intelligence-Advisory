@@ -20,7 +20,6 @@ const ROUTES = arg("routes", [
   "/news",
   "/nlp-quality",
   "/data-universe",
-  "/methodology",
   "/watchlists",
   "/alerts",
   "/settings",

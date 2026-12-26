@@ -266,15 +266,6 @@ An unknown ticker shows a "No company with that ticker" page.
 
 Months and reviews after the as-of date are **greyed, not hidden**, because this is an audit page.
 
-### Methodology (`/methodology`)
-*How the system works.*
-- **System architecture:** an SVG diagram. Price stream (amber) and news stream (indigo) meet only at the company × session key. Dashed = designed, not yet run. REVIEW/REJECT never feed features.
-- **Three questions, measured separately:** correctness (NLP quality), coverage (Data & universe), usefulness (Model comparison), each linked.
-- **The rules we build by:** the 8 numbered rules, each with "Protects against …" (survivorship bias, wrong-company joins, look-ahead, mixed news, sentiment-only blind spots, borrowed US settings, self-grading, fake data).
-- **Following one article through the system:** an invented Al-Ofoq article, in Arabic and English, through 8 stages, from ingest to backtest.
-- **What counts as an answer:** both outcomes, and what is handed over at the end.
-- **Key choices:** Laya, Qwen3-8B, the LLM jury plus a 500-pair gold sample, learning-to-rank, and the two benchmarks, each with why.
-
 ### Workspace: Watchlists, Alerts, Settings, Sign-in
 - **Watchlists** (`/watchlists`):
   - Named lists per workspace (demo lists included).
@@ -396,7 +387,7 @@ app/
   (app)/                 every page inside the shell (sidebar, top bar, footer)
     page.tsx             Overview
     model-comparison/  explainability/  rankings/  companies/[ticker]/  news/
-    nlp-quality/  data-universe/  methodology/  watchlists/  alerts/  settings/
+    nlp-quality/  data-universe/  watchlists/  alerts/  settings/
     error.tsx            route error boundary
   sign-in/               demo sign-in (server actions in actions.ts)
   not-found.tsx  global-error.tsx  globals.css (tokens, light + dark)
@@ -405,7 +396,7 @@ components/
   data/                  Panel, PageHeader, ProvenanceTag, Delta, RouteChip, states
   charts/                ChartPanel (chart/table toggle), legends, series roles
   overview/ model-comparison/ explainability/ rankings/ company/ news/ nlp/
-  data-universe/ methodology/ workspace/   page-specific pieces
+  data-universe/ workspace/   page-specific pieces
   ui/                    shadcn/ui primitives
 lib/
   data/                  schemas.ts (Zod), source.ts (interface), index.ts (cached API),

@@ -1,25 +1,31 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
-import { ILLUSTRATIVE } from "@/components/data/provenance";
 import { PanelSkeleton } from "@/components/data/states";
-import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
-import { Legend, LineKey } from "@/components/charts/chart-parts";
-import { GateBars, GaugeRow, RouteLegend, RouteSplit, StatusChip, statusOf, type QualityMetric } from "@/components/nlp/gauges";
-import { MonthlyRoutes, Reliability, RiskCoverage } from "@/components/nlp/quality-charts";
-import { getNlpQuality } from "@/lib/data";
-import { int, month, num, pct } from "@/lib/format";
+import { InShort, More, Term } from "@/components/news-analysis/ux";
+import { NewsUnavailable } from "@/components/news-analysis/parts";
+import { CompanyQuality, ConfidenceBars, DecisionStrip, ExampleList, GuardrailList, MonthlyQuality } from "@/components/nlp-quality/guardrail-parts";
+import { getGuardrails } from "@/lib/data";
+import type { Provenance } from "@/lib/data/schemas";
+import { int, num, pct } from "@/lib/format";
 
 export const metadata: Metadata = { title: "NLP quality" };
+
+const HEADER: Provenance = {
+  kind: "real",
+  note: "Real run of the Evaluation Layer (guardrails G1–G8, v1.3) on the 1,803 POC articles and Laya's sentiment for each.",
+  sources: ["Evaluation Layer v1.3", "Laya output", "PostgreSQL"],
+};
 
 export default function NlpQualityPage() {
   return (
     <>
       <PageHeader
         title="NLP quality"
-        description="Can the sentiment and event outputs be trusted? Each metric against its pass condition, with 95% confidence intervals."
-        provenance={ILLUSTRATIVE}
+        description="Can the NLP output be trusted? Before any article can feed the ranking it goes through eight checks, called guardrails. Each article ends as Pass, Review or Reject."
+        provenance={HEADER}
       />
       <Suspense fallback={<PanelSkeleton height={520} />}>
         <Quality />
@@ -29,156 +35,154 @@ export default function NlpQualityPage() {
 }
 
 async function Quality() {
-  const { data: q, provenance } = await getNlpQuality();
-  const conditions: QualityMetric[] = [...q.laya, q.evidence, q.calibration.eceMetric, q.riskCoverage.precisionMetric];
-  const statuses = conditions.map((m) => statusOf(m.value, m.threshold, m.comparator));
-  const count = (s: string) => statuses.filter((x) => x === s).length;
-  const routesTotal = q.routes.total.PASS + q.routes.total.REVIEW + q.routes.total.REJECT;
-  const precisionTarget = q.riskCoverage.precisionMetric.threshold;
-
-  const gauge = (m: QualityMetric) => <GaugeRow key={m.id} label={m.label} value={m.value} threshold={m.threshold} comparator={m.comparator} format={m.format} condition={m.conditionText} />;
+  const result = await getGuardrails();
+  if (!result.ok) return <NewsUnavailable problem={result.problem} />;
+  const { data: q, provenance } = result;
+  const total = q.units.total;
+  const notes = q.guardrails.flatMap((g) => g.findings.map((f) => ({ ...f, guardrail: g.id })));
+  const waiting = q.guardrails.filter((g) => g.appliesTo === "events").map((g) => `${g.id} ${g.name.toLowerCase()}`);
+  const off = q.guardrails.filter((g) => g.role === "disabled");
+  const disagree = total - q.laya.methodsAgree;
 
   return (
-    <div className="grid grid-cols-12 gap-6">
-      <section aria-labelledby="cert-title" className="col-span-12 rounded-lg border border-border bg-surface-1 p-5">
-        <h2 id="cert-title" className="sr-only">
-          Certification summary
-        </h2>
-        <p className="max-w-[80ch] text-lead text-text-2">
-          <span className="font-semibold text-foreground">
-            {count("meets")} of {conditions.length}
-          </span>{" "}
-          pass conditions are met with the whole 95% CI on the right side.
-          {count("borderline") > 0 && ` ${count("borderline")} ${count("borderline") === 1 ? "is" : "are"} borderline (the CI straddles the threshold)`}
-          {count("below") > 0 && `${count("borderline") > 0 ? " and" : ""} ${count("below")} ${count("below") === 1 ? "is" : "are"} below`}
-          {count("borderline") + count("below") > 0 ? ". Only PASS records feed the features, so these gates decide what the ranking sees." : " Only PASS records feed the features."}
-        </p>
-        <ul className="mt-3 flex flex-wrap gap-2">
-          {conditions.map((m, i) => (
-            <li key={m.id} className="inline-flex items-center gap-2 rounded-md border border-border px-2 py-1 text-caption text-text-2">
-              {m.label}
-              <StatusChip status={statuses[i]} />
-            </li>
-          ))}
-        </ul>
-      </section>
+    <div className="grid gap-6">
+      <InShort
+        items={[
+          <>
+            <strong>
+              {int(q.decisions.PASS ?? 0)} of {int(total)} articles passed
+            </strong>{" "}
+            ({int(q.decisions.REVIEW ?? 0)} held for review, {int(q.decisions.REJECT ?? 0)} rejected), so all {int(q.level2)} can feed the features.
+          </>,
+          <>
+            {notes.length ? (
+              <>
+                Some articles carry a note that never blocks them:{" "}
+                {notes.map((n, i) => (
+                  <span key={n.code}>
+                    {i > 0 && (i === notes.length - 1 ? " and " : ", ")}
+                    {int(n.count)} × “{n.label}” ({n.guardrail})
+                  </span>
+                ))}
+                .
+              </>
+            ) : (
+              "No guardrail raised a note."
+            )}
+          </>,
+          <>
+            The event checks ({waiting.join(", ")}) are waiting for the real LLM output.{off.length ? ` ${off.map((g) => g.id).join(", ")} (${off.map((g) => g.name.toLowerCase()).join(", ")}) is switched off for the POC.` : ""}
+          </>,
+        ]}
+        note={
+          <>
+            Guardrails check that the output is complete, well-formed, consistent and on time. They do not say whether Laya&apos;s label is <em>right</em>: that needs a set of articles labelled by people.
+          </>
+        }
+      />
 
-      <Panel id="laya" className="col-span-12 xl:col-span-7" title="Sentiment (Laya) and evidence" description="On the 500-pair gold test set. The dashed marker is the pass condition; the tinted side of the track passes." provenance={provenance}>
-        {q.laya.map(gauge)}
-        {gauge(q.evidence)}
+      <DecisionStrip decisions={q.decisions} level2={q.level2} />
+
+      <Panel
+        id="guardrails"
+        title="The eight checks"
+        description="One row per guardrail: what it looks at, whether a failure can stop an article, and what it found in this run."
+        provenance={provenance}
+      >
+        <GuardrailList guardrails={q.guardrails} total={total} />
       </Panel>
 
-      <Panel id="qwen" className="col-span-12 xl:col-span-5" title="Event extraction (Qwen), per field" description="Agreement with gold labels against human parity (agreement between two annotators)." provenance={provenance}>
-        <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Qwen per-field table, scrollable">
-          <table className="w-full min-w-[340px] text-dense">
-            <caption className="sr-only">Qwen per-field agreement with 95% CI and human parity</caption>
-            <thead>
-              <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
-                <th scope="col" className="py-2 pr-3 font-medium">Field</th>
-                <th scope="col" className="py-2 pr-3 text-right font-medium">Score, 95% CI</th>
-                <th scope="col" className="py-2 pr-3 text-right font-medium">Human</th>
-                <th scope="col" className="py-2 text-right font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {q.qwenFields.map((f) => (
-                <tr key={f.field} className="border-b border-border/60 last:border-0">
-                  <th scope="row" className="py-2.5 pr-3 text-left font-medium text-text-2">
-                    {f.field}
-                    <span className="ml-1.5 text-caption font-normal text-subtle">{f.metric}</span>
-                  </th>
-                  <td className="num py-2.5 pr-3 text-right">
-                    <div className="font-semibold text-foreground">{num(f.value.value, 3)}</div>
-                    <div className="text-[11px] whitespace-nowrap text-muted-foreground">
-                      {num(f.value.lo, 3)} – {num(f.value.hi, 3)}
-                    </div>
-                  </td>
-                  <td className="num py-2.5 pr-3 text-right text-muted-foreground">{num(f.humanParity, 2)}</td>
-                  <td className="py-2.5 text-right">
-                    <StatusChip status={statusOf(f.value, f.humanParity, ">=")} />
-                  </td>
-                </tr>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Panel
+          id="laya"
+          title="How sure is Laya?"
+          description={
+            <>
+              Laya gives each article three probabilities. The highest one is its label. A low top probability, or a small{" "}
+              <Term define="The gap between the most likely and the second most likely label. Below 10 points, the label could easily have gone the other way.">margin</Term>{" "}
+              over the runner-up, means a close call.
+            </>
+          }
+          provenance={provenance}
+        >
+          <dl className="mb-4 grid grid-cols-3 gap-3">
+            {[
+              { k: "Typical top probability", v: q.laya.medianTop == null ? "—" : pct(q.laya.medianTop, 0), d: "median" },
+              { k: "Close calls", v: int(q.laya.closeCalls), d: `margin under 10 points · ${pct(q.laya.closeCalls / total, 0)}` },
+              { k: "Methods agree", v: pct(q.laya.methodsAgree / total, 0), d: `${int(q.laya.methodsAgree)} of ${int(total)}` },
+            ].map((s) => (
+              <div key={s.k} className="rounded-lg border border-border p-3">
+                <dt className="text-caption text-muted-foreground">{s.k}</dt>
+                <dd className="num mt-0.5 text-[20px] leading-7 font-semibold text-foreground">{s.v}</dd>
+                <dd className="text-[11px] text-subtle">{s.d}</dd>
+              </div>
+            ))}
+          </dl>
+          <ConfidenceBars bins={q.laya.confidence} />
+          <p className="mt-3 text-caption text-muted-foreground">
+            Labels: {int(q.laya.labels.positive ?? 0)} positive, {int(q.laya.labels.neutral ?? 0)} neutral, {int(q.laya.labels.negative ?? 0)} negative. These are Laya&apos;s own probabilities, not calibrated accuracy (median margin{" "}
+            {q.laya.medianMargin == null ? "—" : num(q.laya.medianMargin, 2)}).
+          </p>
+        </Panel>
+
+        <Panel
+          id="disagree"
+          title="When Laya's methods disagree"
+          description={`Long articles are scored in chunks. Laya combines them three ways and uses the length-weighted one. In ${int(disagree)} articles (${pct(disagree / total, 0)}) the three did not agree. G4 notes this and lets the article through.`}
+          provenance={provenance}
+          footnote={
+            <Link href="/news?flagged=1" className="font-medium text-link hover:underline">
+              See every article with a note in the news feed
+            </Link>
+          }
+        >
+          <ExampleList examples={q.examples.methods.slice(0, 5)} />
+        </Panel>
+      </div>
+
+      <Panel id="companies" title="By company" description="The 15 POC companies. Click a ticker to read its articles." provenance={provenance}>
+        <CompanyQuality companies={q.companies} />
+      </Panel>
+
+      <More label="Show more: notes by month, timing notes and run details">
+        <div className="grid gap-6 xl:grid-cols-2">
+          <Panel id="monthly" title="By month" description="Articles per month by the session they count for. The darker part had a guardrail note." provenance={provenance}>
+            <MonthlyQuality monthly={q.monthly} />
+          </Panel>
+          <Panel
+            id="timing"
+            title="Timing notes (G7)"
+            description={`Each article counts for the first EGX session it can affect: before ${q.run.sessionCutoff} Cairo time on a session day, that day; otherwise the next session. These articles were mapped, with a note.`}
+            provenance={provenance}
+          >
+            {q.examples.timing.length ? <ExampleList examples={q.examples.timing.slice(0, 6)} timing /> : <p className="text-dense text-muted-foreground">No timing notes.</p>}
+          </Panel>
+          <Panel id="run" title="Run details" description="What the run used, for anyone checking it." provenance={provenance} className="xl:col-span-2">
+            <dl className="grid gap-x-8 gap-y-2 text-dense sm:grid-cols-2">
+              {[
+                ["Run id", q.run.runId],
+                ["Config", q.run.configVersion],
+                ["Output schema", `Unified guardrail output v${q.run.unifiedOutput} · contract ${q.run.schemaVersion}`],
+                ["Units checked", `${int(q.units.articles)} article-level (Laya) · ${int(q.units.eventUnits)} LLM event units`],
+                ["Company names", `${int(q.run.aliases.usable_aliases)} names and tickers for ${q.run.aliases.companies} companies`],
+                ["Trading days", q.run.calendar],
+                ["Session cut-off", `${q.run.sessionCutoff} ${q.run.timezone}`],
+                ["Laya required", q.run.layaRequired ? "Yes" : "No (team decision pending)"],
+                ["Not supplied", q.run.missingReference.length ? q.run.missingReference.map((m) => m.replaceAll("_", " ")).join(", ") : "—"],
+              ].map(([k, v]) => (
+                <div key={k} className="flex gap-3 border-b border-border/60 py-1.5">
+                  <dt className="w-36 shrink-0 text-muted-foreground">{k}</dt>
+                  <dd className="min-w-0 text-foreground [overflow-wrap:anywhere]">{v}</dd>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </dl>
+            <p className="mt-4 text-caption text-muted-foreground">To run it again and reload the page:</p>
+            <pre className="mt-2 overflow-x-auto rounded-md bg-surface-2 p-3 text-[12px]">
+              python -X utf8 -m egx_mi.evaluation.guardrail_run{"\n"}python -X utf8 -m egx_mi.models.news_analysis
+            </pre>
+          </Panel>
         </div>
-      </Panel>
-
-      <ChartPanel
-        id="calibration"
-        className="col-span-12 lg:col-span-6"
-        title="Calibration"
-        description={`Expected calibration error ${num(q.calibration.ece.before, 3)} before, ${num(q.calibration.ece.after, 3)} after; Brier ${num(q.calibration.brier.before, 3)} → ${num(q.calibration.brier.after, 3)}.`}
-        provenance={provenance}
-        legend={
-          <Legend
-            items={[
-              { key: "b", label: "Before calibration", marker: <LineKey series={{ color: "var(--series-bench)", dash: "4 3" }} /> },
-              { key: "a", label: "After calibration", marker: <LineKey series={{ color: "var(--series-news)" }} /> },
-            ]}
-          />
-        }
-        table={
-          <DataTable
-            caption="Accuracy per confidence bin"
-            head={["Confidence bin", "Before", "After", "Records"]}
-            rows={q.calibration.bins.map((b) => [`${num(b.confidence - 0.05, 1)}–${num(b.confidence + 0.05, 1)}`, b.count ? pct(b.before, 0) : "—", b.count ? pct(b.after, 0) : "—", int(b.count)])}
-          />
-        }
-      >
-        <Reliability bins={q.calibration.bins} />
-        <div className="mt-2">{gauge(q.calibration.eceMetric)}</div>
-      </ChartPanel>
-
-      <ChartPanel
-        id="risk-coverage"
-        className="col-span-12 lg:col-span-6"
-        title="Risk–coverage and τ"
-        description="The confidence gate (G6) alone: raising τ keeps fewer records but makes them more precise. The full PASS route adds the other seven gates, so its precision (the gauge below) is higher."
-        provenance={provenance}
-        table={
-          <DataTable
-            caption="Coverage, precision and risk by τ"
-            head={["τ", "Coverage", "Precision (G6 only)", "Risk"]}
-            rows={q.riskCoverage.curve.map((p) => [num(p.tau, 3), pct(p.coverage, 1), num(p.precision, 3), pct(p.risk, 1)])}
-          />
-        }
-      >
-        <RiskCoverage curve={q.riskCoverage.curve} tau={q.riskCoverage.tau} target={precisionTarget} />
-        <div className="mt-2">{gauge(q.riskCoverage.precisionMetric)}</div>
-      </ChartPanel>
-
-      <ChartPanel
-        id="gates"
-        className="col-span-12 lg:col-span-6"
-        title="Guardrails G1–G8"
-        description="Share of article–company records passing each gate. A record is PASS only if it clears every gate; the weakest gate is highlighted."
-        provenance={provenance}
-        table={<DataTable caption="Gate pass rates" head={["Gate", "Checks", "Pass rate"]} rows={q.gates.map((g) => [`${g.id} ${g.label}`, g.description, pct(g.passRate, 1)])} />}
-      >
-        <GateBars gates={q.gates} />
-      </ChartPanel>
-
-      <ChartPanel
-        id="routes"
-        className="col-span-12 lg:col-span-6"
-        title="Routes"
-        description={`${int(routesTotal)} article–company records. REVIEW and REJECT never feed the features.`}
-        provenance={provenance}
-        legend={<RouteLegend />}
-        table={
-          <DataTable
-            caption="Records per month by route"
-            head={["Month", "PASS", "REVIEW", "REJECT"]}
-            rows={[["All months", int(q.routes.total.PASS), int(q.routes.total.REVIEW), int(q.routes.total.REJECT)], ...q.routes.monthly.map((m) => [month(m.month), int(m.PASS), int(m.REVIEW), int(m.REJECT)])]}
-          />
-        }
-      >
-        <RouteSplit total={q.routes.total} />
-        <div className="mt-4 text-caption text-muted-foreground">Per month</div>
-        <MonthlyRoutes monthly={q.routes.monthly} />
-      </ChartPanel>
+      </More>
     </div>
   );
 }
-

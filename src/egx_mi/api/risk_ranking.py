@@ -1,5 +1,7 @@
 """/v1/risk-ranking: the daily risk ranking loaded by egx_mi.models.risk_daily.
 
+The same app also serves /v1/news-analysis (egx_mi.api.news_analysis).
+
     uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000
 
 Read-only, and nothing is recomputed here. Only the dashboard's Next.js server calls it,
@@ -212,9 +214,12 @@ def create_app(dsn: str | None = None) -> FastAPI:
     if dsn is None:
         from egx_mi.config import pg_dsn
         dsn = pg_dsn()
+    from egx_mi.api.news_analysis import router as news_router
+
     app = FastAPI(title="EGX risk ranking API", version="1")
     app.state.dsn = dsn
     app.include_router(router)
+    app.include_router(news_router)
 
     @app.exception_handler(psycopg.OperationalError)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:

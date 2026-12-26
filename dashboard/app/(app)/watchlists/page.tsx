@@ -21,7 +21,7 @@ const HEADER_PROVENANCE: Provenance = {
 export default function WatchlistsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Watchlists" description="Named lists of companies to follow across rebalances, as of the date in the top bar." provenance={HEADER_PROVENANCE} />
+      <PageHeader title="Watchlists" description="Named lists of companies to follow across rebalances." provenance={HEADER_PROVENANCE} />
       <Suspense fallback={<PanelSkeleton height={360} />}>
         <Watchlists searchParams={searchParams} />
       </Suspense>

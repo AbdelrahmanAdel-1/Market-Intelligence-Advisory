@@ -9,9 +9,9 @@
  */
 import "server-only";
 import { cacheLife } from "next/cache";
-import { httpRisk, httpSource } from "./adapters/http";
+import { httpNews, httpRisk, httpSource } from "./adapters/http";
 import { mockSource } from "./adapters/mock";
-import type { ArticleQuery, ModelId, PeriodId } from "./schemas";
+import type { ArticleQuery, FeedQuery, ModelId, PeriodId } from "./schemas";
 import type { DataSource } from "./source";
 
 const source: DataSource = process.env.DATA_SOURCE === "http" ? httpSource : mockSource;
@@ -130,6 +130,43 @@ export async function getRiskDay(date: string) {
 
 export async function getRiskExplanation(date: string) {
   return httpRisk.getRiskExplanation(date);
+}
+
+// News analysis: real research and Laya sentiment, LLM events labelled per block. Always from the API.
+export async function getNewsAnalysis() {
+  return httpNews.getNewsAnalysis();
+}
+
+export async function getNewsCompany(ticker: string) {
+  return httpNews.getNewsCompany(ticker);
+}
+
+export async function getNewsMarket() {
+  return httpNews.getNewsMarket();
+}
+
+export async function getNewsValue() {
+  return httpNews.getNewsValue();
+}
+
+export async function getNewsContext(date: string) {
+  return httpNews.getNewsContext(date);
+}
+
+export async function getModelCompare() {
+  return httpNews.getModelCompare();
+}
+
+export async function getModelCompareDay(date: string) {
+  return httpNews.getModelCompareDay(date);
+}
+
+export async function getGuardrails() {
+  return httpNews.getGuardrails();
+}
+
+export async function getNewsFeed(query: FeedQuery) {
+  return httpNews.getNewsFeed(query);
 }
 
 export type * from "./schemas";

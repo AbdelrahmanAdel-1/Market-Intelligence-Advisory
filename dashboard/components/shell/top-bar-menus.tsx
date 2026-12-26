@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useState, useSyncExternalStore } from "react";
-import { Building, Check, ChevronsUpDown, Keyboard, LogOut, Menu, Moon, Sun, User } from "lucide-react";
+import { Keyboard, LogOut, Menu, Moon, Sun, User } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,45 +76,6 @@ export function useWorkspace(): [string, (id: string) => void] {
     wsListeners.forEach((l) => l());
   };
   return [id, set];
-}
-
-export function WorkspaceSwitcher() {
-  const [id, setId] = useWorkspace();
-  const current = WORKSPACES.find((w) => w.id === id) ?? WORKSPACES[0];
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="flex h-8 max-w-[220px] items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-surface-2"
-        >
-          <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-tint-violet text-[11px] font-semibold text-accent-ink">
-            {current.name
-              .split(" ")
-              .slice(0, 2)
-              .map((w) => w[0])
-              .join("")}
-          </span>
-          <span className="sr-only">Workspace: </span>
-          <span className="sr-only truncate font-medium 2xl:not-sr-only">{current.name}</span>
-          <ChevronsUpDown className="size-3.5 shrink-0 text-subtle" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel className="text-[12px] text-subtle">Workspaces</DropdownMenuLabel>
-        {WORKSPACES.map((w) => (
-          <DropdownMenuItem key={w.id} onSelect={() => setId(w.id)} className="gap-2">
-            <Building className="size-4 text-subtle" />
-            <span className="flex flex-col">
-              <span>{w.name}</span>
-              <span className="text-[12px] text-muted-foreground">{w.plan}</span>
-            </span>
-            {w.id === current.id && <Check className="ml-auto size-4 text-accent-ink" aria-label="Current workspace" />}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 // ── user menu ──────────────────────────────────────────────────────────────

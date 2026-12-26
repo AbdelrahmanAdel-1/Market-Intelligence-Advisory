@@ -55,8 +55,9 @@ export const httpSource: DataSource = {
 
 // ── daily risk ranking ───────────────────────────────────────────────────────
 // Real results with no mock, so they always come from the API, whatever DATA_SOURCE is.
-async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T): Promise<RiskResult<z.infer<T>>> {
+async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T, query?: Record<string, string | number | boolean | undefined>): Promise<RiskResult<z.infer<T>>> {
   const url = new URL(pathname, BASE);
+  for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== "" && v !== false) url.searchParams.set(k, String(v));
   let res: Response;
   try {
     res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
@@ -76,4 +77,18 @@ export const httpRisk = {
   getRiskSummary: () => getRisk("/v1/risk-ranking", S.RiskSummary),
   getRiskDay: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}`, S.RiskDay),
   getRiskExplanation: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}/explanation`, S.RiskExplanation),
+};
+
+// ── news analysis ────────────────────────────────────────────────────────────
+// Same handling as the risk ranking: always from the API, expected failures returned as values.
+export const httpNews = {
+  getNewsAnalysis: () => getRisk("/v1/news-analysis", S.NewsAnalysis),
+  getNewsCompany: (ticker: string) => getRisk(`/v1/news-analysis/companies/${encodeURIComponent(ticker)}`, S.NewsCompany),
+  getNewsMarket: () => getRisk("/v1/news-analysis/market", S.NewsMarket),
+  getNewsValue: () => getRisk("/v1/news-analysis/value", S.NewsValue),
+  getNewsContext: (date: string) => getRisk(`/v1/news-analysis/context/${encodeURIComponent(date)}`, S.NewsContext),
+  getModelCompare: () => getRisk("/v1/news-analysis/compare", S.ModelCompare),
+  getModelCompareDay: (date: string) => getRisk(`/v1/news-analysis/compare/${encodeURIComponent(date)}`, S.ModelCompareDay),
+  getGuardrails: () => getRisk("/v1/news-analysis/guardrails", S.Guardrails),
+  getNewsFeed: (q: S.FeedQuery) => getRisk("/v1/news-analysis/feed", S.FeedPage, q),
 };

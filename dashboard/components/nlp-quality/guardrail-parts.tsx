@@ -1,0 +1,315 @@
+import Link from "next/link";
+import { CircleOff, Clock, FileCheck2, NotebookPen, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
+import { PolarityTag } from "@/components/news-analysis/parts";
+import { FlagChip } from "@/components/news/poc-feed";
+import type { GuardrailExample, GuardrailResult, Guardrails } from "@/lib/data/schemas";
+import { int, month, pct, session } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+const DECISIONS = [
+  { key: "PASS", label: "Pass", icon: ShieldCheck, cls: "text-pos", note: "Allowed into the features" },
+  { key: "REVIEW", label: "Review", icon: ShieldAlert, cls: "text-warn", note: "Held: a person or the model must fix it" },
+  { key: "REJECT", label: "Reject", icon: ShieldX, cls: "text-neg", note: "Blocked for good" },
+] as const;
+
+/** The three possible outcomes, with how many articles got each. */
+export function DecisionStrip({ decisions, level2 }: { decisions: Guardrails["decisions"]; level2: number }) {
+  const total = DECISIONS.reduce((s, d) => s + (decisions[d.key] ?? 0), 0);
+  return (
+    <div className="grid gap-3 sm:grid-cols-4">
+      {DECISIONS.map((d) => (
+        <div key={d.key} className="rounded-lg border border-border bg-surface-1 p-4">
+          <div className={cn("flex items-center gap-1.5 text-dense font-semibold", d.cls)}>
+            <d.icon className="size-4" aria-hidden />
+            {d.label}
+          </div>
+          <div className="num mt-1 text-[28px] leading-9 font-semibold text-foreground">{int(decisions[d.key] ?? 0)}</div>
+          <div className="text-caption text-muted-foreground">
+            {total ? pct((decisions[d.key] ?? 0) / total, 0) : "—"} · {d.note}
+          </div>
+        </div>
+      ))}
+      <div className="rounded-lg border border-border bg-surface-2 p-4">
+        <div className="flex items-center gap-1.5 text-dense font-semibold text-foreground">
+          <FileCheck2 className="size-4 text-accent-ink" aria-hidden />
+          Sent to the features
+        </div>
+        <div className="num mt-1 text-[28px] leading-9 font-semibold text-foreground">{int(level2)}</div>
+        <div className="text-caption text-muted-foreground">Only PASS records reach the ranking</div>
+      </div>
+    </div>
+  );
+}
+
+const ROLE: Record<GuardrailResult["role"], { label: string; icon: typeof ShieldX; cls: string }> = {
+  blocks: { label: "Can block", icon: ShieldX, cls: "text-text-2" },
+  flags: { label: "Notes only", icon: ShieldAlert, cls: "text-text-2" },
+  disabled: { label: "Switched off", icon: CircleOff, cls: "text-subtle" },
+  logs: { label: "Records only", icon: NotebookPen, cls: "text-text-2" },
+};
+
+/** What this run found for one guardrail, in words. */
+function Outcome({ g, total }: { g: GuardrailResult; total: number }) {
+  const c = g.counts;
+  if (g.role === "disabled")
+    return (
+      <span className="inline-flex items-center gap-1.5 text-dense text-subtle">
+        <CircleOff className="size-4" aria-hidden />
+        Not run in the POC
+      </span>
+    );
+  if (c.notApplicable === total)
+    return (
+      <span className="inline-flex items-center gap-1.5 text-dense text-muted-foreground">
+        <Clock className="size-4" aria-hidden />
+        Waiting for the LLM events
+      </span>
+    );
+  return (
+    <div className="grid gap-1">
+      <span className="inline-flex items-center gap-1.5 text-dense font-medium text-pos">
+        <ShieldCheck className="size-4" aria-hidden />
+        {int(c.passed + c.warning)} passed
+      </span>
+      {c.warning > 0 && (
+        <span className="inline-flex items-center gap-1.5 text-caption text-warn">
+          <ShieldAlert className="size-3.5" aria-hidden />
+          {int(c.warning)} with a note
+        </span>
+      )}
+      {c.failed > 0 && (
+        <span className="inline-flex items-center gap-1.5 text-caption text-neg">
+          <ShieldX className="size-3.5" aria-hidden />
+          {int(c.failed)} failed
+        </span>
+      )}
+      {c.notEvaluated > 0 && <span className="text-caption text-muted-foreground">{int(c.notEvaluated)} could not be checked</span>}
+    </div>
+  );
+}
+
+/** The eight checks: what each one looks at, whether it can block, and what it found in this run. */
+export function GuardrailList({ guardrails, total }: { guardrails: GuardrailResult[]; total: number }) {
+  return (
+    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Guardrails G1 to G8, scrollable">
+      <table className="w-full min-w-[720px] text-dense">
+        <caption className="sr-only">Guardrails G1 to G8 with their result on the POC articles</caption>
+        <thead>
+          <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
+            <th scope="col" className="w-[30%] py-2 pr-4 font-medium">Check</th>
+            <th scope="col" className="py-2 pr-4 font-medium">What it looks at</th>
+            <th scope="col" className="w-[13%] py-2 pr-4 font-medium">If it fails</th>
+            <th scope="col" className="w-[19%] py-2 font-medium">This run</th>
+          </tr>
+        </thead>
+        <tbody>
+          {guardrails.map((g) => {
+            const role = ROLE[g.role];
+            return (
+              <tr key={g.id} className="border-b border-border/60 align-top last:border-0">
+                <th scope="row" className="py-3 pr-4 text-left font-normal">
+                  <span className="num mr-2 inline-flex h-6 min-w-8 items-center justify-center rounded-md bg-surface-3 px-1.5 text-[12px] font-semibold text-foreground">{g.id}</span>
+                  <span className="font-medium text-foreground">{g.name}</span>
+                  <div className="mt-1 text-caption text-subtle">{g.appliesTo === "every" ? "Every article" : g.appliesTo === "events" ? "Each LLM event" : "—"}</div>
+                </th>
+                <td className="py-3 pr-4 text-text-2">
+                  {g.checks}
+                  {g.findings.length > 0 && (
+                    <ul className="mt-2 grid gap-1">
+                      {g.findings.map((f) => (
+                        <li key={f.code} className="text-caption text-muted-foreground">
+                          <span className="num font-semibold text-warn">{int(f.count)}</span> × <span className="font-medium text-foreground">{f.label}</span>: {f.meaning}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </td>
+                <td className={cn("py-3 pr-4", role.cls)}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <role.icon className="size-3.5" aria-hidden />
+                    {role.label}
+                  </span>
+                </td>
+                <td className="py-3">
+                  <Outcome g={g} total={total} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** How sure Laya was: articles per band of its top probability. HTML bars, so the numbers are always visible. */
+export function ConfidenceBars({ bins }: { bins: Guardrails["laya"]["confidence"] }) {
+  const max = Math.max(1, ...bins.map((b) => b.count));
+  const total = bins.reduce((s, b) => s + b.count, 0);
+  return (
+    <table className="w-full text-dense">
+      <caption className="sr-only">Articles by Laya&apos;s top probability</caption>
+      <thead>
+        <tr className="text-left text-[12px] text-muted-foreground">
+          <th scope="col" className="w-24 pb-2 font-medium">Top probability</th>
+          <th scope="col" className="pb-2 font-medium">
+            <span className="sr-only">Bar</span>
+          </th>
+          <th scope="col" className="w-24 pb-2 text-right font-medium">Articles</th>
+        </tr>
+      </thead>
+      <tbody>
+        {bins.map((b) => (
+          <tr key={b.from}>
+            <th scope="row" className="num py-1 pr-3 text-left font-normal text-text-2">
+              {pct(b.from, 0)}–{pct(b.to, 0)}
+            </th>
+            <td className="py-1">
+              <div className="h-3 rounded-r-[4px] bg-[var(--series-news)]" style={{ width: `${Math.max(1, (b.count / max) * 100)}%` }} />
+            </td>
+            <td className="num py-1 text-right text-foreground">
+              {int(b.count)} <span className="text-caption text-muted-foreground">{pct(b.count / total, 0)}</span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const TONE_CLS = { positive: "bg-pos", neutral: "bg-[var(--series-bench)]", negative: "bg-neg" } as const;
+
+export function CompanyQuality({ companies }: { companies: Guardrails["companies"] }) {
+  return (
+    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Guardrail results by company, scrollable">
+      <table className="w-full min-w-[640px] text-dense">
+        <caption className="sr-only">Articles, Laya sentiment mix and guardrail notes by company</caption>
+        <thead>
+          <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
+            <th scope="col" className="py-2 pr-3 font-medium">Company</th>
+            <th scope="col" className="py-2 pr-3 text-right font-medium">Articles</th>
+            <th scope="col" className="py-2 pr-3 font-medium">Laya: positive · neutral · negative</th>
+            <th scope="col" className="py-2 pr-3 text-right font-medium">Passed</th>
+            <th scope="col" className="py-2 pr-3 text-right font-medium">Methods disagree</th>
+            <th scope="col" className="py-2 text-right font-medium">Timing notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          {companies.map((c) => (
+            <tr key={c.ticker} className="border-b border-border/60 last:border-0">
+              <th scope="row" className="py-2 pr-3 text-left font-normal">
+                <Link href={`/news?company=${c.ticker}`} className="num font-semibold text-foreground hover:text-link">
+                  {c.ticker}
+                </Link>
+                {c.nameEn ? (
+                  <span className="ml-2 text-caption text-muted-foreground">{c.nameEn}</span>
+                ) : c.nameAr ? (
+                  <span dir="rtl" lang="ar" className="ar ml-2 text-caption text-muted-foreground">
+                    {c.nameAr}
+                  </span>
+                ) : null}
+              </th>
+              <td className="num py-2 pr-3 text-right text-foreground">{int(c.articles)}</td>
+              <td className="py-2 pr-3">
+                <div className="flex items-center gap-2" title={`Positive ${c.positive}, neutral ${c.neutral}, negative ${c.negative}`}>
+                  <div className="flex h-2 w-28 gap-[2px] overflow-hidden rounded-full" aria-hidden>
+                    {(["positive", "neutral", "negative"] as const).map((t) => (
+                      <span key={t} className={TONE_CLS[t]} style={{ width: `${(c[t] / c.articles) * 100}%` }} />
+                    ))}
+                  </div>
+                  <span className="num text-caption text-muted-foreground">
+                    <span className="text-pos">+{c.positive}</span> · {c.neutral} · <span className="text-neg">−{c.negative}</span>
+                  </span>
+                </div>
+              </td>
+              <td className="num py-2 pr-3 text-right text-text-2">{pct(c.pass / c.articles, 0)}</td>
+              <td className="num py-2 pr-3 text-right text-text-2">
+                {int(c.methodsDisagree)} <span className="text-caption text-muted-foreground">{pct(c.methodsDisagree / c.articles, 0)}</span>
+              </td>
+              <td className="num py-2 text-right text-text-2">{c.timing ? int(c.timing) : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function MonthlyQuality({ monthly }: { monthly: Guardrails["monthly"] }) {
+  const max = Math.max(1, ...monthly.map((m) => m.articles));
+  return (
+    <table className="w-full text-dense">
+      <caption className="sr-only">Articles and guardrail notes per month</caption>
+      <thead>
+        <tr className="text-left text-[12px] text-muted-foreground">
+          <th scope="col" className="w-24 pb-2 font-medium">Month</th>
+          <th scope="col" className="pb-2 font-medium">Articles (darker part: with a note)</th>
+          <th scope="col" className="w-20 pb-2 text-right font-medium">Articles</th>
+          <th scope="col" className="w-20 pb-2 text-right font-medium">Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {monthly.map((m) => {
+          const noted = Math.min(m.articles, m.methodsDisagree + m.timing);
+          return (
+            <tr key={m.month}>
+              <th scope="row" className="py-1 pr-3 text-left font-normal text-text-2">{month(`${m.month}-01`)}</th>
+              <td className="py-1">
+                <div className="flex h-3 gap-[2px]" style={{ width: `${(m.articles / max) * 100}%` }}>
+                  <span className="rounded-l-[4px] bg-[var(--series-news)]/45" style={{ width: `${((m.articles - noted) / m.articles) * 100}%` }} />
+                  <span className="rounded-r-[4px] bg-[var(--series-news)]" style={{ width: `${(noted / m.articles) * 100}%` }} />
+                </div>
+              </td>
+              <td className="num py-1 text-right text-foreground">{int(m.articles)}</td>
+              <td className="num py-1 text-right text-muted-foreground">{int(m.methodsDisagree + m.timing)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+const METHOD_LABEL: Record<string, string> = {
+  equal_weighted_mean: "Average of chunks",
+  token_count_weighted_mean: "Weighted by length (used)",
+  majority_vote: "Majority vote",
+};
+
+export function ExampleList({ examples, timing }: { examples: GuardrailExample[]; timing?: boolean }) {
+  return (
+    <ul className="divide-y divide-border/70">
+      {examples.map((e) => (
+        <li key={`${e.id}-${e.code}`} className="grid gap-1.5 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+            <span className="num">{session(e.date)}</span>
+            {e.tickers.map((t) => (
+              <span key={t} className="num font-semibold text-text-2">
+                {t}
+              </span>
+            ))}
+            <span className="ml-auto inline-flex items-center gap-1.5">
+              Laya <PolarityTag polarity={e.sentiment} />
+            </span>
+          </div>
+          <a href={e.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar text-right text-[15px] leading-7 text-foreground hover:text-link hover:underline">
+            {e.title}
+          </a>
+          {timing ? (
+            <div>
+              <FlagChip code={e.code} />
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
+              {Object.entries(e.methods).map(([m, label]) => (
+                <span key={m} className="inline-flex items-center gap-1.5">
+                  {METHOD_LABEL[m] ?? m}: <PolarityTag polarity={label} className="text-[11px]" />
+                </span>
+              ))}
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}

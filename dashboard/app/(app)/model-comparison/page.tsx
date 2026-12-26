@@ -1,200 +1,130 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
+import { ArrowRight, Hourglass } from "lucide-react";
+import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
-import { ILLUSTRATIVE } from "@/components/data/provenance";
-import { PanelSkeleton, SkeletonBlock } from "@/components/data/states";
-import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
-import { Legend, LineKey, SwatchKey } from "@/components/charts/chart-parts";
-import { SERIES, SERIES_ORDER } from "@/components/charts/series";
-import { MetricsTable } from "@/components/model-comparison/metrics-table";
-import { CumulativeChart, DrawdownChart, ExcessBars, ExcessTable } from "@/components/model-comparison/performance-charts";
-import { bandsOf } from "@/components/charts/bands";
-import { RankMoversTable } from "@/components/model-comparison/rank-movers";
-import { ComparisonSelectors } from "@/components/model-comparison/selectors";
-import { Verdict } from "@/components/model-comparison/verdict";
-import { Delta } from "@/components/data/delta";
-import { resolveContext } from "@/lib/context";
-import { getBacktest, getMeta, getRankMovers } from "@/lib/data";
-import { date, int, pct, pp } from "@/lib/format";
+import { PanelSkeleton } from "@/components/data/states";
+import { InputChips, ModelCard } from "@/components/models/model-parts";
+import { AverageChart, ScoreChart } from "@/components/models/score-chart";
+import { CompareScores } from "@/components/models/scores";
+import { GLOSSARY, InShort, More, Term } from "@/components/news-analysis/ux";
+import { AblationRun } from "@/components/news-analysis/value";
+import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
+import { getModelCompare, getNewsValue } from "@/lib/data";
+import { date, int, num, pct } from "@/lib/format";
+import { MODEL_ORDER, MODELS, MODEL_PARAM } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Model comparison" };
 
-type SearchParams = Record<string, string | string[] | undefined>;
-
-export default function ModelComparisonPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default function ModelComparisonPage() {
   return (
     <>
       <PageHeader
         title="Model comparison"
-        description="Quant-only vs Quant+NLP. Same universe, same rebalance dates; the only difference is the news features."
-        provenance={ILLUSTRATIVE}
+        description="Which model ranks risk best? Every model ranks the same 15 companies on the same days; only what it learns from changes."
       />
-      <Suspense fallback={<ComparisonSkeleton />}>
-        <Comparison searchParams={searchParams} />
+      <Suspense fallback={<PanelSkeleton height={720} />}>
+        <Comparison />
       </Suspense>
     </>
   );
 }
 
-async function Comparison({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = await searchParams;
-  const { data: meta } = await getMeta();
-  const ctx = resolveContext(params, meta);
-  const [{ data: bt, provenance }, { data: movers, provenance: moversProv }] = await Promise.all([
-    getBacktest(ctx.period, ctx.model, ctx.k),
-    getRankMovers(ctx.asOf, ctx.model, ctx.k, 12),
-  ]);
-  const periodLabel = meta.periods.find((p) => p.id === ctx.period)?.label ?? ctx.period;
-  const modelLabel = meta.models.find((m) => m.id === ctx.model)?.label ?? ctx.model;
-  const bands = bandsOf(bt);
-  const excess = bt.perRebalance.map((r) => ({ date: r.date, fold: r.fold, news: r.news, quant: r.quant, excess: r.news - r.quant }));
-  // Table twins sample the daily curves at each rebalance.
-  const atRebalance = new Set(bt.rebalances.map((r) => r.date));
-  const curveRows = bt.curve.filter((p, i) => atRebalance.has(p.date) || i === bt.curve.length - 1);
-  const ddRows = bt.drawdown.filter((p, i) => atRebalance.has(p.date) || i === bt.drawdown.length - 1);
-  const asOfInPeriod = bt.rebalances.some((r) => r.date === ctx.asOf);
-
-  const legend = (
-    <Legend
-      items={SERIES_ORDER.map((k) => ({
-        key: k,
-        label: k === "egx30" ? "EGX30 (benchmark)" : SERIES[k].label,
-        marker: <LineKey series={SERIES[k]} />,
-      }))}
-    />
-  );
-  const { wins, total } = bt.winRate;
+async function Comparison() {
+  const [compare, value] = await Promise.all([getModelCompare(), getNewsValue()]);
+  if (!compare.ok) return <RiskUnavailable problem={compare.problem} />;
+  const { periods, daily, features, dates } = compare.data;
+  const unseen = periods.find((p) => p.key === "final_test");
+  const dev = periods.find((p) => p.key === "development");
+  const scores = { price: unseen?.priceScore ?? null, sentiment: unseen?.newsScore ?? null, analysis: null, newsOnly: null };
+  const best = scores.price != null && scores.sentiment != null ? (scores.price >= scores.sentiment ? "price" : "sentiment") : null;
+  const ranker = value.ok ? value.data.ablation.runs.find((r) => r.key === "ridge20") : undefined;
+  const random = unseen?.randomScore ?? 0.35;
 
   return (
-    <div className="grid grid-cols-12 gap-6">
-      {/* Verdict + selectors */}
-      <section aria-labelledby="verdict-title" className="brand-glow col-span-12 grid grid-cols-12 gap-6 overflow-hidden rounded-lg border border-border bg-surface-1 p-5 sm:p-6">
-        <h2 id="verdict-title" className="sr-only">
-          Verdict
-        </h2>
-        <div className="col-span-12 xl:col-span-8">
-          <Verdict bt={bt} periodLabel={periodLabel} modelLabel={modelLabel} />
+    <div className="grid gap-6">
+      <section aria-labelledby="lineup" className="grid gap-3">
+        <h2 id="lineup" className="text-caption font-semibold tracking-wide text-muted-foreground uppercase">The models</h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {MODEL_ORDER.map((k) => (
+            <ModelCard key={k} model={k} score={scores[k]} best={best === k} href={`/risk-ranking${MODEL_PARAM[k] ? `?model=${MODEL_PARAM[k]}` : ""}`} />
+          ))}
         </div>
-        <div className="col-span-12 border-t border-border pt-5 xl:col-span-4 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6">
-          <ComparisonSelectors meta={meta} ctx={ctx} params={params} />
-        </div>
+        <p className="text-caption text-muted-foreground">
+          <Term define={GLOSSARY.ndcg}>Score</Term>: does the model put the truly riskiest 3 companies on top? 1.00 is perfect, a random order scores about {num(random, 2)}. Click a model to see its ranking.
+        </p>
       </section>
 
-      {/* Performance over time */}
+      {unseen && dev && (
+        <InShort
+          items={[
+            <>Prices alone rank best so far: {num(unseen.priceScore, 2)} against {num(unseen.newsScore, 2)} on {unseen.dates} unseen days.</>,
+            <>Adding news tone changed the top 3 on {pct(dev.top3Changed, 0)} of development days, but the change helped on only {pct(unseen.daysBetter, 0)} of unseen days and hurt on {pct(unseen.daysWorse, 0)}.</>,
+            <>The two LLM models will be scored the same way once the news events are processed.</>,
+          ]}
+        />
+      )}
+
       <ChartPanel
-        id="cumulative"
-        className="col-span-12"
-        title="Cumulative return"
-        description={`${periodLabel}, from ${date(bt.curve[0]?.date)} to ${date(bt.curve.at(-1)?.date)}. Shaded bands mark the walk-forward folds.`}
-        provenance={provenance}
-        legend={legend}
-        table={
-          <DataTable
-            caption="Cumulative return at each rebalance"
-            head={["Date", "Quant+NLP", "Quant-only", "EGX30", "News effect"]}
-            rows={curveRows.map((p) => [date(p.date), pct(p.news, 1, true), pct(p.quant, 1, true), pct(p.egx30, 1, true), <Delta key="d" value={p.news - p.quant} format={(v) => pp(v)} />])}
-          />
-        }
+        id="overall-score"
+        title="The overall score, day after day"
+        description="Each point is the model's average score over every day so far. Where each line ends is its final score for that period."
+        provenance={compare.provenance}
+        table={<DataTable caption="Daily score of both models" head={["Day", "Period", "Price model", "Price + sentiment"]} rows={daily.map((d) => [date(d.date), d.period === "final_test" ? "Unseen test" : "Development", num(d.price, 2), num(d.news, 2)])} />}
       >
-        <CumulativeChart points={bt.curve} bands={bands} asOf={ctx.asOf} />
+        <AverageChart daily={daily} />
       </ChartPanel>
 
       <ChartPanel
-        id="drawdown"
-        className="col-span-12"
-        title="Drawdown"
-        description="Fall from each strategy's running peak; the x-axis is linked to the chart above."
-        provenance={provenance}
-        legend={legend}
-        table={
-          <DataTable
-            caption="Drawdown at each rebalance"
-            head={["Date", "Quant+NLP", "Quant-only", "EGX30"]}
-            rows={ddRows.map((p) => [date(p.date), pct(p.news, 1), pct(p.quant, 1), pct(p.egx30, 1)])}
-          />
-        }
+        id="day-by-day"
+        title="Day by day: which model picked better?"
+        description="Each day, both models chose their 3 riskiest companies. Here is who scored higher. On most days they chose the same 3 and tied."
+        provenance={compare.provenance}
+        table={<DataTable caption="Daily score of both models" head={["Day", "Period", "Price model", "Price + sentiment", "Better that day"]} rows={daily.map((d) => [date(d.date), d.period === "final_test" ? "Unseen test" : "Development", num(d.price, 2), num(d.news, 2), d.price > d.news + 1e-9 ? "Price model" : d.news > d.price + 1e-9 ? "Price + sentiment" : "Same"])} />}
       >
-        <DrawdownChart points={bt.drawdown} bands={bands} asOf={ctx.asOf} />
+        <ScoreChart daily={daily} />
       </ChartPanel>
 
-
-      {/* Per-rebalance effect + metrics */}
-      <ChartPanel
-        id="excess"
-        className="col-span-12 xl:col-span-6"
-        title="Effect per rebalance"
-        description={
-          <>
-            Holding-period return of Quant+NLP minus Quant-only. News helped in{" "}
-            <span className="num font-medium text-foreground">
-              {int(wins)} of {int(total)}
-            </span>{" "}
-            rebalances ({pct(total ? wins / total : null, 0)}). Select a bar to see the rank movers at that date.
-          </>
-        }
-        provenance={provenance}
-        legend={
-          <Legend
-            items={[
-              { key: "pos", label: "News helped (+)", marker: <SwatchKey color="var(--pos)" /> },
-              { key: "neg", label: "News hurt (−)", marker: <SwatchKey color="var(--neg)" /> },
-            ]}
-          />
-        }
-        table={<ExcessTable rows={excess} asOf={ctx.asOf} />}
-      >
-        <ExcessBars rows={excess} asOf={ctx.asOf} />
-      </ChartPanel>
       <Panel
-        id="metrics"
-        title="Metrics"
-        description="News effect = Quant+NLP − Quant-only, with a 95% CI. Bold when the interval excludes zero."
-        provenance={provenance}
-        className="col-span-12 xl:col-span-6"
-        footnote={
-          <>
-            CIs from a paired block bootstrap over rebalances ({int(bt.bootstrap.resamples)} resamples, blocks of {bt.bootstrap.blockLength}, seed {bt.bootstrap.seed}). Returns are before
-            transaction costs.
-          </>
-        }
+        id="head-to-head"
+        title="Head to head"
+        description="The model was chosen on the development days; the unseen days were scored once, afterwards."
+        provenance={compare.provenance}
+        footnote={`Price + sentiment learns from past prices plus ${features.length} measures of news tone: ${features.join(", ").toLowerCase()}. ${int(dates.length)} days in all. Neither model is a trading signal.`}
       >
-        <MetricsTable bt={bt} />
+        <CompareScores periods={periods} />
       </Panel>
-      {/* Rank movers */}
-      <Panel
-        id="rank-movers"
-        className="col-span-12 scroll-mt-20"
-        title={`Rank movers at ${date(ctx.asOf)}`}
-        description={
-          asOfInPeriod
-            ? "Stocks whose rank changed most when news features were added, among names near the portfolio cut-off. Expand a row for its driver articles."
-            : `Stocks whose rank changed most when news features were added. This as-of date is outside ${periodLabel.toLowerCase()}; change it in the top bar or select a bar above.`
-        }
-        provenance={moversProv}
-      >
-        {movers.length ? (
-          <RankMoversTable movers={movers} asOf={ctx.asOf} />
-        ) : (
-          <p className="text-body text-muted-foreground">No stock near the cut-off changed rank at this date.</p>
-        )}
-      </Panel>
-    </div>
-  );
-}
 
-function ComparisonSkeleton() {
-  return (
-    <div className="grid grid-cols-12 gap-6" aria-busy="true" aria-label="Loading the comparison">
-      <div className="col-span-12 rounded-lg border border-border bg-surface-1 p-6">
-        <SkeletonBlock className="h-8 w-3/4" />
-        <SkeletonBlock className="mt-3 h-8 w-1/2" />
-        <SkeletonBlock className="mt-6 h-10 w-full max-w-[640px]" />
-      </div>
-      <PanelSkeleton className="col-span-12" height={300} />
-      <PanelSkeleton className="col-span-12" height={200} />
-      <PanelSkeleton className="col-span-12 xl:col-span-6" height={220} />
-      <PanelSkeleton className="col-span-12 xl:col-span-6" height={320} />
+      {ranker && (
+        <Panel
+          id="versions"
+          title="Lighter versions we also tried"
+          description="Instead of all six tone measures at once, adding them one by one. None beat the price model by the rule fixed in advance."
+          provenance={{ kind: "real", note: "Real walk-forward experiments, read from their saved summaries.", sources: ["data/processed/ranking/*/summary.json"] }}
+        >
+          <More label="Show the versions, M0 to M6">
+            <AblationRun run={ranker} />
+          </More>
+        </Panel>
+      )}
+
+      <Panel id="coming" title="Coming next: the LLM models" description="Two more models join this page once the LLM has processed the news. Their slots are ready.">
+        <div className="grid gap-4 md:grid-cols-2">
+          {(["analysis", "newsOnly"] as const).map((k) => (
+            <div key={k} className="grid gap-2.5 rounded-lg border border-dashed border-border-strong p-4">
+              <div className="flex items-center gap-2 text-dense font-semibold text-foreground"><Hourglass className="size-4 text-muted-foreground" aria-hidden />{MODELS[k].label}</div>
+              <InputChips inputs={MODELS[k].inputs} />
+              <p className="text-dense text-muted-foreground">{MODELS[k].about}</p>
+              <p className="text-caption text-muted-foreground">{k === "analysis" ? "Answers: do news events add what prices miss?" : "Answers: how much does the news know on its own?"}</p>
+            </div>
+          ))}
+        </div>
+        <Link href="/news-analysis?view=events" className="mt-4 inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">
+          Preview the events these models will learn from <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      </Panel>
     </div>
   );
 }

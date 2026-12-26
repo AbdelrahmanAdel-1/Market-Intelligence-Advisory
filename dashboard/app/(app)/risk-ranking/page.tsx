@@ -1,15 +1,21 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
+import { ArrowRight } from "lucide-react";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
+import { Segmented } from "@/components/data/segmented";
 import { PanelSkeleton } from "@/components/data/states";
+import { ModelIcon, PendingModel } from "@/components/models/model-parts";
+import { CompareTable } from "@/components/risk-ranking/compare";
 import { DateControls, pickDate } from "@/components/risk-ranking/date-controls";
 import { LIGHTS, RiskLightTag } from "@/components/risk-ranking/risk-light";
 import { RiskTable } from "@/components/risk-ranking/risk-table";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
-import { getRiskDay, getRiskSummary, listCompanies } from "@/lib/data";
+import { getModelCompare, getModelCompareDay, getNewsContext, getRiskDay, getRiskSummary, listCompanies } from "@/lib/data";
 import type { RiskLight, RiskSummary } from "@/lib/data";
 import { date, num, pct, session } from "@/lib/format";
+import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Risk ranking" };
 
@@ -21,23 +27,60 @@ export default function RiskRankingPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="Risk ranking"
-        description="Which of the 15 POC companies are likely to be the most volatile over the next 20 sessions, from the riskiest to the calmest. It uses past prices only. A high rank means large moves up or down, not a forecast of losses. This page has its own date; the controls in the top bar do not change it."
+        description="Which of the 15 companies are likely to move the most over the next 20 sessions, riskiest first. A high rank means big moves up or down, not a forecast of losses."
       />
       <Suspense fallback={<PanelSkeleton height={620} />}>
-        <RiskRanking searchParams={searchParams} />
+        <Switchable searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function RiskRanking({ searchParams }: { searchParams: Promise<SearchParams> }) {
+async function Switchable({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
+  const model = modelFromParam(params.model);
+  const keepDate: Record<string, string> = typeof params.date === "string" ? { date: params.date } : {};
+  const href = (m: ModelKey) => {
+    const p = MODEL_PARAM[m];
+    const q = new URLSearchParams(p ? { ...keepDate, model: p } : keepDate).toString();
+    return q ? `/risk-ranking?${q}` : "/risk-ranking";
+  };
+  return (
+    <>
+      <div className="mb-6 grid gap-2">
+        <Segmented
+          label="Choose a model"
+          value={model}
+          className="grid grid-cols-1 sm:grid-cols-2 sm:w-full xl:grid-cols-4"
+          options={MODEL_ORDER.map((k) => ({
+            value: k,
+            label: MODELS[k].short,
+            hint: MODELS[k].hint,
+            href: href(k),
+            icon: <ModelIcon model={k} />,
+            badge: MODELS[k].status === "waiting" ? "Soon" : undefined,
+          }))}
+        />
+        <Link href="/model-comparison" className="inline-flex items-center gap-1 justify-self-end text-dense font-medium text-link hover:underline">
+          Which model ranks best? <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      </div>
+      {model === "sentiment" ? <SentimentModel params={params} /> : model === "price" ? <PriceModel params={params} /> : <PendingModel model={model} />}
+    </>
+  );
+}
+
+async function PriceModel({ params }: { params: SearchParams }) {
   const summary = await getRiskSummary();
   if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;
 
   const { dates, horizonSessions } = summary.data;
   const { wanted, index, current } = pickDate(params.date, dates);
-  const [day, companies] = await Promise.all([getRiskDay(current), listCompanies().then((e) => e.data, () => [])]);
+  const [day, companies, news] = await Promise.all([
+    getRiskDay(current),
+    listCompanies().then((e) => e.data, () => []),
+    getNewsContext(current).then((r) => (r.ok ? r.data.companies : null), () => null),
+  ]);
   if (!day.ok) return <RiskUnavailable problem={day.problem} />;
   const names = Object.fromEntries(companies.map((c) => [c.ticker, c.nameEn ?? null]));
   const { rows } = day.data;
@@ -50,12 +93,47 @@ async function RiskRanking({ searchParams }: { searchParams: Promise<SearchParam
         description={wanted && wanted !== current ? `${date(wanted)} has no ranking, so the nearest session is shown.` : `Ranked after the close, for the ${horizonSessions} sessions that follow.`}
         provenance={day.provenance}
         actions={<DateControls path="/risk-ranking" dates={dates} index={index} />}
-        footnote="Daily volatility: how much the price typically moves in a day, up or down, over the last 20 sessions. Peer median: the middle value of the 15 companies that day. Actual rank and largest fall were known only 20 sessions later; the model never saw them."
+        footnote="Daily volatility: how much the price typically moves in a day over the last 20 sessions. Actual rank and largest fall were known only 20 sessions later; the model never saw them. The news column is context only and does not change the ranking; events marked * are illustrative until the LLM output is loaded."
       >
-        <RiskTable date={current} rows={rows} names={names} outcomeKnown={rows.some((r) => r.actualRank != null)} horizon={horizonSessions} />
+        <RiskTable date={current} rows={rows} names={names} outcomeKnown={rows.some((r) => r.actualRank != null)} horizon={horizonSessions} news={news} />
       </Panel>
       <Reliability summary={summary.data} />
     </div>
+  );
+}
+
+async function SentimentModel({ params }: { params: SearchParams }) {
+  const compare = await getModelCompare();
+  if (!compare.ok) return <RiskUnavailable problem={compare.problem} />;
+  const { dates, periods, features } = compare.data;
+  const { wanted, index, current } = pickDate(params.date, dates);
+  const [day, companies, news] = await Promise.all([
+    getModelCompareDay(current),
+    listCompanies().then((e) => e.data, () => []),
+    getNewsContext(current).then((r) => (r.ok ? r.data.companies : null), () => null),
+  ]);
+  if (!day.ok) return <RiskUnavailable problem={day.problem} />;
+  const names = Object.fromEntries(companies.map((c) => [c.ticker, c.nameEn ?? null]));
+  const moved = day.data.rows.filter((r) => r.rank !== r.priceRank).length;
+  const period = periods.find((p) => p.key === day.data.rows[0]?.period);
+
+  return (
+    <Panel
+      id="sentiment-model-day"
+      title={session(current)}
+      description={
+        wanted && wanted !== current
+          ? `${date(wanted)} is not one of the ${dates.length} test days, so the nearest one is shown.`
+          : moved
+            ? `Adding the news tone moved ${moved} of 15 companies on this day.`
+            : "Adding the news tone changed nothing on this day: same order as the price model."
+      }
+      provenance={compare.provenance}
+      actions={<DateControls path="/risk-ranking" dates={dates} index={index} keep={{ model: "sentiment" }} />}
+      footnote={`Tested on ${dates.length} days whose outcome is known (${period ? period.label.toLowerCase() : "test"} period shown). Learns from past prices plus ${features.length} measures of news tone: ${features.join(", ").toLowerCase()}.`}
+    >
+      <CompareTable day={day.data} names={names} news={news} />
+    </Panel>
   );
 }
 

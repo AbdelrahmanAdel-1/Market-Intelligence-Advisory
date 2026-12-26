@@ -1,7 +1,8 @@
 import Link from "next/link";
-import type { RiskRow } from "@/lib/data/schemas";
+import type { NewsContext, RiskRow } from "@/lib/data/schemas";
 import { DASH, pct } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { NewsCell } from "./news-cell";
 import { RiskLightTag } from "./risk-light";
 
 const thBase = "px-3 py-2 text-caption font-medium whitespace-nowrap text-muted-foreground";
@@ -9,10 +10,10 @@ const th = `${thBase} text-left`;
 const thRight = `${thBase} text-right`; // not cn(): it would drop text-caption as a conflict with text-right
 const td = "px-3 py-2.5 align-middle";
 
-export function RiskTable({ date, rows, names, outcomeKnown, horizon }: { date: string; rows: RiskRow[]; names: Record<string, string | null>; outcomeKnown: boolean; horizon: number }) {
+export function RiskTable({ date, rows, names, outcomeKnown, horizon, news }: { date: string; rows: RiskRow[]; names: Record<string, string | null>; outcomeKnown: boolean; horizon: number; news?: NewsContext["companies"] | null }) {
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Risk ranking table">
-      <table className="w-full min-w-[900px] border-collapse text-body">
+      <table className="w-full min-w-[1120px] border-collapse text-body">
         <caption className="sr-only">Companies from the most volatile to the calmest expected over the next {horizon} sessions</caption>
         <thead className="border-b border-border">
           <tr>
@@ -23,6 +24,11 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon }: { date: 
             <th scope="col" className={thRight} title="Standard deviation of daily returns over the last 20 sessions: how much the price typically moves in a day">
               Daily volatility
             </th>
+            {news && (
+              <th scope="col" className={`${th} border-l border-border`} title="Context only: the news did not change the ranking">
+                News, last 5 sessions
+              </th>
+            )}
             <th scope="col" className={`${thRight} border-l border-border`}>Actual rank later</th>
             <th scope="col" className={thRight}>Largest fall later</th>
           </tr>
@@ -50,6 +56,7 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon }: { date: 
                 </Link>
               </td>
               <td className={cn(td, "num text-right")}>{r.dailyMove20 == null ? DASH : `±${pct(r.dailyMove20)}`}</td>
+              {news && <td className={cn(td, "min-w-[220px] border-l border-border")}><NewsCell ticker={r.ticker} context={news[r.ticker]} /></td>}
               <td className={cn(td, "num border-l border-border text-right")}>{r.actualRank ?? DASH}</td>
               <td className={cn(td, "num text-right")}>{r.largestFall == null ? DASH : pct(-r.largestFall)}</td>
             </tr>

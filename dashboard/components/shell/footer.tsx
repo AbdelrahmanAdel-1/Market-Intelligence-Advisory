@@ -25,9 +25,6 @@ export function Footer() {
         <span className="font-medium text-text-2">NexaForge team</span>
       </p>
       <nav aria-label="Footer" className="flex gap-4">
-        <Link href="/methodology" className="hover:text-foreground">
-          Methodology
-        </Link>
         <Link href="/data-universe" className="hover:text-foreground">
           Data notes
         </Link>

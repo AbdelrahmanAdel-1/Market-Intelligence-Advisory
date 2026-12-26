@@ -1,5 +1,4 @@
 import {
-  BookOpen,
   Bell,
   Building2,
   Database,
@@ -10,6 +9,7 @@ import {
   type LucideIcon,
   Microscope,
   Newspaper,
+  Radar,
   Settings,
   ShieldCheck,
   Star,
@@ -19,8 +19,6 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Core pages of the research defense. */
-  core?: boolean;
 }
 
 export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
@@ -28,9 +26,10 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Research",
     items: [
       { href: "/", label: "Overview", icon: LayoutDashboard },
-      { href: "/risk-ranking", label: "Risk ranking", icon: Gauge, core: true },
-      { href: "/model-comparison", label: "Model comparison", icon: GitCompare, core: true },
-      { href: "/explainability", label: "Explainability", icon: Microscope, core: true },
+      { href: "/risk-ranking", label: "Risk ranking", icon: Gauge },
+      { href: "/news-analysis", label: "News analysis", icon: Radar },
+      { href: "/model-comparison", label: "Model comparison", icon: GitCompare },
+      { href: "/explainability", label: "Explainability", icon: Microscope },
       { href: "/rankings", label: "Rankings", icon: ListOrdered },
     ],
   },
@@ -46,7 +45,6 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/nlp-quality", label: "NLP quality", icon: ShieldCheck },
       { href: "/data-universe", label: "Data & universe", icon: Database },
-      { href: "/methodology", label: "Methodology", icon: BookOpen },
     ],
   },
 ];
