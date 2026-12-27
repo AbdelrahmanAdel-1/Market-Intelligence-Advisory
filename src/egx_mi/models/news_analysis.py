@@ -3,9 +3,9 @@
 Offline batch over the POC window. It joins, on canonical company_id and trade date:
 * REAL: the frozen risk ranker's daily ranks (risk_daily), Laya article sentiment, the POC
   articles (headline, link, source), and the residual diagnostic (news_residuals summary).
-* ILLUSTRATIVE until the real JAIS output arrives: the LLM event output
-  (data/interim/llm_events/illustrative_v1.jsonl). Pass --llm-path to use the real file; its
-  provenance is then read from the records (``provenance.kind``), never assumed.
+* REAL: the JAIS event output (data/interim/llm_events/jais_v1.jsonl, made from the delivered file by
+  ``python -m egx_mi.nlp.events.import_jais``). --llm-path can point at another file in the same contract (for
+  example the illustrative one); provenance is read from the records (``provenance.kind``), never assumed.
 
 Laya's file numbers articles differently from this database, so articles are joined on URL and
 the database article id is used everywhere.
@@ -40,7 +40,7 @@ from egx_mi.features.sentiment_features import PROBABILITY_COLUMNS
 from egx_mi.nlp.events.llm_schema import EVENT_LABELS, EVENT_STATUSES, EVENT_TYPES
 
 MODEL_LABEL = "news_analysis_layer"
-LLM_PATH = ROOT / "data" / "interim" / "llm_events" / "illustrative_v1.jsonl"
+LLM_PATH = ROOT / "data" / "interim" / "llm_events" / "jais_v1.jsonl"
 RESIDUALS_DIR = ROOT / "data" / "processed" / "nlp" / "news_residuals_v2"
 PENDING_LIST = 40
 
@@ -183,13 +183,18 @@ def events_section(rows: pd.DataFrame, agreement: pd.DataFrame, articles: pd.Dat
 
 
 def company_detail(ticker: str, company: str, frame: pd.DataFrame, daily_events: pd.DataFrame,
-                   links: pd.DataFrame, rows: pd.DataFrame, llm_view: pd.DataFrame, agreement: pd.DataFrame) -> dict:
+                   links: pd.DataFrame, rows: pd.DataFrame, llm_view: pd.DataFrame, agreement: pd.DataFrame,
+                   shown: pd.DataFrame | None = None, decisions: dict[str, str] | None = None) -> dict:
+    """``rows``: the approved event rows behind every number. ``shown``: all event rows, listed under each headline
+    with the article's Evaluation Layer decision, so a held article's events are visible but marked as unused."""
+    shown = rows if shown is None else shown
+    decisions = decisions or {}
     days = frame[frame["instrument"] == ticker].merge(
         daily_events[daily_events["company_id"] == company], on=["company_id", "trade_date"], how="left")
     mine = links[links["company_id"] == company].sort_values("trade_date", ascending=False)
     my_events = rows[rows["company_id"] == company]
-    by_article = {a: g for a, g in my_events.groupby("article_id")}
-    view = llm_view[llm_view["company_id"] == company].set_index("article_id")["llm_polarity"].to_dict()
+    by_article = {a: g for a, g in shown[shown["company_id"] == company].groupby("article_id")}
+    view = article_company_view(shown[shown["company_id"] == company]).set_index("article_id")["llm_polarity"].to_dict()
     calm = days[(days["pred_rank"] >= nr.CALM_RANK) & days["actual_rank_1"].notna()]
     calm_news = calm["news_class"] != "none"
     return {
@@ -204,7 +209,7 @@ def company_detail(ticker: str, company: str, frame: pd.DataFrame, daily_events:
             "url": a.url, "laya": {"label": a.predicted_sentiment, "positive": a.sentiment_positive_probability,
                                    "neutral": a.sentiment_neutral_probability,
                                    "negative": a.sentiment_negative_probability},
-            "llmPolarity": view.get(a.article_id),
+            "llmPolarity": view.get(a.article_id), "decision": decisions.get(a.article_id),
             "events": event_view(by_article[a.article_id]) if a.article_id in by_article else []}
             for a in mine.itertuples()],
         "profile": {
@@ -517,8 +522,9 @@ def screening_section(news: pd.DataFrame, frame: pd.DataFrame) -> dict:
 
 
 def guardrail_section(tickers: dict[str, str], names: dict[str, dict],
-                      out: Path = gr.OUT_DIR) -> tuple[dict | None, list[dict]]:
-    """The saved Evaluation Layer run (egx_mi.evaluation.guardrail_run) and the article feed built from it."""
+                      out: Path = gr.SUMMARY_DIR) -> tuple[dict | None, list[dict]]:
+    """The saved Evaluation Layer run (egx_mi.evaluation.guardrail_run.SUMMARY_DIR: v1.9 on the JAIS events and
+    Laya) and the article feed built from it. Only the guardrails and feed sections use it; the rankings don't."""
     if not (out / "run" / "run_manifest.json").exists():
         return None, []
     summary, feed = gr.summarise(tickers, out)
@@ -526,6 +532,34 @@ def guardrail_section(tickers: dict[str, str], names: dict[str, dict],
     for c in summary["companies"]:
         c |= names.get(ids[c["ticker"]], {"nameEn": None, "nameAr": None})
     return summary, feed
+
+
+def event_scope(records: list[dict], every: pd.DataFrame, shown: pd.DataFrame, used: pd.DataFrame,
+                decisions: dict[str, str], kind: str, path: Path) -> dict:
+    """How much of the LLM output the numbers rest on, in articles and event-company records."""
+    with_events = set(shown["article_id"])
+    return {
+        "kind": kind, "source": path.name, "model": records[0].get("model_name") if records else None,
+        "articles": len(records), "articlesWithEvents": int(sum(bool(r["events"]) for r in records)),
+        "records": int(len(every)), "recordsOnCompanies": int(len(shown)),
+        "usedArticles": int(used["article_id"].nunique()), "usedRecords": int(len(used)),
+        "heldArticlesWithEvents": int(sum(decisions.get(a) not in (None, "PASS") for a in with_events)),
+        "approvedOnly": bool(decisions),
+    }
+
+
+def llm_file_match(records: list[dict], out: Path = gr.SUMMARY_DIR) -> dict | None:
+    """Does the loaded LLM file hold the same events the run checked? Compared per article on the companies each
+    one names; needs the records' own source ids (``provenance.source_article_id``), which the importer keeps."""
+    source = [r.get("provenance", {}).get("source_article_id") for r in records]
+    if None in source:
+        return None
+    run, decision = gr.run_event_companies(out), gr.run_decisions(out)
+    same = [{c["company_id"] for e in r["events"] for c in e["affected_companies"]} == run.get(s, set())
+            for r, s in zip(records, source, strict=True)]
+    passed = [d == "PASS" for d in (decision.get(s) for s in source)]
+    return {"articles": len(records), "same": int(sum(same)),
+            "approved": int(sum(passed)), "approvedSame": int(sum(s and p for s, p in zip(same, passed, strict=True)))}
 
 
 def build(llm_path: Path = LLM_PATH, residuals_dir: Path = RESIDUALS_DIR) -> dict:
@@ -539,8 +573,15 @@ def build(llm_path: Path = LLM_PATH, residuals_dir: Path = RESIDUALS_DIR) -> dic
     links = links[links["company_id"].isin(tickers)]
 
     records, llm_kind = load_llm(llm_path)
-    rows = event_company_rows(records, articles[["article_id", "trade_date"]])
-    rows = rows[rows["company_id"].isin(tickers)].reset_index(drop=True)
+    every = event_company_rows(records, articles[["article_id", "trade_date"]])
+    shown = every[every["company_id"].isin(tickers)].reset_index(drop=True)
+    quality, feed = guardrail_section(tickers, names)
+    decisions = {r["id"]: r["decision"] for r in feed}
+    # Data rule: only articles the Evaluation Layer approved (PASS) feed any number. Without a run, all rows count.
+    rows = shown[shown["article_id"].map(decisions).eq("PASS")].reset_index(drop=True) if decisions else shown
+    scope = event_scope(records, every, shown, rows, decisions, llm_kind, llm_path)
+    if quality is not None:
+        quality["run"]["llmFile"] = llm_file_match(records)
     from egx_mi.models.risk_daily import build_daily_frame
     from egx_mi.models.risk_ranker_final_test import FINAL_LAST_PRICE
     full, _, _ = build_daily_frame(FINAL_LAST_PRICE)
@@ -563,7 +604,7 @@ def build(llm_path: Path = LLM_PATH, residuals_dir: Path = RESIDUALS_DIR) -> dic
     for company, ticker in sorted(tickers.items(), key=lambda kv: kv[1]):
         agree = agreement_table(laya_pairs[laya_pairs["company_id"] == company],
                                 llm_view[llm_view["company_id"] == company])
-        detail = company_detail(ticker, company, frame, daily_events, links, rows, llm_view, agree)
+        detail = company_detail(ticker, company, frame, daily_events, links, rows, llm_view, agree, shown, decisions)
         details[ticker] = detail
         p = detail["profile"]
         companies.append({"ticker": ticker, "companyId": company, **names.get(company, {"nameEn": None, "nameAr": None}),
@@ -571,9 +612,9 @@ def build(llm_path: Path = LLM_PATH, residuals_dir: Path = RESIDUALS_DIR) -> dic
                           "negativeShare": p["negativeShare"], "pendingEvents": p["pendingEvents"],
                           "riskSignals": p["riskSignals"]})
     events = events_section(rows, agreement_table(laya_pairs, llm_view), articles, tickers)
-    events |= {"monthly": monthly_events(rows), "disagreements": disagreements(links, llm_view, rows, tickers)}
+    events |= {"monthly": monthly_events(rows), "disagreements": disagreements(links, llm_view, rows, tickers),
+               "scope": scope}
     pulse = pulse_section(articles, links, tickers) | {"coverage": coverage(links, tickers)}
-    quality, feed = guardrail_section(tickers, names)
     return {
         "llmProvenance": llm_kind, "llmSource": str(llm_path.relative_to(ROOT)) if llm_path.is_relative_to(ROOT) else str(llm_path),
         "dates": sorted(f"{d:%Y-%m-%d}" for d in frame["trade_date"].unique()),

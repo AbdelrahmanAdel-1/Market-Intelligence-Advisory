@@ -6,43 +6,54 @@ import { Panel } from "@/components/data/panel";
 import { PanelSkeleton } from "@/components/data/states";
 import { InShort, More, Term } from "@/components/news-analysis/ux";
 import { NewsUnavailable } from "@/components/news-analysis/parts";
-import { CompanyQuality, ConfidenceBars, DecisionStrip, ExampleList, GuardrailList, HeldList, MonthlyQuality } from "@/components/nlp-quality/guardrail-parts";
+import { Pagination } from "@/components/news/news-feed";
+import { flagLookup } from "@/components/news/poc-feed";
+import { CompanyQuality, ConfidenceBars, DecisionStrip, ExampleList, GuardrailList, HeldFilters, HeldList, MonthlyQuality } from "@/components/nlp-quality/guardrail-parts";
 import { getGuardrails } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { int, num, pct } from "@/lib/format";
 
 export const metadata: Metadata = { title: "NLP quality" };
 
+type SearchParams = Record<string, string | string[] | undefined>;
+const HELD_PAGE = 20;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
 const HEADER: Provenance = {
   kind: "real",
-  note: "Real run of the Evaluation Layer (guardrails G1–G8, v1.9) on the 1,803 POC articles and Laya's sentiment for each.",
-  sources: ["Evaluation Layer v1.9", "Laya output", "PostgreSQL"],
+  note: "Evaluation Layer v1.9 on the JAIS event output and Laya's sentiment for the 1,803 POC articles. The saved run is imported as it is, not re-run.",
+  sources: ["Evaluation Layer v1.9", "JAIS event output", "Laya output", "PostgreSQL"],
 };
 
-export default function NlpQualityPage() {
+export default function NlpQualityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
       <PageHeader
         title="NLP quality"
-        description="Can the NLP output be trusted? Before any article can feed the ranking it goes through eight checks, called guardrails. Each article ends as Pass, Review or Reject."
+        description="Can the NLP output be trusted? Every article goes through eight checks, called guardrails, on Laya's sentiment and the LLM's events. Each article ends as Pass, Review or Reject."
         provenance={HEADER}
       />
       <Suspense fallback={<PanelSkeleton height={520} />}>
-        <Quality />
+        <Quality searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Quality() {
-  const result = await getGuardrails();
+async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const [result, params] = await Promise.all([getGuardrails(), searchParams]);
   if (!result.ok) return <NewsUnavailable problem={result.problem} />;
   const { data: q, provenance } = result;
   const total = q.units.total;
   const all = q.guardrails.flatMap((g) => g.findings.map((f) => ({ ...f, guardrail: g.id })));
-  const holds = all.filter((f) => f.holds);
-  const notes = all.filter((f) => !f.holds);
-  const heldCount = (q.decisions.REVIEW ?? 0) + (q.decisions.REJECT ?? 0);
+  const holds = all.filter((f) => f.holds).sort((a, b) => b.count - a.count);
+  const notes = all.filter((f) => !f.holds).sort((a, b) => b.count - a.count);
+  const pass = q.decisions.PASS ?? 0;
+  const review = q.decisions.REVIEW ?? 0;
+  const reject = q.decisions.REJECT ?? 0;
+  const off = q.guardrails.filter((g) => g.role === "disabled");
+  const disagree = total - q.laya.methodsAgree;
+  const info = flagLookup(q.guardrails);
   const list = (items: typeof all) =>
     items.map((n, i) => (
       <span key={n.code}>
@@ -50,72 +61,101 @@ async function Quality() {
         {int(n.count)} × “{n.label}” ({n.guardrail})
       </span>
     ));
-  const waiting = q.guardrails.filter((g) => g.appliesTo === "events").map((g) => `${g.id} ${g.name.toLowerCase()}`);
-  const off = q.guardrails.filter((g) => g.role === "disabled");
-  const disagree = total - q.laya.methodsAgree;
+
+  // Held list: filtered and paged on the server, so 887 articles never reach the browser at once.
+  const group = ["noEvent", "problem"].includes(one(params.group)) ? one(params.group) : "";
+  const reason = holds.some((h) => h.code === one(params.reason)) ? one(params.reason) : "";
+  const filtered = q.held.filter((h) => (!group || h.reviewGroup === group) && (!reason || h.codes.includes(reason)));
+  const pages = Math.max(1, Math.ceil(filtered.length / HELD_PAGE));
+  const page = Math.min(pages, Math.max(1, Number.parseInt(one(params.page), 10) || 1));
+  const shown = filtered.slice((page - 1) * HELD_PAGE, page * HELD_PAGE);
+  const match = q.run.llmFile;
 
   return (
     <div className="grid gap-6">
+      <p className="-mt-2 text-caption text-muted-foreground">
+        Run <span className="num font-medium text-text-2">{q.run.runId}</span> · {q.run.configVersion}
+        {q.run.eventModel ? <> · events from {q.run.eventModel}</> : null}
+      </p>
+
       <InShort
         items={[
           <>
             <strong>
-              {int(q.decisions.PASS ?? 0)} of {int(total)} articles passed
+              {int(pass)} of {int(total)} articles passed
             </strong>{" "}
-            ({int(q.decisions.REVIEW ?? 0)} held for review, {int(q.decisions.REJECT ?? 0)} rejected),{" "}
-            {heldCount ? <>so {int(q.level2)} are cleared for the features and the held ones wait until they are fixed.</> : <>so all {int(q.level2)} can feed the features.</>}
+            and are approved for the next NLP stage ({int(q.level2)} event-company records). {int(review)} are held for review{reject ? `, ${int(reject)} rejected` : ", none rejected"}.
           </>,
-          ...(holds.length
-            ? [
-                <>
-                  Why articles were held: {list(holds)}.{" "}
-                  <a href="#held" className="font-medium text-link hover:underline">
-                    See them
-                  </a>
-                </>,
-              ]
-            : []),
-          <>{notes.length ? <>Some articles carry a note that never blocks them: {list(notes)}.</> : "No guardrail raised a note."}</>,
           <>
-            The event checks ({waiting.join(", ")}) are waiting for the real LLM output.{off.length ? ` ${off.map((g) => g.id).join(", ")} (${off.map((g) => g.name.toLowerCase()).join(", ")}) is switched off for the POC.` : ""}
+            Of the {int(review)} held: {int(q.reviewGroups.noEvent)} have no event and the run cannot confirm the LLM finished them; {int(q.reviewGroups.problem)} have a problem a check found.{" "}
+            <a href="#held" className="font-medium text-link hover:underline">
+              See them
+            </a>
+          </>,
+          ...(holds.length ? [<>Most common reasons: {list(holds.slice(0, 4))}.</>] : []),
+          <>
+            {notes.length ? <>Notes never block an article; the most common: {list(notes.slice(0, 3))}.</> : "No guardrail raised a note."}
+            {off.length ? ` ${off.map((g) => g.id).join(", ")} (${off.map((g) => g.name.toLowerCase()).join(", ")}) is switched off for the POC.` : ""}
           </>,
         ]}
         note={
           <>
-            Guardrails check that the output is complete, well-formed, consistent and on time. They do not say whether Laya&apos;s label is <em>right</em>: that needs a set of articles labelled by people.
+            Guardrails check that the output is complete, well-formed, consistent and on time. They do not say whether Laya&apos;s label or the LLM&apos;s event is <em>right</em>: that needs a set of articles labelled by people.
           </>
         }
       />
 
-      <DecisionStrip decisions={q.decisions} level2={q.level2} />
+      <DecisionStrip decisions={q.decisions} level2={q.level2} level2Articles={q.level2Articles} reviewGroups={q.reviewGroups} total={total} />
 
-      {q.held.length > 0 && (
-        <Panel
-          id="held"
-          title={`Held for review (${int(q.held.length)})`}
-          description={
-            <>
-              These articles were published after that day&apos;s market close (13:30 during Ramadan) but before the 14:30 cut-off, so they were mapped to a session that had already ended. Counting them there would let news
-              explain prices it could not have affected. In the layer&apos;s correction loop, {q.held[0].fixedBy ?? "the step that produced the error"} recomputes the session date with that day&apos;s real close, then the article is checked again
-              {q.maxCorrectionAttempts ? <>; after {int(q.maxCorrectionAttempts)} failed attempts it becomes Reject</> : null}.
-            </>
-          }
-          provenance={provenance}
-          footnote="The price + sentiment model elsewhere in the app was trained before Evaluation Layer v1.9, on all 1,803 articles, so these were included there."
-        >
-          <HeldList held={q.held.slice(0, 3)} />
-          {q.held.length > 3 && (
-            <More label={`Show all ${int(q.held.length)}`} className="mt-2">
-              <HeldList held={q.held.slice(3)} />
-            </More>
-          )}
-        </Panel>
-      )}
+      <Panel
+        id="held"
+        title={`Held for review (${int(q.held.length)})`}
+        description={
+          <>
+            Each article shows why it was held and which step fixes it. In the layer&apos;s correction loop the step that produced the problem redoes its part, then the article is checked again
+            {q.maxCorrectionAttempts ? <>; after {int(q.maxCorrectionAttempts)} failed attempts it becomes Reject</> : null}. Until then it is not used.
+          </>
+        }
+        provenance={provenance}
+        footnote={
+          <Link href="/news?decision=REVIEW" className="font-medium text-link hover:underline">
+            Read the held articles in the news feed
+          </Link>
+        }
+      >
+        {q.held.length ? (
+          <>
+            <HeldFilters
+              group={group}
+              reason={reason}
+              groups={[
+                { value: "", label: "All", count: q.held.length },
+                { value: "noEvent", label: "No event, unconfirmed", count: q.reviewGroups.noEvent },
+                { value: "problem", label: "Problem found", count: q.reviewGroups.problem },
+              ]}
+              reasons={holds.map((h) => ({ value: h.code, label: h.label, guardrail: h.guardrail, count: h.count }))}
+              href={(patch) => `/nlp-quality${toQuery({ group, reason, ...patch })}#held`}
+            />
+            <p className="mt-3 text-caption text-muted-foreground" role="status">
+              {filtered.length === q.held.length ? `${int(filtered.length)} articles` : `${int(filtered.length)} of ${int(q.held.length)} articles`}, newest first
+              {pages > 1 ? ` · page ${page} of ${pages}` : ""}
+            </p>
+            <HeldList held={shown} info={info} />
+            {pages > 1 && (
+              <div className="mt-3">
+                <Pagination page={page} pages={pages} href={(p) => `/nlp-quality${toQuery({ group, reason, page: String(p) })}#held`} />
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="text-dense text-muted-foreground">No article was held.</p>
+        )}
+      </Panel>
 
       <Panel
         id="guardrails"
         title="The eight checks"
-        description="One row per guardrail: what it looks at, whether a failure can stop an article, and what it found in this run."
+        description="One row per guardrail: what it looks at, whether a failure can stop an article, and what it found in this run. Counted in articles."
         provenance={provenance}
       >
         <GuardrailList guardrails={q.guardrails} total={total} />
@@ -157,13 +197,8 @@ async function Quality() {
         <Panel
           id="disagree"
           title="When Laya's methods disagree"
-          description={`Long articles are scored in chunks. Laya combines them three ways and uses the length-weighted one. In ${int(disagree)} articles (${pct(disagree / total, 0)}) the three did not agree. G4 notes this and lets the article through.`}
+          description={`Long articles are scored in chunks. Laya combines them three ways and uses the length-weighted one. In ${int(disagree)} articles (${pct(disagree / total, 0)}) the three did not agree. G4 notes this; on its own it does not hold the article.`}
           provenance={provenance}
-          footnote={
-            <Link href="/news?flagged=1" className="font-medium text-link hover:underline">
-              See every article with a note in the news feed
-            </Link>
-          }
         >
           <ExampleList examples={q.examples.methods.slice(0, 5)} />
         </Panel>
@@ -173,9 +208,9 @@ async function Quality() {
         <CompanyQuality companies={q.companies} />
       </Panel>
 
-      <More label="Show more: notes by month, timing notes and run details">
+      <More label="Show more: pass and review by month, timing notes and run details">
         <div className="grid gap-6 xl:grid-cols-2">
-          <Panel id="monthly" title="By month" description="Articles per month by the session they count for. The darker part had a guardrail note." provenance={provenance}>
+          <Panel id="monthly" title="By month" description="Articles per month by the session they count for, split into Pass and Review." provenance={provenance}>
             <MonthlyQuality monthly={q.monthly} />
           </Panel>
           <Panel
@@ -184,7 +219,7 @@ async function Quality() {
             description={`Each article counts for the first EGX session it can affect: before ${q.run.sessionCutoff} Cairo time on a session day, that day; otherwise the next session. An article published after that session's own close is held (red); the others were mapped with a note.`}
             provenance={provenance}
           >
-            {q.examples.timing.length ? <ExampleList examples={q.examples.timing.slice(0, 6)} timing /> : <p className="text-dense text-muted-foreground">No timing notes.</p>}
+            {q.examples.timing.length ? <ExampleList examples={q.examples.timing.slice(0, 6)} timing info={info} /> : <p className="text-dense text-muted-foreground">No timing notes.</p>}
           </Panel>
           <Panel id="run" title="Run details" description="What the run used, for anyone checking it." provenance={provenance} className="xl:col-span-2">
             <dl className="grid gap-x-8 gap-y-2 text-dense sm:grid-cols-2">
@@ -192,7 +227,14 @@ async function Quality() {
                 ["Run id", q.run.runId],
                 ["Config", q.run.configVersion],
                 ["Output schema", `Unified guardrail output v${q.run.unifiedOutput} · contract ${q.run.schemaVersion}`],
-                ["Units checked", `${int(q.units.articles)} article-level (Laya) · ${int(q.units.eventUnits)} LLM event units`],
+                ["Counted in", `${int(q.units.articles)} articles (checked as ${int(q.units.reports ?? q.units.articles)} units: ${int(q.units.eventUnits)} LLM event-company units plus whole articles)`],
+                ["Event model", q.run.eventModel ?? "—"],
+                [
+                  "Loaded JAIS file",
+                  match
+                    ? `${int(match.approvedSame)} of ${int(match.approved)} approved articles have the same events as this run; ${int(match.articles - match.same)} held articles differ`
+                    : "—",
+                ],
                 ["Company names", `${int(q.run.aliases.usable_aliases)} names and tickers for ${q.run.aliases.companies} companies`],
                 ["Trading days", q.run.calendar],
                 ["Session cut-off", `${q.run.sessionCutoff} ${q.run.timezone}`],
@@ -206,13 +248,16 @@ async function Quality() {
                 </div>
               ))}
             </dl>
-            <p className="mt-4 text-caption text-muted-foreground">To run it again and reload the page:</p>
-            <pre className="mt-2 overflow-x-auto rounded-md bg-surface-2 p-3 text-[12px]">
-              python -X utf8 -m egx_mi.evaluation.guardrail_run{"\n"}python -X utf8 -m egx_mi.models.news_analysis
-            </pre>
+            <p className="mt-4 text-caption text-muted-foreground">The run was made by the Evaluation Layer team and is imported, not re-run. To reload this page from its files:</p>
+            <pre className="mt-2 overflow-x-auto rounded-md bg-surface-2 p-3 text-[12px]">python -X utf8 -m egx_mi.models.news_analysis</pre>
           </Panel>
         </div>
       </More>
     </div>
   );
+}
+
+function toQuery(values: Record<string, string>): string {
+  const qs = new URLSearchParams(Object.entries(values).filter(([, v]) => v)).toString();
+  return qs ? `?${qs}` : "";
 }

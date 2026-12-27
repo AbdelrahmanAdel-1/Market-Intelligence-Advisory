@@ -28,8 +28,8 @@ function Waiting({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The explanation page of a model that waits for the LLM output: the same panels as the live
- * models, each saying what it will show. No number is drawn until the real output exists.
+ * The explanation page of a model that is not trained yet: the same panels as the live
+ * models, each saying what it will show. No number is drawn until the model exists.
  */
 export function PendingExplain({ model }: { model: ModelKey }) {
   const m = MODELS[model];
@@ -39,7 +39,7 @@ export function PendingExplain({ model }: { model: ModelKey }) {
       <div className="col-span-12 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p className="inline-flex items-center gap-2 text-body text-text-2">
           <Hourglass className="size-4 text-muted-foreground" aria-hidden />
-          The {m.label.toLowerCase()} is waiting for the LLM&rsquo;s news output. Its explanation appears here, in the same form as the other models.
+          The {m.label.toLowerCase()} is not trained yet. Its news events are loaded; its explanation appears here after the experiment, in the same form as the other models.
         </p>
         <InputChips inputs={m.inputs} />
       </div>
@@ -71,9 +71,9 @@ export function PendingExplain({ model }: { model: ModelKey }) {
         <Waiting>
           One row per company with its rank, risk light and the push of each factor.{" "}
           <Link href="/news-analysis?view=events" className="font-medium text-link hover:underline">
-            Preview the news events
+            See the news events
           </Link>{" "}
-          the LLM extracts (illustrative until the real output arrives).
+          the JAIS LLM extracted, which this model will learn from.
         </Waiting>
       </Panel>
     </div>

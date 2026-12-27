@@ -40,7 +40,7 @@ export const MODELS: Record<ModelKey, ModelInfo> = {
 export const MODEL_ORDER: ModelKey[] = ["price", "sentiment", "analysis", "newsOnly"];
 
 export const INPUT_LABEL: Record<ModelInput, string> = { prices: "Prices", tone: "News tone", events: "News events" };
-export const STATUS_LABEL: Record<ModelStatus, string> = { live: "In use", tested: "Tested", waiting: "Waiting for LLM output" };
+export const STATUS_LABEL: Record<ModelStatus, string> = { live: "In use", tested: "Tested", waiting: "Not trained yet" };
 
 /** URL value → model; the old `news` value still opens the sentiment model. */
 export function modelFromParam(v: string | string[] | undefined): ModelKey {

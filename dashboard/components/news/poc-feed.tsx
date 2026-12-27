@@ -1,12 +1,24 @@
 import Link from "next/link";
 import { ExternalLink, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { PolarityTag } from "@/components/news-analysis/parts";
-import type { FeedItem } from "@/lib/data/schemas";
+import type { FeedItem, Guardrails } from "@/lib/data/schemas";
 import { cairoTime, pct, session } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** Plain names for the guardrail findings an article can carry. `holds`: it stops the article (REVIEW); the rest are notes. */
-export const FLAG_LABEL: Record<string, { label: string; guardrail: string; meaning: string; holds?: boolean }> = {
+export type FlagInfo = { label: string; guardrail: string; meaning: string; holds?: boolean };
+
+/**
+ * Plain names for the guardrail findings, from the run itself (each guardrail's findings carry their label, meaning
+ * and whether they hold an article), so a new code never shows as a raw id. FLAG_LABEL fills any gap.
+ */
+export function flagLookup(guardrails: Guardrails["guardrails"] | undefined): Record<string, FlagInfo> {
+  const out: Record<string, FlagInfo> = { ...FLAG_LABEL };
+  for (const g of guardrails ?? []) for (const f of g.findings) out[f.code] = { label: f.label, guardrail: g.id, meaning: f.meaning, holds: f.holds };
+  return out;
+}
+
+/** Fallback names for the guardrail findings an article can carry. `holds`: it stops the article (REVIEW); the rest are notes. */
+export const FLAG_LABEL: Record<string, FlagInfo> = {
   laya_aggregation_methods_disagree: {
     label: "Laya methods disagree",
     guardrail: "G4",
@@ -27,8 +39,8 @@ export const FLAG_LABEL: Record<string, { label: string; guardrail: string; mean
   },
 };
 
-export function FlagChip({ code }: { code: string }) {
-  const f = FLAG_LABEL[code] ?? { label: code, guardrail: "", meaning: "" };
+export function FlagChip({ code, info }: { code: string; info?: Record<string, FlagInfo> }) {
+  const f = (info ?? FLAG_LABEL)[code] ?? { label: code.replaceAll("_", " "), guardrail: "", meaning: "" };
   const Icon = f.holds ? ShieldX : ShieldAlert;
   return (
     <span
@@ -47,15 +59,35 @@ export function FlagChip({ code }: { code: string }) {
 
 export function DecisionChip({ decision }: { decision: FeedItem["decision"] }) {
   const map = {
-    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", title: "Passed every guardrail: allowed into the features" },
-    REVIEW: { icon: ShieldAlert, cls: "border-warn/40 bg-warn-bg text-warn", title: "Held for review: not used in the features" },
-    REJECT: { icon: ShieldX, cls: "border-neg/40 bg-neg-bg text-neg", title: "Rejected: never used" },
+    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", label: "Pass", title: "Passed the guardrails: approved for the next NLP stage" },
+    REVIEW: { icon: ShieldAlert, cls: "border-warn/40 bg-warn-bg text-warn", label: "Review", title: "Held for review: not used until it is fixed and passes" },
+    REJECT: { icon: ShieldX, cls: "border-neg/40 bg-neg-bg text-neg", label: "Reject", title: "Rejected: never used" },
   }[decision];
   return (
     <span title={map.title} className={cn("inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold", map.cls)}>
       <map.icon className="size-3" aria-hidden />
-      {decision}
+      {map.label}
     </span>
+  );
+}
+
+/** Why an article was held (each reason as a chip), then its notes folded into one chip so the row stays readable. */
+export function ArticleFlags({ flags, decision, info }: { flags: string[]; decision: FeedItem["decision"]; info: Record<string, FlagInfo> }) {
+  const holding = decision === "PASS" ? [] : flags.filter((f) => info[f]?.holds);
+  const notes = flags.filter((f) => !holding.includes(f));
+  const noteText = notes.map((f) => info[f]?.label ?? f.replaceAll("_", " ")).join(" · ");
+  return (
+    <>
+      {holding.map((f) => (
+        <FlagChip key={f} code={f} info={info} />
+      ))}
+      {notes.length > 0 && (
+        <span title={noteText} className="inline-flex h-6 items-center gap-1 rounded-md border border-border px-1.5 text-[11px] font-medium text-muted-foreground">
+          +{notes.length} {notes.length === 1 ? "note" : "notes"}
+          <span className="sr-only">: {noteText}</span>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -82,7 +114,7 @@ function ToneBar({ a }: { a: FeedItem }) {
   );
 }
 
-export function FeedArticle({ a, names }: { a: FeedItem; names: Record<string, string> }) {
+export function FeedArticle({ a, names, info = FLAG_LABEL }: { a: FeedItem; names: Record<string, string>; info?: Record<string, FlagInfo> }) {
   return (
     <article className="flex flex-col gap-2 py-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
@@ -129,9 +161,7 @@ export function FeedArticle({ a, names }: { a: FeedItem; names: Record<string, s
           <ToneBar a={a} />
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
-          {a.flags.map((f) => (
-            <FlagChip key={f} code={f} />
-          ))}
+          <ArticleFlags flags={a.flags} decision={a.decision} info={info} />
           <DecisionChip decision={a.decision} />
         </span>
       </div>

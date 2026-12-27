@@ -101,7 +101,7 @@ async function PriceModel({ params, metric }: { params: SearchParams; metric: Me
         description={wanted && wanted !== current ? `${date(wanted)} has no ranking, so the nearest session is shown.` : `Ranked after the close, for the ${horizonSessions} sessions that follow.`}
         provenance={day.provenance}
         actions={<DateControls path="/risk-ranking" dates={dates} index={index} keep={metricParam(metric)} />}
-        footnote="Daily volatility: how much the price typically moves in a day over the last 20 sessions. Actual rank and largest fall were known only 20 sessions later; the model never saw them. The news column is context only and does not change the ranking; events marked * are illustrative until the LLM output is loaded."
+        footnote="Daily volatility: how much the price typically moves in a day over the last 20 sessions. Actual rank and largest fall were known only 20 sessions later; the model never saw them. The news column is context only and does not change the ranking; its events come from the JAIS LLM, counting only articles the Evaluation Layer approved."
       >
         <div className="mb-4"><DayScore scorecard={scorecard} date={current} metric={metric} /></div>
         <RiskTable date={current} rows={rows} names={names} outcomeKnown={rows.some((r) => r.actualRank != null)} horizon={horizonSessions} news={news} />

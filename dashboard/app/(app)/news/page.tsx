@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
 import { EmptyState, PanelSkeleton } from "@/components/data/states";
 import { NewsUnavailable } from "@/components/news-analysis/parts";
-import { FeedArticle } from "@/components/news/poc-feed";
+import { FeedArticle, flagLookup } from "@/components/news/poc-feed";
 import { ActiveFilters, Pagination } from "@/components/news/news-feed";
 import { FeedFilters, type FeedFilterValues } from "@/components/news/poc-filters";
 import { hrefWith } from "@/lib/context";
@@ -52,18 +52,20 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
     source: ["Al Mal", "Amwal Al Ghad"].includes(one(params.source)) ? one(params.source) : "",
     from: ISO.test(one(params.from)) ? one(params.from) : "",
     to: ISO.test(one(params.to)) ? one(params.to) : "",
-    flagged: one(params.flagged) === "1" ? "1" : "",
+    // Old links used ?flagged=1 for held articles; they now open the Review list.
+    decision: ["PASS", "REVIEW"].includes(one(params.decision)) ? one(params.decision) : one(params.flagged) === "1" ? "REVIEW" : "",
   };
   const page = Math.max(1, Math.min(10_000, Number.parseInt(one(params.page), 10) || 1));
 
   const [result, quality] = await Promise.all([
-    getNewsFeed({ ...values, flagged: values.flagged === "1", page, pageSize: PAGE_SIZE }),
+    getNewsFeed({ ...values, page, pageSize: PAGE_SIZE }),
     getGuardrails(),
   ]);
   if (!result.ok) return <NewsUnavailable problem={result.problem} />;
   const feed = result.data;
 
   const info = new Map((quality.ok ? quality.data.companies : []).map((c) => [c.ticker, c]));
+  const flags = flagLookup(quality.ok ? quality.data.guardrails : undefined);
   const names = Object.fromEntries([...info.values()].map((c) => [c.ticker, c.nameEn ?? c.nameAr ?? c.ticker]));
   // An unknown ticker in the URL is not one of the 15: ignore it rather than show an empty list.
   if (values.company && !(values.company in feed.facets.companies) && !info.has(values.company)) values.company = "";
@@ -86,7 +88,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
     values.source && { label: values.source, href: drop("source") },
     values.from && { label: `From ${date(values.from)}`, href: drop("from") },
     values.to && { label: `To ${date(values.to)}`, href: drop("to") },
-    values.flagged && { label: "Guardrail flags only", href: drop("flagged") },
+    values.decision && { label: values.decision === "PASS" ? "Pass only" : "Held for review only", href: hrefWith("/news", Object.fromEntries(Object.entries(params).filter(([k]) => !["decision", "flagged", "page"].includes(k))), {}) },
   ].filter(Boolean) as { label: string; href: string }[];
 
   return (
@@ -99,6 +101,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
             companies={companies}
             sentiment={feed.facets.sentiment}
             sources={Object.entries(feed.facets.sources).map(([s, n]) => ({ value: s, label: s, count: n }))}
+            decisions={feed.facets.decisions}
             minDate={feed.first ?? "2021-08-01"}
             maxDate={feed.last ?? "2022-07-31"}
           />
@@ -108,7 +111,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
       <Panel
         id="feed"
         title={`${int(feed.total)} ${feed.total === 1 ? "article" : "articles"}`}
-        description={`Newest first.${feed.facets.flagged ? ` ${int(feed.facets.flagged)} carry a guardrail note.` : ""}${allPass ? " Every article passed the guardrails." : ""}`}
+        description={`Newest first.${allPass ? " Every article passed the guardrails." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`}
         provenance={result.provenance}
         footnote={
           pages > 1 ? (
@@ -125,7 +128,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
         {feed.items.length ? (
           <div className="divide-y divide-border/70">
             {feed.items.map((a) => (
-              <FeedArticle key={a.id} a={a} names={names} />
+              <FeedArticle key={a.id} a={a} names={names} info={flags} />
             ))}
           </div>
         ) : (

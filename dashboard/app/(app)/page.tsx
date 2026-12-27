@@ -111,7 +111,7 @@ async function NewsOverview() {
         </Panel>
       </div>
 
-      <Panel id="models" title="The models" description="Four ways to rank risk. Two are waiting for the LLM output." provenance={compare.ok ? compare.provenance : undefined}>
+      <Panel id="models" title="The models" description="Four ways to rank risk. Two are not trained yet: their news events are loaded, the experiment comes next." provenance={compare.ok ? compare.provenance : undefined}>
         <ul className="grid gap-2 sm:grid-cols-2">
           {MODEL_ORDER.map((k) => {
             const score = k === "price" ? unseen?.priceScore : k === "sentiment" ? unseen?.newsScore : null;
