@@ -98,7 +98,7 @@ export function RankTimeline({ days }: { days: TimelineDay[] }) {
   return (
     <div className="flex flex-col gap-3">
       <Legend items={[
-        { key: "pred", label: "Predicted risk rank (price-only model)", marker: <LineKey series={PRED} /> },
+        { key: "pred", label: "Predicted risk rank (price model)", marker: <LineKey series={PRED} /> },
         { key: "act", label: "Actual rank, known 20 sessions later", marker: <LineKey series={ACTUAL} /> },
       ]} />
       <div className="h-[200px]" role="img" aria-label="Predicted and actual risk rank over time; rank 1 is the riskiest. Use the table view for values.">

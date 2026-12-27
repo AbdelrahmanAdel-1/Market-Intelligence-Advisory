@@ -100,6 +100,10 @@ Check it at http://localhost:8000/docs.
    npm run dev
    ```
 5. Open **http://localhost:3100**. Use 3100, not 3000: sign-in and Google are set up for this address.
+
+For a demo or presentation, run the faster production version instead of `npm run dev`:
+`npm run build`, then `npm start` (also on port 3100). `npm run dev` compiles each page the first
+time you open it, so it feels slow; it's meant for changing code.
    You'll land on the sign-in page. Choose **Create an account**, or **Continue with Google**.
 
 `.env.local` is git-ignored. Never commit it, never paste it in a chat, and never rename these

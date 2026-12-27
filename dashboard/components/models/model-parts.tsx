@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CircleCheck, FlaskConical, Hourglass, LineChart, MessageSquareText, Newspaper, Sparkles, Zap } from "lucide-react";
 import { INPUT_LABEL, MODELS, STATUS_LABEL, type ModelInput, type ModelKey, type ModelStatus } from "@/lib/models";
-import { num } from "@/lib/format";
+import { DEFAULT_METRIC, fmtMetric, METRICS, metricUnit, type MetricId } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
 
 const ICON: Record<ModelKey, typeof LineChart> = { price: LineChart, sentiment: MessageSquareText, analysis: Newspaper, newsOnly: Zap };
@@ -39,8 +39,8 @@ export function InputChips({ inputs }: { inputs: ModelInput[] }) {
   );
 }
 
-/** One model in the line-up: what it learns from, its status, and its unseen-test score if it has one. */
-export function ModelCard({ model, score, best = false, href }: { model: ModelKey; score: number | null; best?: boolean; href?: string }) {
+/** One model in the line-up: what it learns from, its status, and its unseen-test score on the chosen metric. */
+export function ModelCard({ model, score, metric = DEFAULT_METRIC, best = false, href }: { model: ModelKey; score: number | null; metric?: MetricId; best?: boolean; href?: string }) {
   const m = MODELS[model];
   const body = (
     <div className={cn("flex h-full flex-col gap-3 rounded-lg border p-4 transition-colors",
@@ -59,12 +59,12 @@ export function ModelCard({ model, score, best = false, href }: { model: ModelKe
       </div>
       <InputChips inputs={m.inputs} />
       <div className="mt-auto border-t border-border pt-3">
-        <span className="block text-caption text-muted-foreground">Score on unseen days</span>
+        <span className="block text-caption text-muted-foreground">{METRICS[metric].name} on unseen days</span>
         {score == null ? (
           <span className="text-dense text-muted-foreground">{m.status === "waiting" ? "After the LLM output is loaded" : "—"}</span>
         ) : (
           <span className="flex items-baseline gap-2">
-            <span className="num text-[22px] font-semibold text-foreground">{num(score, 2)}</span>
+            <span className="num text-[22px] font-semibold text-foreground">{fmtMetric(metric, score)}<span className="text-caption font-normal text-muted-foreground">{metricUnit(metric)}</span></span>
             {best && <span className="inline-flex items-center gap-1 text-[12px] font-medium text-foreground"><Sparkles className="size-3.5" aria-hidden />Best so far</span>}
           </span>
         )}

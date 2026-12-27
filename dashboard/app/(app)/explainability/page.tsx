@@ -5,7 +5,9 @@ import { PanelSkeleton } from "@/components/data/states";
 import { Segmented } from "@/components/data/segmented";
 import { PendingExplain } from "@/components/explainability/pending-explain";
 import { RiskExplain } from "@/components/explainability/risk-explain";
+import { MetricSelect } from "@/components/data/metric-select";
 import { ModelIcon } from "@/components/models/model-parts";
+import { metricFromParam, metricParam } from "@/lib/metrics";
 import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Explainability" };
@@ -16,7 +18,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 export default function ExplainabilityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Explainability" description="Why each model ranks a company where it does. The page is the same for every model; only the model changes." />
+      <PageHeader title="Explainability" description="Why each model ranks a company where it does, what that means in money terms, and how right the ranking turned out. The page is the same for every model; only the model changes." />
       <Suspense fallback={<ExplainSkeleton />}>
         <View searchParams={searchParams} />
       </Suspense>
@@ -31,6 +33,8 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   // Keep the day and the company when switching model, so the same case can be compared.
   const keep: Record<string, string> = {};
   for (const k of ["date", "ticker"] as const) if (typeof params[k] === "string") keep[k] = params[k] as string;
+  const metric = metricFromParam(params.metric);
+  Object.assign(keep, metricParam(metric));
   const href = (m: ModelKey) => {
     const p = MODEL_PARAM[m];
     const q = new URLSearchParams(p ? { view: p, ...keep } : keep).toString();
@@ -44,7 +48,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
         className="grid grid-cols-1 sm:w-full sm:grid-cols-2 xl:grid-cols-4"
         options={MODEL_ORDER.map((k) => ({
           value: k,
-          label: MODELS[k].short,
+          label: MODELS[k].label,
           hint: MODELS[k].hint,
           href: href(k),
           icon: <ModelIcon model={k} />,
@@ -52,7 +56,10 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
         }))}
       />
       {model === "price" || model === "sentiment" ? (
-        <RiskExplain model={model} date={one(params.date)} ticker={one(params.ticker)} />
+        <>
+          <MetricSelect value={metric} />
+          <RiskExplain model={model} date={one(params.date)} ticker={one(params.ticker)} metric={metric} />
+        </>
       ) : (
         <PendingExplain model={model} />
       )}

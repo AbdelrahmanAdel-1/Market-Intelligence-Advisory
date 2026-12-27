@@ -94,3 +94,29 @@ def test_news_note_says_no_news_and_reads_the_tone():
     assert busy["headline"] == "Negative news" and busy["side"] == 1 and busy["evidence"].startswith("2 articles")
     assert plain_value("net_sentiment", float("nan")) is None and plain_value("news_intensity", 1.0986) == 2.0
     assert unit("news_intensity") == "count" and unit("traded_value_20") == "egp"
+
+
+def test_scorecard_scores_known_days_and_keeps_periods_in_order():
+    api._SCORECARDS.clear()
+    published = {"final_test": {"first": "2022-06-01", "last": "2022-06-30"},
+                 "development": {"first": "2022-01-01", "last": "2022-03-16"}}
+    run = [{"run_id": 99, "metrics": published}]
+    perfect = [{"trade_date": __import__("datetime").date(2022, 1, 5), "rank": i, "actual": i} for i in range(1, 16)]
+    unknown = [{"trade_date": __import__("datetime").date(2022, 7, 1), "rank": i, "actual": None} for i in range(1, 16)]
+
+    class Conn:
+        calls = 0
+
+        def execute(self, sql, params=None):
+            Conn.calls += 1
+            return FakeResult(run if Conn.calls == 1 else perfect + unknown)
+
+    app = api.create_app(dsn="unused")
+    app.dependency_overrides[api.connection] = lambda: Conn()
+    data = TestClient(app).get("/v1/risk-ranking/scorecard").json()["data"]
+    assert [p["key"] for p in data["periods"]] == ["development"]
+    assert len(data["daily"]) == 1
+    s = data["periods"][0]["scores"]
+    assert s["ndcg_3"] == pytest.approx(1.0) and s["hits_3"] == 1.0 and s["rank_ic"] == pytest.approx(1.0) and s["rank_error"] == 0.0
+    assert data["periods"][0]["random"]["hits_3"] == pytest.approx(0.2)
+    assert data["lowerIsBetter"] == ["rank_error"]

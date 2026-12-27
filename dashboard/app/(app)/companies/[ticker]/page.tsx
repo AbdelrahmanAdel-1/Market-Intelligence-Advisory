@@ -183,7 +183,7 @@ function RiskTab({ d }: { d: PocCompanyDetail }) {
     <div className="grid gap-6">
       <ChartPanel id="rank-history" title="Risk rank, day by day" description="Where each model placed the company among the 15, and where it actually ended up. Higher on the chart = riskier."
         provenance={REAL}
-        table={<DataTable caption="Daily risk rank" head={["Session", "Price model", "Price + sentiment", "Actual"]}
+        table={<DataTable caption="Daily risk rank" head={["Session", "Price model", "Price + sentiment model", "Actual"]}
           rows={[...risk.history].reverse().map((h) => [date(h.date), h.price == null ? DASH : `#${h.price}`, h.sentiment == null ? DASH : `#${h.sentiment}`, h.actual == null ? DASH : `#${h.actual}`])} />}
         footnote={<>The price + sentiment model was tested on its own schedule{last ? <>, up to {session(last.date)}</> : null}, so it has no rank on some days. The actual rank is known only 20 sessions later, so the last weeks have none.</>}>
         <RankHistoryChart history={risk.history} />

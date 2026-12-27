@@ -4,20 +4,27 @@ import { useMemo } from "react";
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { LineKey, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
 import { AXIS } from "@/components/charts/series";
-import { date, int, monthShort, num } from "@/lib/format";
+import { date, int, monthShort } from "@/lib/format";
+import { compareMetric, fmtMetric, METRICS, type MetricId } from "@/lib/metrics";
+import { MODELS } from "@/lib/models";
 
 export type DailyScore = { date: string; period: string; price: number; news: number };
 
 const PRICE = "var(--series-price)";
 const SENT = "var(--series-news)";
 const SAME = "var(--surface-3)";
-const EPS = 1e-9;
+const P = MODELS.price.label;
+const S = MODELS.sentiment.label;
 
 type Winner = "price" | "sentiment" | "same";
-const winner = (d: DailyScore): Winner => (d.price > d.news + EPS ? "price" : d.news > d.price + EPS ? "sentiment" : "same");
+const winner = (m: MetricId, d: DailyScore): Winner => {
+  const c = compareMetric(m, d.price, d.news);
+  return c > 0 ? "price" : c < 0 ? "sentiment" : "same";
+};
+const WINNER_TEXT: Record<Winner, string> = { price: `${P.toLowerCase()} better`, sentiment: `${S.toLowerCase()} better`, same: "same score" };
 
 /** Running lead, win counts and month ticks; a plain function so the render stays pure. */
-function summarise(daily: DailyScore[]) {
+function summarise(daily: DailyScore[], metric: MetricId) {
   const wins = { price: 0, sentiment: 0, same: 0 };
   const ticks: string[] = [];
   const seen = new Set<string>();
@@ -25,7 +32,7 @@ function summarise(daily: DailyScore[]) {
   let lead = 0;
   for (let i = 0; i < daily.length; i++) {
     const d = daily[i];
-    const w = winner(d);
+    const w = winner(metric, d);
     wins[w] += 1;
     lead += w === "price" ? 1 : w === "sentiment" ? -1 : 0;
     const m = d.date.slice(0, 7);
@@ -37,12 +44,12 @@ function summarise(daily: DailyScore[]) {
 }
 
 /**
- * Which model picked the riskiest 3 better, day by day. The line is a running count: +1 on a day
- * the price model scored higher, −1 when price + sentiment did, unchanged when both scored the same.
+ * Which model ranked better on the chosen metric, day by day. The line is a running count: +1 on a
+ * day the price model did better, −1 when the price + sentiment model did, unchanged on a tie.
  * One series, one axis; the strip below shows every single day.
  */
-export function ScoreChart({ daily }: { daily: DailyScore[] }) {
-  const { data, wins, ticks } = useMemo(() => summarise(daily), [daily]);
+export function ScoreChart({ daily, metric }: { daily: DailyScore[]; metric: MetricId }) {
+  const { data, wins, ticks } = useMemo(() => summarise(daily, metric), [daily, metric]);
   const splitDay = data.find((d) => d.split)?.date;
   const final = data.at(-1)?.lead ?? 0;
 
@@ -51,10 +58,10 @@ export function ScoreChart({ daily }: { daily: DailyScore[] }) {
     if (!active || !p) return null;
     return (
       <TooltipCard title={`${date(p.date)} · ${p.period === "final_test" ? "unseen test" : "development"}`}>
-        <TooltipRow marker={<SwatchKey color={PRICE} />} label="Price model" value={num(p.price, 2)} />
-        <TooltipRow marker={<SwatchKey color={SENT} />} label="Price + sentiment" value={num(p.news, 2)} />
-        <TooltipRow label="That day" value={p.w === "same" ? "same top 3 score" : p.w === "price" ? "price model better" : "price + sentiment better"} />
-        <TooltipRow label="Price model ahead by" value={`${p.lead} days`} />
+        <TooltipRow marker={<SwatchKey color={PRICE} />} label={P} value={fmtMetric(metric, p.price)} />
+        <TooltipRow marker={<SwatchKey color={SENT} />} label={S} value={fmtMetric(metric, p.news)} />
+        <TooltipRow label="That day" value={WINNER_TEXT[p.w]} />
+        <TooltipRow label={`${P} ahead by`} value={`${p.lead} days`} />
       </TooltipCard>
     );
   };
@@ -63,9 +70,9 @@ export function ScoreChart({ daily }: { daily: DailyScore[] }) {
     <div className="grid gap-4">
       <dl className="grid grid-cols-3 gap-2">
         {([
-          ["price", "Price model better", PRICE],
+          ["price", `${P} better`, PRICE],
           ["same", "Both the same", SAME],
-          ["sentiment", "Price + sentiment better", SENT],
+          ["sentiment", `${S} better`, SENT],
         ] as const).map(([k, label, color]) => (
           <div key={k} className="rounded-md bg-surface-2 px-3 py-2">
             <dt className="flex items-center gap-1.5 text-caption text-muted-foreground"><SwatchKey color={color} />{label}</dt>
@@ -76,9 +83,9 @@ export function ScoreChart({ daily }: { daily: DailyScore[] }) {
 
       <div>
         <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground">
-          <LineKey series={{ color: PRICE }} /> Days ahead for the price model (wins minus losses, running total). Up = price model winning.
+          <LineKey series={{ color: PRICE }} /> Days ahead for the {P.toLowerCase()} (wins minus losses, running total). Up = {P.toLowerCase()} winning{METRICS[metric].lowerIsBetter ? "; lower rank error counts as a win" : ""}.
         </p>
-        <div className="h-[220px]" role="img" aria-label={`Running count of days won: the price model ends ${final} days ahead. Use the table view for daily scores.`}>
+        <div className="h-[220px]" role="img" aria-label={`Running count of days won on ${METRICS[metric].name}: the ${P.toLowerCase()} ends ${final} days ahead. Use the table view for daily scores.`}>
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={data} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -94,10 +101,10 @@ export function ScoreChart({ daily }: { daily: DailyScore[] }) {
       </div>
 
       <div>
-        <p className="mb-1.5 text-caption text-muted-foreground">Every day, in order: which model scored higher</p>
-        <div className="flex h-4 gap-px overflow-hidden rounded-sm" role="img" aria-label={`${wins.price} days price model better, ${wins.same} days the same, ${wins.sentiment} days price + sentiment better`}>
+        <p className="mb-1.5 text-caption text-muted-foreground">Every day, in order: which model did better</p>
+        <div className="flex h-4 gap-px overflow-hidden rounded-sm" role="img" aria-label={`${wins.price} days ${WINNER_TEXT.price}, ${wins.same} days the same, ${wins.sentiment} days ${WINNER_TEXT.sentiment}`}>
           {data.map((d) => (
-            <div key={d.date} title={`${date(d.date)}: ${d.w === "same" ? "same" : d.w === "price" ? "price model better" : "price + sentiment better"}`}
+            <div key={d.date} title={`${date(d.date)}: ${WINNER_TEXT[d.w]}`}
               className={d.split ? "ml-1.5" : undefined} style={{ flex: 1, background: d.w === "price" ? PRICE : d.w === "sentiment" ? SENT : SAME }} />
           ))}
         </div>
@@ -137,7 +144,7 @@ const PERIOD_NAME = (p: string) => (p === "final_test" ? "Unseen test" : "Develo
  * The overall score as it builds up: each point is the average of every day so far in its period,
  * so the last point of each line is the score reported for that period.
  */
-export function AverageChart({ daily }: { daily: DailyScore[] }) {
+export function AverageChart({ daily, metric }: { daily: DailyScore[]; metric: MetricId }) {
   const { rows, ends } = useMemo(() => runningAverage(daily), [daily]);
   const ticks = useMemo(() => {
     const seen = new Set<string>();
@@ -150,8 +157,11 @@ export function AverageChart({ daily }: { daily: DailyScore[] }) {
     return out;
   }, [rows]);
   const values = rows.flatMap((r) => (r.price == null || r.news == null ? [] : [r.price, r.news]));
-  const lo = Math.floor((Math.min(...values) - 0.02) * 20) / 20;
-  const hi = Math.ceil((Math.max(...values) + 0.02) * 20) / 20;
+  const span = Math.max(...values) - Math.min(...values) || 0.1;
+  const step = metric === "rank_error" ? 0.25 : 0.05;
+  const lo = Math.floor((Math.min(...values) - span * 0.15) / step) * step;
+  const hi = Math.ceil((Math.max(...values) + span * 0.15) / step) * step;
+  const f = (v: number | null | undefined) => fmtMetric(metric, v);
   const split = rows.find((r) => r.period === "final_test")?.date;
 
   const tip = ({ active, payload }: { active?: boolean; payload?: readonly { payload: AvgRow }[] }) => {
@@ -159,9 +169,9 @@ export function AverageChart({ daily }: { daily: DailyScore[] }) {
     if (!active || !p || p.price == null) return null;
     return (
       <TooltipCard title={`${date(p.date)} · ${PERIOD_NAME(p.period).toLowerCase()}, day ${p.n}`}>
-        <TooltipRow marker={<LineKey series={{ color: PRICE }} />} label="Price model, average so far" value={num(p.price, 3)} />
-        <TooltipRow marker={<LineKey series={{ color: SENT, dash: "5 3" }} />} label="Price + sentiment, average so far" value={num(p.news, 3)} />
-        <TooltipRow label="That day's scores" value={`${num(p.dayPrice, 2)} vs ${num(p.dayNews, 2)}`} />
+        <TooltipRow marker={<LineKey series={{ color: PRICE }} />} label={`${P}, average so far`} value={f(p.price)} />
+        <TooltipRow marker={<LineKey series={{ color: SENT, dash: "5 3" }} />} label={`${S}, average so far`} value={f(p.news)} />
+        <TooltipRow label="That day" value={`${f(p.dayPrice)} vs ${f(p.dayNews)}`} />
       </TooltipCard>
     );
   };
@@ -169,15 +179,16 @@ export function AverageChart({ daily }: { daily: DailyScore[] }) {
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted-foreground">
-        <span className="inline-flex items-center gap-2"><LineKey series={{ color: PRICE }} /> Price model</span>
-        <span className="inline-flex items-center gap-2"><LineKey series={{ color: SENT, dash: "5 3" }} /> Price + sentiment model</span>
+        <span className="inline-flex items-center gap-2"><LineKey series={{ color: PRICE }} /> {P}</span>
+        <span className="inline-flex items-center gap-2"><LineKey series={{ color: SENT, dash: "5 3" }} /> {S}</span>
+        {METRICS[metric].lowerIsBetter && <span>Lower is better</span>}
       </div>
-      <div className="h-[240px]" role="img" aria-label={`Running average score of both models. ${ends.map((e) => `${PERIOD_NAME(e.period)}: price ${num(e.price, 3)}, price + sentiment ${num(e.news, 3)}`).join(". ")}. Use the table view for values.`}>
+      <div className="h-[240px]" role="img" aria-label={`Running average ${METRICS[metric].name} of both models. ${ends.map((e) => `${PERIOD_NAME(e.period)}: ${P.toLowerCase()} ${f(e.price)}, ${S.toLowerCase()} ${f(e.news)}`).join(". ")}. Use the table view for values.`}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--grid)" />
             <XAxis dataKey="date" type="category" ticks={ticks} interval={0} tickFormatter={(d: string) => monthShort(d)} tick={AXIS.tick} stroke={AXIS.stroke} tickLine={false} tickMargin={8} />
-            <YAxis domain={[lo, hi]} tickCount={5} tickFormatter={(v: number) => num(v, 2)} tick={AXIS.tick} stroke="transparent" tickLine={false} width={40} />
+            <YAxis domain={[lo, hi]} tickCount={5} tickFormatter={(v: number) => f(v)} tick={AXIS.tick} stroke="transparent" tickLine={false} width={44} />
             {split && <ReferenceLine x={split} stroke="var(--border-strong)" strokeDasharray="4 3" label={{ value: "unseen test starts", position: "insideTopLeft", fill: "var(--axis)", fontSize: 11 }} />}
             <Tooltip content={(p) => tip(p as never)} cursor={{ stroke: "var(--border-strong)" }} isAnimationActive={false} />
             <Line type="monotone" dataKey="news" stroke={SENT} strokeWidth={2} strokeDasharray="5 3" dot={false} connectNulls={false} isAnimationActive={false} />
@@ -190,8 +201,8 @@ export function AverageChart({ daily }: { daily: DailyScore[] }) {
           <div key={e.period} className="rounded-md bg-surface-2 px-3 py-2">
             <dt className="text-caption text-muted-foreground">{PERIOD_NAME(e.period)}: final average over {e.days} days</dt>
             <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-4 text-dense">
-              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: PRICE }} />Price <span className="num font-semibold text-foreground">{num(e.price, 3)}</span></span>
-              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: SENT, dash: "5 3" }} />Price + sentiment <span className="num font-semibold text-foreground">{num(e.news, 3)}</span></span>
+              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: PRICE }} />{P} <span className="num font-semibold text-foreground">{f(e.price)}</span></span>
+              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: SENT, dash: "5 3" }} />{S} <span className="num font-semibold text-foreground">{f(e.news)}</span></span>
             </dd>
           </div>
         ))}

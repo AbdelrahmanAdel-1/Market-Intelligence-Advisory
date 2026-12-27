@@ -20,7 +20,7 @@ function medianVolatility(day: RiskDay) {
   return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
 }
 
-/** The real, price-only risk model on one page: who is risky, what changed, why, and how far to trust it. */
+/** The real price model on one page: who is risky, what changed, why, and how far to trust it. */
 export async function RiskOverview({ date: wantedDate }: { date?: string }) {
   const summary = await getRiskSummary();
   if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;

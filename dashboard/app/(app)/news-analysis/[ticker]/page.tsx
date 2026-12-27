@@ -50,7 +50,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
       </Link>
       <PageHeader
         title={<>{company.ticker} <span className="font-normal text-muted-foreground">· {name}</span></>}
-        description="Risk rank, news and events for one company on one timeline. The price-only model sets the rank; the news layer shows what was happening around it."
+        description="Risk rank, news and events for one company on one timeline. The price model sets the rank; the news layer shows what was happening around it."
       />
       <nav aria-label="Other companies" className="mb-6 flex flex-wrap gap-1.5">
         {tickers.map((t) => (
@@ -72,7 +72,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
         <ChartPanel
           id="timeline"
           title="Risk rank and news sentiment"
-          description="Top: the price-only model's risk rank and what actually happened. Bottom: Laya's net sentiment on days with news."
+          description="Top: the price model's risk rank and what actually happened. Bottom: Laya's net sentiment on days with news."
           provenance={blocks.pulse}
           table={<DataTable caption="Daily rank and sentiment" head={["Session", "Predicted rank", "Actual rank", "Articles", "Net sentiment"]}
             rows={[...days].reverse().map((d) => [date(d.date), `#${d.rank}`, d.actualRank == null ? DASH : `#${d.actualRank}`, d.articles ? int(d.articles) : DASH, num(d.netSentiment, 2, true)])} />}
@@ -114,7 +114,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
 function CalmWatch({ profile, provenance }: { profile: NewsCompany["profile"]; provenance: Provenance }) {
   const { calmNewsDays, calmNewsNextDayRiskiest3: withNews, calmQuietNextDayRiskiest3: quiet } = profile;
   return (
-    <Panel id="calm-watch" title="When the model says calm but there is news" description="Days the price-only model ranked this company 8th to 15th (calm). How often it was among the 3 riskiest the next session, with and without news that day." provenance={provenance}
+    <Panel id="calm-watch" title="When the model says calm but there is news" description="Days the price model ranked this company 8th to 15th (calm). How often it was among the 3 riskiest the next session, with and without news that day." provenance={provenance}
       footnote="Across all 15 companies, news on a calm-ranked day meant about half a place more next-session risk than the model said. Per company the counts are small, so read this as context, not a forecast.">
       {calmNewsDays === 0 ? (
         <p className="text-dense text-muted-foreground">The model never ranked this company calm on a day with news, so there is nothing to compare.</p>
