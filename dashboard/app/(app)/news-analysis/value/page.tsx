@@ -10,6 +10,7 @@ import { AblationRun, FlagChip, LlmResidualTable, ScreeningTable } from "@/compo
 import { getNewsValue } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int, num, pct } from "@/lib/format";
+import { llmIsReal } from "@/lib/llm";
 
 export const metadata: Metadata = { title: "Value beyond prices" };
 
@@ -36,7 +37,11 @@ async function ValueBody() {
   const adopted = ablation.runs.filter((r) => r.chosen !== "M0");
   const ranker = ablation.runs.find((r) => r.key === "ridge20");
   const ablationProv: Provenance = { kind: "real", note: "Real walk-forward experiments on the 15 POC companies, read from their saved summaries.", sources: ["data/processed/ranking/*/summary.json"] };
-  const screenProv: Provenance = { kind: "mixed", note: "Risk ranks, article counts and negative share are real. Pending and strong-positive counts come from the illustrative LLM event block.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
+  const real = llmIsReal(blocks.events);
+  const screenProv: Provenance = real
+    ? { kind: "real", note: "Risk ranks, article counts and negative share are real; pending and strong-positive counts come from JAIS events on approved articles.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
+    : { kind: "mixed", note: "Risk ranks, article counts and negative share are real. Pending and strong-positive counts come from the illustrative LLM event block.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
+  const significant = llmResidual.filter((r) => r.p != null && r.p < 0.05).length;
 
   return (
     <div className="grid gap-6">
@@ -55,7 +60,9 @@ async function ValueBody() {
         title="The same test with LLM events"
         description={<>Do days with certain business events line up with the price model&apos;s <Term define={GLOSSARY.residual}>mistakes</Term>? Measured in places in the ranking of 15, <Term define={GLOSSARY.sameRank}>at the same predicted rank</Term>.</>}
         provenance={blocks.events}
-        footnote="Illustrative: computed exactly as it will be on the real LLM output, but the events here are generated, so any pattern is not a result. The Laya version above is real."
+        footnote={real
+          ? `Real JAIS events, approved articles only. ${llmResidual.length} tests side by side, so about ${num(llmResidual.length * 0.05, 1)} would fall under p = 0.05 by chance alone; ${significant} did. Read a single small p-value as a hint to check, not a finding.`
+          : "Illustrative: computed exactly as it will be on the real LLM output, but the events here are generated, so any pattern is not a result. The Laya version above is real."}
       >
         <LlmResidualTable rows={llmResidual} />
       </Panel>
@@ -89,7 +96,7 @@ async function ValueBody() {
             <span className="flex flex-wrap items-center gap-2"><FlagChip kind="negative" /> at least {pct(screening.thresholds.negative_share, 0)} of {int(screening.thresholds.negative_min_articles)}+ articles read negative (Laya, real)</span>
             <span className="flex flex-wrap items-center gap-2"><FlagChip kind="pending" /> {int(screening.thresholds.pending)}+ proposed, announced or approved events</span>
             <span className="flex flex-wrap items-center gap-2"><FlagChip kind="positive" /> {int(screening.thresholds.positive_strong)}+ positive events with intensity {num(screening.thresholds.strong, 1)} or more</span>
-            <span>* From the illustrative LLM block; thresholds will be reviewed on the real output. A flag is a reason to read the news, not a trading signal.</span>
+            <span>{real ? "Event flags come from JAIS events on approved articles; the thresholds were set before the real output arrived. " : "* From the illustrative LLM block; thresholds will be reviewed on the real output. "}A flag is a reason to read the news, not a trading signal.</span>
           </span>
         }
       >

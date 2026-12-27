@@ -11,6 +11,7 @@ import { GLOSSARY, InShort, More, PhaseTabs, Term } from "@/components/news-anal
 import { getNewsMarket } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int, num, pct } from "@/lib/format";
+import { llmIsReal } from "@/lib/llm";
 
 export const metadata: Metadata = { title: "News and the market" };
 
@@ -40,7 +41,11 @@ async function MarketBody() {
   if (!result.ok) return <NewsUnavailable problem={result.problem} />;
   const m = result.data;
   const { blocks } = m;
-  const mixed: Provenance = { kind: "mixed", note: "Prices and Laya tone are real. Rows and columns marked * come from the illustrative LLM event block.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
+  const real = llmIsReal(blocks.events);
+  const mixed: Provenance = real
+    ? { kind: "real", note: "Prices and Laya tone are real. Rows marked * come from JAIS events on approved articles.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
+    : { kind: "mixed", note: "Prices and Laya tone are real. Rows and columns marked * come from the illustrative LLM event block.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
+  const star = real ? "* From JAIS events on approved articles." : "* Illustrative LLM rows.";
   const neg = m.reactionTone.find((r) => r.group === "negative");
   const anyNews = m.jumpRates.find((r) => r.condition === "Any news");
 
@@ -84,8 +89,8 @@ async function MarketBody() {
               <ReactionTable rows={m.reactionTone} measures={m.measures} caption="Market reaction by Laya tone, all measures" groupLabel={(g) => TONE[g] ?? g} />
             </div>
             <div>
-              <h3 className="text-dense font-semibold text-foreground">By type of event <span className="font-normal text-warn">(illustrative)</span></h3>
-              <p className="mb-2 text-caption text-muted-foreground">Events are generated from real headlines in the LLM&apos;s format until the real output is loaded.</p>
+              <h3 className="text-dense font-semibold text-foreground">By type of event {real ? <span className="font-normal text-muted-foreground">(JAIS)</span> : <span className="font-normal text-warn">(illustrative)</span>}</h3>
+              <p className="mb-2 text-caption text-muted-foreground">{real ? "Events the JAIS LLM found in approved articles. Some types are rare, so their ranges are wide." : "Events are generated from real headlines in the LLM's format until the real output is loaded."}</p>
               <ReactionTable rows={m.reactionEvents} measures={main} caption="Market reaction by LLM event type" groupLabel={(g) => g} />
             </div>
           </div>
@@ -98,11 +103,11 @@ async function MarketBody() {
           title="Was there news before the jumps?"
           description={`A jump: a company moved ${m.jumpRule.places}+ places riskier within ${m.jumpRule.sessions} sessions. If news warned of jumps, the top bar would be clearly longer.`}
           provenance={mixed}
-          footnote={`Only ${m.jumps.length} jumps, so the ranges are wide. * Illustrative LLM rows.`}
+          footnote={`Only ${m.jumps.length} jumps, so the ranges are wide. ${star}`}
         >
           <JumpRates rates={m.jumpRates.map((r) => ({ ...r, condition: r.condition.startsWith("Any LLM") || r.condition.startsWith("LLM") ? `${r.condition}*` : r.condition }))} />
         </Panel>
-        <Panel id="jumps" title="Risk jumps and the headlines before them" description="What a reader would have seen just before each jump." provenance={mixed} footnote="Headlines and tone are real. Event counts marked * are illustrative.">
+        <Panel id="jumps" title="Risk jumps and the headlines before them" description="What a reader would have seen just before each jump." provenance={mixed} footnote={real ? "Headlines, tone and event counts are real; events count approved articles only." : "Headlines and tone are real. Event counts marked * are illustrative."}>
           <JumpList jumps={m.jumps.slice(0, 4)} />
           {m.jumps.length > 4 && <More label={`Show ${m.jumps.length - 4} more jumps`} className="mt-3"><JumpList jumps={m.jumps.slice(4)} /></More>}
         </Panel>
@@ -113,7 +118,7 @@ async function MarketBody() {
         title="Busier news weeks, more volatile weeks?"
         description={<>Within each company. <Term define={GLOSSARY.correlation}>Correlation</Term> runs from −1 to +1; 0 means no link.</>}
         provenance={mixed}
-        footnote="Each company's own average is removed first. 95% intervals resample whole weeks. * Illustrative LLM rows."
+        footnote={`Each company's own average is removed first. 95% intervals resample whole weeks. ${star}`}
       >
         <CorrelationRows rows={m.correlations} />
       </Panel>

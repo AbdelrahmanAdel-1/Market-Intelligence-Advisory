@@ -61,7 +61,7 @@ export function ModelCard({ model, score, metric = DEFAULT_METRIC, best = false,
       <div className="mt-auto border-t border-border pt-3">
         <span className="block text-caption text-muted-foreground">{METRICS[metric].name} on unseen days</span>
         {score == null ? (
-          <span className="text-dense text-muted-foreground">{m.status === "waiting" ? "After the LLM output is loaded" : "—"}</span>
+          <span className="text-dense text-muted-foreground">{m.status === "waiting" ? "After its training experiment" : "—"}</span>
         ) : (
           <span className="flex items-baseline gap-2">
             <span className="num text-[22px] font-semibold text-foreground">{fmtMetric(metric, score)}<span className="text-caption font-normal text-muted-foreground">{metricUnit(metric)}</span></span>
@@ -84,10 +84,10 @@ export function PendingModel({ model }: { model: ModelKey }) {
       <p className="mt-2 max-w-xl text-dense text-muted-foreground">{m.about}</p>
       <div className="mt-3"><InputChips inputs={m.inputs} /></div>
       <p className="mt-4 max-w-xl text-dense text-muted-foreground">
-        Its ranking appears here once the LLM has processed the news. It will be tested the same way as the others: same companies, same days, same score.
+        The JAIS news events it learns from are loaded; the model itself is trained in a later experiment. Its ranking appears here then, tested the same way as the others: same companies, same days, same score.
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
-        <Link href="/news-analysis?view=events" className="inline-flex h-9 items-center rounded-md border border-border px-3.5 text-dense font-medium text-foreground hover:border-border-strong">Preview the news events</Link>
+        <Link href="/news-analysis?view=events" className="inline-flex h-9 items-center rounded-md border border-border px-3.5 text-dense font-medium text-foreground hover:border-border-strong">See the news events</Link>
         <Link href="/model-comparison" className="inline-flex h-9 items-center rounded-md bg-[var(--series-news)] px-3.5 text-dense font-medium text-white hover:opacity-90">Compare the models</Link>
       </div>
     </section>

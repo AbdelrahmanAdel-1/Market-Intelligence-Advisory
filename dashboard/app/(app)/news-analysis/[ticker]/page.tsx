@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, PauseCircle } from "lucide-react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
@@ -14,6 +14,7 @@ import { KpiTile } from "@/components/overview/kpi";
 import { getNewsAnalysis, getNewsCompany } from "@/lib/data";
 import type { NewsCompany, Provenance } from "@/lib/data/schemas";
 import { DASH, date, int, num, pct, session } from "@/lib/format";
+import { llmIsReal } from "@/lib/llm";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Company news profile" };
@@ -37,11 +38,11 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
   const tickers = overview.ok ? overview.data.companies.map((c) => c.ticker).sort() : [];
   const latest = days.at(-1);
   const name = company.nameEn ?? company.nameAr ?? company.ticker;
-  const mixed: Provenance = {
-    kind: "mixed",
-    note: "Headlines, dates, links and Laya labels are real. Events under each headline are illustrative until the JAIS output is loaded.",
-    sources: [...blocks.pulse.sources, ...blocks.events.sources],
-  };
+  const real = llmIsReal(blocks.events);
+  const held = articles.filter((a) => a.decision && a.decision !== "PASS" && a.events.length > 0).length;
+  const mixed: Provenance = real
+    ? { kind: "real", note: "Headlines, dates, links, Laya labels and JAIS events are real. Events of articles held for review are shown but not counted.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
+    : { kind: "mixed", note: "Headlines, dates, links and Laya labels are real. Events under each headline are illustrative until the JAIS output is loaded.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
 
   return (
     <>
@@ -86,7 +87,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
         <CalmWatch profile={profile} provenance={blocks.research} />
 
         <div className="grid gap-6 xl:grid-cols-3">
-          <Panel id="events-timeline" className="xl:col-span-2" title="Event sentiment over time" description="Confidence-weighted direction of the events the LLM found for this company, per day." provenance={blocks.events}>
+          <Panel id="events-timeline" className="xl:col-span-2" title="Event sentiment over time" description="Confidence-weighted direction of the events the LLM found for this company, per day, from approved articles only." provenance={blocks.events}>
             <SentimentBars days={days} kind="events" />
             <ul className="mt-4 grid gap-2">
               {profile.eventTypes.map((t) => (
@@ -102,7 +103,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
           </Panel>
         </div>
 
-        <Panel id="articles" title="Articles and what was extracted" description={`Newest first${articles.length > ARTICLES_SHOWN ? `, latest ${ARTICLES_SHOWN} of ${articles.length}` : ""}. Laya reads the tone; the LLM says what happened.`} provenance={mixed}>
+        <Panel id="articles" title="Articles and what was extracted" description={`Newest first${articles.length > ARTICLES_SHOWN ? `, latest ${ARTICLES_SHOWN} of ${articles.length}` : ""}. Laya reads the tone; the LLM says what happened.${held ? ` ${held} articles are held for review: their events are shown but not counted.` : ""}`} provenance={mixed}>
           <ArticleList articles={articles.slice(0, ARTICLES_SHOWN)} />
         </Panel>
       </div>
@@ -148,9 +149,14 @@ function ArticleList({ articles }: { articles: NewsCompany["articles"] }) {
               <span className="inline-flex items-center gap-1.5">Laya <PolarityTag polarity={a.laya.label} /></span>
               <span className="num">positive {pct(a.laya.positive, 0)} · neutral {pct(a.laya.neutral, 0)} · negative {pct(a.laya.negative, 0)}</span>
               <span className="inline-flex items-center gap-1.5">LLM overall <PolarityTag polarity={a.llmPolarity} /></span>
+              {a.decision && a.decision !== "PASS" && a.events.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-sm bg-warn-bg px-1.5 py-0.5 text-[12px] font-medium text-warn">
+                  <PauseCircle className="size-3.5" aria-hidden /> Held for review: not counted
+                </span>
+              )}
             </div>
             {a.events.length > 0 && (
-              <ul className="grid gap-2 border-s-2 border-border ps-3">
+              <ul className={cn("grid gap-2 border-s-2 ps-3", a.decision && a.decision !== "PASS" ? "border-dashed border-warn/60 opacity-80" : "border-border")}>
                 {a.events.map((e, i) => <li key={i}><EventLine event={e} hideEvidence={e.evidence.trim() === a.title.trim()} /></li>)}
               </ul>
             )}

@@ -598,7 +598,7 @@ export const RiskExplanation = z.object({
 });
 export type RiskExplanation = z.infer<typeof RiskExplanation>;
 
-// ── news analysis (real research + Laya; LLM events illustrative until the JAIS output) ──
+// ── news analysis (real research + Laya; LLM events from JAIS, approved articles only) ──
 export const Polarity = z.enum(["positive", "neutral", "negative"]);
 export type Polarity = z.infer<typeof Polarity>;
 
@@ -689,6 +689,12 @@ export const NewsAnalysis = z.object({
   }),
   coverage: z.object({ months: z.array(z.string()), rows: z.array(z.object({ ticker: Ticker, counts: z.array(z.number().int()) })) }),
   events: z.object({
+    /** How much of the LLM output the numbers rest on (null on older runs). */
+    scope: z.object({
+      kind: z.enum(["real", "illustrative"]), source: z.string(), model: z.string().nullable(),
+      articles: z.number().int(), articlesWithEvents: z.number().int(), records: z.number().int(), recordsOnCompanies: z.number().int(),
+      usedArticles: z.number().int(), usedRecords: z.number().int(), heldArticlesWithEvents: z.number().int(), approvedOnly: z.boolean(),
+    }).nullable().default(null),
     eventRows: z.number().int(),
     types: z.array(z.object({ type: z.string(), label: z.string(), count: z.number().int(), positive: z.number().int(), neutral: z.number().int(), negative: z.number().int() })),
     statuses: z.array(z.object({ status: z.string(), count: z.number().int() })),
@@ -730,6 +736,8 @@ export const NewsCompany = z.object({
       url: z.string(),
       laya: z.object({ label: Polarity, positive: z.number(), neutral: z.number(), negative: z.number() }),
       llmPolarity: Polarity.nullable(),
+      /** The Evaluation Layer's decision; a held article's events are shown but feed no number. */
+      decision: z.enum(["PASS", "REVIEW", "REJECT"]).nullable().default(null),
       events: z.array(NewsEvent),
     }),
   ),
@@ -848,7 +856,7 @@ export const GuardrailResult = z.object({
   checks: z.string(),
   role: z.enum(["blocks", "flags", "disabled", "logs"]),
   appliesTo: z.enum(["every", "events", "none"]),
-  counts: z.object({ passed: z.number().int(), warning: z.number().int(), failed: z.number().int(), notApplicable: z.number().int(), skipped: z.number().int(), notEvaluated: z.number().int() }),
+  counts: z.object({ passed: z.number().int(), warning: z.number().int(), failed: z.number().int(), notApplicable: z.number().int(), skipped: z.number().int(), notEvaluated: z.number().int(), error: z.number().int().default(0) }),
   findings: z.array(z.object({ code: z.string(), label: z.string(), meaning: z.string(), count: z.number().int(), holds: z.boolean().default(false) })),
 });
 export type GuardrailResult = z.infer<typeof GuardrailResult>;
@@ -863,6 +871,8 @@ export type GuardrailExample = z.infer<typeof GuardrailExample>;
 const GuardrailHeld = z.object({
   id: z.string(), date: IsoDate, publishedAt: z.string(), title: z.string(), url: z.string(), tickers: z.array(Ticker), sentiment: Polarity,
   decision: Decision, codes: z.array(z.string()), labels: z.array(z.string()), sessionClose: z.string().nullable(), fixedBy: z.string().nullable(),
+  /** noEvent: the LLM gave no event and its run can't confirm it finished; problem: a check found something. */
+  reviewGroup: z.enum(["noEvent", "problem"]).nullable().default(null),
 });
 export type GuardrailHeld = z.infer<typeof GuardrailHeld>;
 
@@ -872,10 +882,16 @@ export const Guardrails = z.object({
     calendar: z.string(),
     aliases: z.object({ usable_aliases: z.number().int(), companies: z.number().int(), companies_with_grounding_alias: z.number().int(), status_defaulted: z.number().int() }),
     missingReference: z.array(z.string()), decisionCutoff: z.string().nullable(), sessionCutoff: z.string(), timezone: z.string(),
+    eventModel: z.string().nullable().default(null),
+    /** Does the loaded JAIS file hold the events this run checked? Compared per article. */
+    llmFile: z.object({ articles: z.number().int(), same: z.number().int(), approved: z.number().int(), approvedSame: z.number().int() }).nullable().default(null),
   }),
-  units: z.object({ total: z.number().int(), articles: z.number().int(), eventUnits: z.number().int() }),
+  units: z.object({ total: z.number().int(), articles: z.number().int(), eventUnits: z.number().int(), reports: z.number().int().nullable().default(null) }),
   decisions: z.record(Decision, z.number().int()),
+  reviewGroups: z.object({ noEvent: z.number().int(), problem: z.number().int() }).default({ noEvent: 0, problem: 0 }),
+  /** Approved event-company records and the articles they come from. */
   level2: z.number().int(),
+  level2Articles: z.number().int().nullable().default(null),
   guardrails: z.array(GuardrailResult),
   laya: z.object({
     labels: z.record(Polarity, z.number().int()),
@@ -886,9 +902,9 @@ export const Guardrails = z.object({
   companies: z.array(z.object({
     ticker: Ticker, nameEn: z.string().nullable().default(null), nameAr: z.string().nullable().default(null),
     articles: z.number().int(), positive: z.number().int(), neutral: z.number().int(), negative: z.number().int(),
-    pass: z.number().int(), methodsDisagree: z.number().int(), timing: z.number().int(),
+    pass: z.number().int(), review: z.number().int().default(0), methodsDisagree: z.number().int(), timing: z.number().int(),
   })),
-  monthly: z.array(z.object({ month: z.string(), articles: z.number().int(), pass: z.number().int(), methodsDisagree: z.number().int(), timing: z.number().int() })),
+  monthly: z.array(z.object({ month: z.string(), articles: z.number().int(), pass: z.number().int(), review: z.number().int().default(0), methodsDisagree: z.number().int(), timing: z.number().int() })),
   examples: z.object({ methods: z.array(GuardrailExample), timing: z.array(GuardrailExample) }),
   held: z.array(GuardrailHeld).default([]),
   maxCorrectionAttempts: z.number().int().nullable().default(null),
@@ -899,18 +915,18 @@ export type Guardrails = z.infer<typeof Guardrails>;
 export const FeedItem = z.object({
   id: z.string(), date: IsoDate, publishedAt: z.string(), source: z.string(), title: z.string(), excerpt: z.string(), url: z.string(),
   tickers: z.array(Ticker), sentiment: Polarity, positive: z.number(), neutral: z.number(), negative: z.number(),
-  decision: Decision, flags: z.array(z.string()),
+  decision: Decision, flags: z.array(z.string()), reviewGroup: z.enum(["noEvent", "problem"]).nullable().default(null),
 });
 export type FeedItem = z.infer<typeof FeedItem>;
 
 export const FeedPage = z.object({
   items: z.array(FeedItem), total: z.number().int(), page: z.number().int(), pageSize: z.number().int(),
   first: IsoDate.nullable(), last: IsoDate.nullable(),
-  facets: z.object({ companies: z.record(z.string(), z.number().int()), sentiment: z.record(Polarity, z.number().int()), sources: z.record(z.string(), z.number().int()), flagged: z.number().int() }),
+  facets: z.object({ companies: z.record(z.string(), z.number().int()), sentiment: z.record(Polarity, z.number().int()), sources: z.record(z.string(), z.number().int()), flagged: z.number().int(), held: z.number().int().default(0), decisions: z.partialRecord(Decision, z.number().int()).default({}) }),
 });
 export type FeedPage = z.infer<typeof FeedPage>;
 
-export type FeedQuery = { q?: string; company?: string; sentiment?: string; source?: string; from?: string; to?: string; flagged?: boolean; page?: number; pageSize?: number };
+export type FeedQuery = { q?: string; company?: string; sentiment?: string; source?: string; from?: string; to?: string; flagged?: boolean; held?: boolean; decision?: string; page?: number; pageSize?: number };
 
 
 // ── POC companies (/v1/poc-companies): real names, prices, ranks and Laya tone ──

@@ -144,7 +144,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         </Panel>
       )}
 
-      <Panel id="coming" title="Coming next: the LLM models" description="Two more models join this page once the LLM has processed the news. Their slots are ready.">
+      <Panel id="coming" title="Coming next: the LLM models" description="The JAIS news events are loaded. Two more models join this page once they are trained on them; their slots are ready.">
         <div className="grid gap-4 md:grid-cols-2">
           {(["analysis", "newsOnly"] as const).map((k) => (
             <div key={k} className="grid gap-2.5 rounded-lg border border-dashed border-border-strong p-4">
@@ -156,7 +156,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
           ))}
         </div>
         <Link href="/news-analysis?view=events" className="mt-4 inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">
-          Preview the events these models will learn from <ArrowRight className="size-3.5" aria-hidden />
+          See the events these models will learn from <ArrowRight className="size-3.5" aria-hidden />
         </Link>
       </Panel>
     </div>

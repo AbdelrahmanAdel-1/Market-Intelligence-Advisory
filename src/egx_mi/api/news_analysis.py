@@ -2,8 +2,8 @@
 
 Read-only; nothing is recomputed here. Served by the same app as the risk ranking
 (``egx_mi.api.risk_ranking:create_app``). Each block says where it comes from: the research
-diagnostic and the Laya news pulse are real; the LLM event block is illustrative until the
-real JAIS output is loaded (the batch records which one it used).
+diagnostic and the Laya news pulse are real; the LLM event block is real when the JAIS output is loaded
+(the batch records which kind it used, so the illustrative file still reads as illustrative).
 """
 from __future__ import annotations
 
@@ -34,7 +34,10 @@ LLM = {
     "illustrative": Provenance(kind="illustrative", sources=["data/interim/llm_events (seeded generator)"],
                                note="Illustrative: generated in the exact LLM output schema while the JAIS output is "
                                     "being processed. Headlines are real; events and their sentiment are not results."),
-    "real": Provenance(kind="real", sources=["JAIS event extraction"], note="Real LLM event output."),
+    "real": Provenance(kind="real", sources=["JAIS event extraction (data/interim/llm_events/jais_v1.jsonl)",
+                                             "Evaluation Layer v1.9 run d9c2afb6c4fe"],
+                       note="Real JAIS event output. Only articles the Evaluation Layer approved (Pass) feed the "
+                            "numbers; held articles are listed but marked."),
 }
 MIXED = Provenance(kind="mixed", note="Real prices, news and Laya sentiment; LLM events as labelled per block.")
 
@@ -129,7 +132,22 @@ class Agreement(BaseModel):
     rate: float | None
 
 
+class EventScope(BaseModel):
+    kind: Literal["real", "illustrative"]
+    source: str
+    model: str | None
+    articles: int                    # articles the LLM read
+    articlesWithEvents: int
+    records: int                     # event-company records in the file
+    recordsOnCompanies: int          # of those, on the 15 POC companies
+    usedArticles: int                # approved articles behind the numbers
+    usedRecords: int
+    heldArticlesWithEvents: int      # articles on the 15 companies whose events are held for review
+    approvedOnly: bool
+
+
 class Events(BaseModel):
+    scope: EventScope | None = None
     eventRows: int
     types: list[dict[str, str | int]]
     statuses: list[dict[str, str | int]]
@@ -375,6 +393,7 @@ class Article(BaseModel):
     url: str
     laya: Laya
     llmPolarity: Polarity | None
+    decision: Literal["PASS", "REVIEW", "REJECT"] | None = None
     events: list[Event]
 
 
@@ -515,6 +534,7 @@ class GuardrailCounts(BaseModel):
     notApplicable: int
     skipped: int
     notEvaluated: int
+    error: int = 0                        # the guardrail could not run for the article (another one reports why)
 
 
 class GuardrailFinding(BaseModel):
@@ -542,6 +562,13 @@ class AliasReference(BaseModel):
     status_defaulted: int
 
 
+class LlmFileMatch(BaseModel):
+    articles: int
+    same: int
+    approved: int
+    approvedSame: int
+
+
 class GuardrailRun(BaseModel):
     runId: str
     configVersion: str
@@ -554,6 +581,8 @@ class GuardrailRun(BaseModel):
     decisionCutoff: str | None
     sessionCutoff: str
     timezone: str
+    eventModel: str | None = None         # the LLM build(s) behind the event output, with record counts
+    llmFile: LlmFileMatch | None = None  # does the loaded JAIS file hold the events this run checked?
 
 
 class ConfidenceBin(BaseModel):
@@ -580,6 +609,7 @@ class GuardrailCompany(BaseModel):
     neutral: int
     negative: int
     pass_: int = Field(alias="pass")
+    review: int = 0
     methodsDisagree: int
     timing: int
 
@@ -588,6 +618,7 @@ class GuardrailMonth(BaseModel):
     month: str
     articles: int
     pass_: int = Field(alias="pass")
+    review: int = 0
     methodsDisagree: int
     timing: int
 
@@ -619,6 +650,7 @@ class GuardrailHeld(BaseModel):
     tickers: list[str]
     sentiment: Polarity
     decision: Literal["PASS", "REVIEW", "REJECT"]
+    reviewGroup: Literal["noEvent", "problem"] | None = None
     codes: list[str]
     labels: list[str]
     sessionClose: str | None = None
@@ -626,16 +658,25 @@ class GuardrailHeld(BaseModel):
 
 
 class GuardrailUnits(BaseModel):
-    total: int
+    """Counts are in articles. A unit is one event-company pair, or the whole article when it has no event."""
+    total: int                            # articles: every percentage on the page is of this
     articles: int
     eventUnits: int
+    reports: int | None = None            # every unit the layer checked
+
+
+class ReviewGroups(BaseModel):
+    noEvent: int = 0                      # no event, and the run cannot confirm the generation finished
+    problem: int = 0                      # a check found a problem in an extracted event
 
 
 class Guardrails(BaseModel):
     run: GuardrailRun
     units: GuardrailUnits
     decisions: dict[Literal["PASS", "REVIEW", "REJECT"], int]
-    level2: int
+    reviewGroups: ReviewGroups = ReviewGroups()
+    level2: int                           # approved event-company records
+    level2Articles: int | None = None     # the articles they come from
     guardrails: list[Guardrail]
     laya: LayaQuality
     companies: list[GuardrailCompany]
@@ -664,6 +705,7 @@ class FeedItem(BaseModel):
     neutral: float
     negative: float
     decision: Literal["PASS", "REVIEW", "REJECT"]
+    reviewGroup: Literal["noEvent", "problem"] | None = None
     flags: list[str]
 
 
@@ -672,6 +714,8 @@ class FeedFacets(BaseModel):
     sentiment: dict[Polarity, int]
     sources: dict[str, int]
     flagged: int
+    held: int = 0                         # articles held for review (REVIEW or REJECT) among the hits
+    decisions: dict[Literal["PASS", "REVIEW", "REJECT"], int] = {}   # per decision, with the other filters kept
 
 
 class FeedPage(BaseModel):
@@ -689,12 +733,14 @@ class FeedEnvelope(BaseModel):
     provenance: Provenance
 
 
-GUARDRAILS = Provenance(kind="real", sources=["Evaluation Layer v1.3 (egx_mi.nlp.evaluation_layer)", "Laya output",
-                                              "PostgreSQL: direct_poc_article_news, company_aliases, trading_calendar"],
-                        note="Real run of guardrails G1-G8 on the 1,803 POC articles and their Laya sentiment. The "
-                             "LLM event output has not arrived, so the event checks (G2, G3, G6) have nothing to check yet.")
-FEED = Provenance(kind="real", sources=["PostgreSQL: direct_poc_article_news", "Laya output", "Evaluation Layer v1.3"],
-                  note="Real POC news for the 15 companies with Laya's sentiment and the guardrail result of each article.")
+GUARDRAILS = Provenance(kind="real", sources=["Evaluation Layer v1.9, run d9c2afb6c4fe (imported as saved)",
+                                              "JAIS event output", "Laya output", "PostgreSQL: direct_poc_article_news"],
+                        note="Real run of guardrails G1-G8 on the 1,803 POC articles: the JAIS event output and Laya's "
+                             "sentiment. Counted in articles; an article with several events counts once.")
+FEED = Provenance(kind="real", sources=["PostgreSQL: direct_poc_article_news", "Laya output",
+                                        "Evaluation Layer v1.9, run d9c2afb6c4fe"],
+                  note="Real POC news for the 15 companies with Laya's sentiment and each article's guardrail decision "
+                       "(Pass or Review) and reasons, from Evaluation Layer v1.9 on the JAIS event output.")
 
 
 router = APIRouter(prefix="/v1/news-analysis", tags=["news analysis"])
@@ -797,10 +843,12 @@ def _feed(conn) -> list[dict]:
 def feed(conn: Connection, q: Annotated[str, Query(max_length=120)] = "", company: str = "",
          sentiment: Polarity | None = None, source: str = "",
          start: Annotated[dt.date | None, Query(alias="from")] = None,
-         end: Annotated[dt.date | None, Query(alias="to")] = None, flagged: bool = False,
+         end: Annotated[dt.date | None, Query(alias="to")] = None, flagged: bool = False, held: bool = False,
+         decision: Literal["PASS", "REVIEW", "REJECT"] | None = None,
          page: Annotated[int, Query(ge=1, le=10_000)] = 1,
          pageSize: Annotated[int, Query(ge=1, le=100)] = 25) -> FeedEnvelope:
-    """The POC articles, newest first, filtered by company, Laya sentiment, source, session dates and text."""
+    """The POC articles, newest first, filtered by company, Laya sentiment, source, session dates, text, and
+    guardrail result (flagged: any note or reason; held: held for review; decision: one decision)."""
     rows = _feed(conn)
     needle, company = q.strip().casefold(), company.strip().upper()
 
@@ -811,6 +859,8 @@ def feed(conn: Connection, q: Annotated[str, Query(max_length=120)] = "", compan
                 and (start is None or r["date"] >= start.isoformat())
                 and (end is None or r["date"] <= end.isoformat())
                 and (not flagged or bool(r["flags"]))
+                and (not held or r["decision"] != "PASS")
+                and (skip == "decision" or decision is None or r["decision"] == decision)
                 and (not needle or needle in r["title"].casefold() or needle.upper() in r["tickers"]))
 
     hits = [r for r in rows if keep(r)]
@@ -831,7 +881,10 @@ def feed(conn: Connection, q: Annotated[str, Query(max_length=120)] = "", compan
         items=hits[first:first + pageSize], total=len(hits), page=page, pageSize=pageSize,
         first=min(dates) if dates else None, last=max(dates) if dates else None,
         facets=FeedFacets(companies=companies, sentiment=tone, sources=sources,
-                          flagged=sum(1 for r in hits if r["flags"]))))
+                          flagged=sum(1 for r in hits if r["flags"]),
+                          held=sum(1 for r in hits if r["decision"] != "PASS"),
+                          decisions={d: sum(1 for r in rows if keep(r, "decision") and r["decision"] == d)
+                                     for d in ("PASS", "REVIEW", "REJECT")})))
 
 
 @router.get("/companies/{ticker}")

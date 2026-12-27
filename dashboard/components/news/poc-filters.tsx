@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useId, useState, useTransition } from "react";
-import { Check, ChevronsUpDown, CircleMinus, CirclePlus, Loader2, Minus, RotateCcw, Search, ShieldAlert, X } from "lucide-react";
+import { Check, ChevronsUpDown, CircleMinus, CirclePlus, Loader2, Minus, RotateCcw, Search, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -14,7 +14,7 @@ export interface FeedFilterValues {
   source: string;
   from: string;
   to: string;
-  flagged: string;
+  decision: string;
 }
 
 export interface CompanyOption {
@@ -24,7 +24,7 @@ export interface CompanyOption {
   count: number;
 }
 
-const KEYS: (keyof FeedFilterValues)[] = ["q", "company", "sentiment", "source", "from", "to", "flagged"];
+const KEYS: (keyof FeedFilterValues)[] = ["q", "company", "sentiment", "source", "from", "to", "decision"];
 const control = "h-8 w-full rounded-lg border border-border bg-surface-1 px-2.5 text-[13px] text-foreground focus-visible:border-primary";
 
 const TONES = [
@@ -32,6 +32,12 @@ const TONES = [
   { value: "positive", label: "Positive", icon: CirclePlus, tone: "text-pos" },
   { value: "neutral", label: "Neutral", icon: Minus, tone: "text-muted-foreground" },
   { value: "negative", label: "Negative", icon: CircleMinus, tone: "text-neg" },
+] as const;
+
+const DECISIONS = [
+  { value: "", label: "All", icon: null, tone: "" },
+  { value: "PASS", label: "Pass", icon: ShieldCheck, tone: "text-pos" },
+  { value: "REVIEW", label: "Review", icon: ShieldAlert, tone: "text-warn" },
 ] as const;
 
 function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: string; hint?: string; children: React.ReactNode }) {
@@ -108,12 +114,14 @@ export function FeedFilters({
   companies,
   sentiment,
   sources,
+  decisions,
   minDate,
   maxDate,
 }: {
   values: FeedFilterValues;
   companies: CompanyOption[];
   sentiment: Record<string, number>;
+  decisions: Record<string, number>;
   sources: { value: string; label: string; count: number }[];
   minDate: string;
   maxDate: string;
@@ -216,16 +224,32 @@ export function FeedFilters({
         </Field>
       </div>
 
-      <label className="flex cursor-pointer items-start gap-2 text-[13px] text-text-2">
-        <input type="checkbox" checked={values.flagged === "1"} onChange={(e) => apply({ flagged: e.target.checked ? "1" : "" })} className="mt-0.5 size-4 accent-[var(--primary)]" />
-        <span>
-          <span className="inline-flex items-center gap-1 font-medium text-foreground">
-            <ShieldAlert className="size-3.5 text-warn" aria-hidden />
-            Only guardrail flags
-          </span>
-          <span className="block text-[11px] leading-4 text-subtle">Articles a guardrail noted or held for review.</span>
-        </span>
-      </label>
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Guardrail decision</legend>
+        <div className="grid grid-cols-3 gap-1.5">
+          {DECISIONS.map((d) => {
+            const on = values.decision === d.value;
+            const n = d.value ? decisions[d.value] ?? 0 : Object.values(decisions).reduce((a, b) => a + b, 0);
+            return (
+              <button
+                key={d.label}
+                type="button"
+                aria-pressed={on}
+                onClick={() => apply({ decision: d.value })}
+                className={cn(
+                  "flex h-8 items-center gap-1 rounded-lg border px-1.5 text-[13px] transition-colors",
+                  on ? "border-primary/60 bg-surface-3 text-foreground" : "border-border text-text-2 hover:border-border-strong",
+                )}
+              >
+                {d.icon && <d.icon className={cn("size-3.5 shrink-0", d.tone)} aria-hidden />}
+                <span className="flex-1 text-left">{d.label}</span>
+                <span className="num text-caption text-subtle">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] leading-4 text-subtle">Pass: approved for the next NLP stage. Review: held, with the reasons on each article.</p>
+      </fieldset>
 
       <div className="flex items-center gap-3 sm:col-span-2 xl:col-span-1">
         <button type="submit" className="h-8 rounded-lg bg-primary-hover px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed">

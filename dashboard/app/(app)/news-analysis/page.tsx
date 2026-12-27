@@ -14,6 +14,7 @@ import { KpiTile } from "@/components/overview/kpi";
 import { getNewsAnalysis } from "@/lib/data";
 import type { NewsAnalysis, Provenance } from "@/lib/data/schemas";
 import { date, int, monthShort, pct } from "@/lib/format";
+import { llmIsReal } from "@/lib/llm";
 
 export const metadata: Metadata = { title: "News analysis" };
 
@@ -121,7 +122,11 @@ function EventsView({ data }: { data: NewsAnalysis }) {
   const pendingCount = events.statuses.filter((s) => ["proposed", "announced", "approved"].includes(s.status)).reduce((a, s) => a + s.count, 0);
   const topType = events.types.reduce((a, t) => (t.count > a.count ? t : a), events.types[0]);
   const monthKeys = monthlyEvents.months.map((m) => String(m.month));
-  const mixed: Provenance = { kind: "mixed", note: "Headlines and Laya readings are real; the LLM reading is illustrative.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
+  const real = llmIsReal(blocks.events);
+  const scope = events.scope;
+  const mixed: Provenance = real
+    ? { kind: "real", note: "Headlines, Laya readings and the JAIS reading are all real.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
+    : { kind: "mixed", note: "Headlines and Laya readings are real; the LLM reading is illustrative.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
 
   return (
     <div className="grid gap-6">
@@ -131,11 +136,15 @@ function EventsView({ data }: { data: NewsAnalysis }) {
           <>{int(pendingCount)} are still pending (proposed, announced or approved).</>,
           <>Laya and the LLM agree on the direction of {pct(events.agreement.rate, 0)} of articles.</>,
         ]}
-        note="Preview: events are generated in the LLM's exact output format from real headlines until the real LLM output is loaded. Read them for layout, not conclusions."
+        note={
+          real && scope
+            ? `Real events from the JAIS LLM. Only the ${int(scope.usedArticles)} articles the Evaluation Layer approved count here; another ${int(scope.heldArticlesWithEvents)} articles with events are held for review and left out (see NLP quality).`
+            : "Preview: events are generated in the LLM's exact output format from real headlines until the real LLM output is loaded. Read them for layout, not conclusions."
+        }
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <KpiTile label="Events found" provenance={blocks.events} value={int(events.eventRows)} sub="one per company mentioned" />
+        <KpiTile label="Events found" provenance={blocks.events} value={int(events.eventRows)} sub={real ? "approved articles, one per company named" : "one per company mentioned"} />
         <KpiTile label="Still pending" provenance={blocks.events} value={int(pendingCount)} sub="not completed yet" />
         <KpiTile label="Laya and LLM agree" provenance={blocks.events} value={pct(events.agreement.rate, 0)} sub={`of ${int(events.agreement.pairs)} articles`} />
       </div>
