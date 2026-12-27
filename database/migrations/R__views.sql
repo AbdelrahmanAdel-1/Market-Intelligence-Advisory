@@ -13,8 +13,9 @@ DROP VIEW IF EXISTS v_article_effective_date CASCADE;
 
 
 -- News -> the trading day it can first affect.
--- EGX session closes 14:30 Cairo time; anything later (or on a weekend/holiday)
--- rolls to the next trading day. This prevents look-ahead leakage in Model B.
+-- Published before that session's close (14:30 Cairo time, or trading_calendar.session_close_local
+-- where it differs, e.g. 13:30 in Ramadan 2022: V26) counts for that day; anything later (or on a
+-- weekend/holiday) rolls to the next trading day. This prevents look-ahead leakage in Model B.
 CREATE VIEW v_article_effective_date AS
 SELECT a.article_id,
        a.published_at,
@@ -22,7 +23,8 @@ SELECT a.article_id,
           FROM trading_calendar c
          WHERE c.trade_date > (a.published_at AT TIME ZONE 'Africa/Cairo')::date
             OR (c.trade_date = (a.published_at AT TIME ZONE 'Africa/Cairo')::date
-                AND (a.published_at AT TIME ZONE 'Africa/Cairo')::time < TIME '14:30')
+                AND (a.published_at AT TIME ZONE 'Africa/Cairo')::time
+                    < coalesce(c.session_close_local, TIME '14:30'))
        ) AS effective_trade_date
 FROM news_articles a;
 

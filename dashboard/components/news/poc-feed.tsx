@@ -5,22 +5,40 @@ import type { FeedItem } from "@/lib/data/schemas";
 import { cairoTime, pct, session } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** Plain names for the guardrail notes an article can carry (they never block it). */
-export const FLAG_LABEL: Record<string, { label: string; guardrail: string; meaning: string }> = {
+/** Plain names for the guardrail findings an article can carry. `holds`: it stops the article (REVIEW); the rest are notes. */
+export const FLAG_LABEL: Record<string, { label: string; guardrail: string; meaning: string; holds?: boolean }> = {
   laya_aggregation_methods_disagree: {
     label: "Laya methods disagree",
     guardrail: "G4",
     meaning: "The article was scored in chunks and the three ways of combining them gave different labels.",
   },
   calendar_uncertain: { label: "Session day unverified", guardrail: "G7", meaning: "Falls on a weekday with no observed session that is not a verified holiday." },
-  published_after_session_close: { label: "After the close", guardrail: "G7", meaning: "Published after the market closed, before the 14:30 cut-off; keeps that day's session." },
+  published_after_session_close: { label: "After the close", guardrail: "G7", meaning: "Published after that day's session had closed, before the 14:30 cut-off." },
+  effective_date_later_than_calendar: {
+    label: "Moved to the next session",
+    guardrail: "G7",
+    meaning: "Published after that day's early close (13:30 in Ramadan), so it counts for the next session. Later is safe: no look-ahead.",
+  },
+  effective_date_after_close: {
+    label: "Mapped to a closed session",
+    guardrail: "G7",
+    meaning: "Published after its session's own close (13:30 in Ramadan) but mapped to that session. Held until the session date is corrected.",
+    holds: true,
+  },
 };
 
 export function FlagChip({ code }: { code: string }) {
   const f = FLAG_LABEL[code] ?? { label: code, guardrail: "", meaning: "" };
+  const Icon = f.holds ? ShieldX : ShieldAlert;
   return (
-    <span title={f.meaning} className="inline-flex h-6 items-center gap-1 rounded-md border border-warn/40 bg-warn-bg px-1.5 text-[11px] font-medium text-warn">
-      <ShieldAlert className="size-3" aria-hidden />
+    <span
+      title={f.meaning}
+      className={cn(
+        "inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium",
+        f.holds ? "border-neg/40 bg-neg-bg text-neg" : "border-warn/40 bg-warn-bg text-warn",
+      )}
+    >
+      <Icon className="size-3" aria-hidden />
       {f.guardrail && <span className="num">{f.guardrail}</span>}
       {f.label}
     </span>

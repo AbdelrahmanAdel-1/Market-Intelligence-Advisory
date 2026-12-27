@@ -223,7 +223,7 @@ export function FeedFilters({
             <ShieldAlert className="size-3.5 text-warn" aria-hidden />
             Only guardrail flags
           </span>
-          <span className="block text-[11px] leading-4 text-subtle">Articles a guardrail noted (they still pass).</span>
+          <span className="block text-[11px] leading-4 text-subtle">Articles a guardrail noted or held for review.</span>
         </span>
       </label>
 

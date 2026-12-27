@@ -506,6 +506,7 @@ class GuardrailFinding(BaseModel):
     label: str
     meaning: str
     count: int
+    holds: bool = False                  # the finding stops the article (REVIEW), not only a note
 
 
 class Guardrail(BaseModel):
@@ -592,6 +593,22 @@ class GuardrailExamples(BaseModel):
     timing: list[GuardrailExample]
 
 
+class GuardrailHeld(BaseModel):
+    """An article the layer held back (REVIEW or REJECT), with why and who fixes it."""
+    id: str
+    date: dt.date
+    publishedAt: str
+    title: str
+    url: str
+    tickers: list[str]
+    sentiment: Polarity
+    decision: Literal["PASS", "REVIEW", "REJECT"]
+    codes: list[str]
+    labels: list[str]
+    sessionClose: str | None = None
+    fixedBy: str | None = None
+
+
 class GuardrailUnits(BaseModel):
     total: int
     articles: int
@@ -608,6 +625,8 @@ class Guardrails(BaseModel):
     companies: list[GuardrailCompany]
     monthly: list[GuardrailMonth]
     examples: GuardrailExamples
+    held: list[GuardrailHeld] = []
+    maxCorrectionAttempts: int | None = None
 
 
 class GuardrailsEnvelope(BaseModel):

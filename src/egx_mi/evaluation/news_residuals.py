@@ -63,6 +63,29 @@ from egx_mi.models.train_ranker import ROOT
 from egx_mi.models.volatility_experiment import load_experiment_config
 
 SENTIMENT_PATH = ROOT / "data" / "processed" / "nlp" / "laya" / "final_article_sentiment.jsonl"
+
+
+def poc_session_dates() -> dict[str, str]:
+    """The session each Direct POC article counts for, by URL (PostgreSQL direct_poc_article_news).
+
+    The database is the one source of these dates: it uses each session's real close (13:30 in Ramadan
+    2022, migration V26). The copy inside the Laya output was made before that fix.
+    """
+    from egx_mi.db import read_sql
+
+    dates = read_sql("SELECT url, effective_trade_date FROM direct_poc_article_news")
+    return {u: str(d)[:10] for u, d in zip(dates["url"], dates["effective_trade_date"])}
+
+
+def laya_articles(path: Path = SENTIMENT_PATH, session_dates: dict[str, str] | None = None) -> pd.DataFrame:
+    """Laya's article sentiment with each article's session date taken from the database, not the file."""
+    frame = pd.read_json(path, lines=True)
+    dates = poc_session_dates() if session_dates is None else session_dates
+    missing = sorted(set(frame["url"]) - set(dates))
+    if missing:
+        raise ValueError(f"{len(missing)} Laya articles have no session date in direct_poc_article_news, "
+                         f"e.g. {missing[0]}")
+    return frame.assign(effective_trade_date=frame["url"].map(dates))
 HORIZONS = (20, 5, 1)
 TONE = 0.25            # |net_sentiment| at or above this = clearly negative / positive news
 CALM_RANK = 8          # predicted rank 8..15 of 15 = Quant's calmer half
@@ -125,7 +148,7 @@ def build_residual_frame(sentiment_path: Path = SENTIMENT_PATH) -> tuple[pd.Data
         targets[h] = f"future_range_{h}"
     frame = add_residuals(frame, targets)
 
-    articles = expand_article_companies(pd.read_json(sentiment_path, lines=True))
+    articles = expand_article_companies(laya_articles(sentiment_path))
     in_calendar = articles["trade_date"].isin(calendar)
     daily = build_daily_sentiment_features(articles[in_calendar], sorted(set(company_ids.values())), calendar)
     frame["company_id"] = frame["instrument"].map(company_ids)
