@@ -7,7 +7,7 @@ Full system description: `docs/Market_Intelligence_Advisory_End_to_End_Overview.
 Design spec (IA, wireframes, components, tokens, charts): `docs/design-spec.md`.
 
 ## System in one paragraph
-(A) Point-in-time EGX data layer — 155 securities, 128,097 price rows, 1,289 EGX30 index days.
+(A) Point-in-time EGX data layer — 156 securities, 129,836 price rows (Apr 2021 – Nov 2026), 1,289 EGX30 index days (Aug 2021 – Nov 2026).
 (B) Arabic NLP layer — Laya sentiment + Qwen event extraction per article–company pair; guardrails G1–G8 route every record to PASS / REVIEW / REJECT.
 (C) Learning-to-rank (LambdaMART / ListNet) ranks EGX100 members at each rebalance; the top-K portfolio is backtested against the EGX30 **and** a quant-only model. The product's core is proving whether news adds value (Quant-only vs Quant+NLP) and explaining which features drive the ranking.
 
@@ -22,6 +22,7 @@ Design spec (IA, wireframes, components, tokens, charts): `docs/design-spec.md`.
 
 ## Raw data facts (from Phase 0 inspection of `data/raw/EGX_News_100MB_Sample.json`)
 - 19,859 records → **17,981 unique articles** after de-duplication. Aug 2021 – Jul 2024 (36 months).
+- **The database (`news_articles`) now covers more than this sample: 18,867 articles, 1 Aug 2021 – 17 Nov 2026** (Al Mal 11,254 · Amwal Al Ghad 7,595 · Alborsa 18, Aug 2024 – Nov 2025). Use the database for coverage dates, not the sample.
 - **Amwal Al Ghad** — 15,645 records, all unique. `published_at_utc` is naive UTC (`date` is Cairo local, +2h/+3h with DST). **No company tags.** 53 `category_ids` (no label map).
 - **Al Mal** — 4,214 records but only **2,336 unique URLs** (re-scrapes, identical bodies; 222 groups have differing tickers → union them). `page_published_datetime` is ISO with offset. `company_associations` is already a JSON list (handle stringified too). 104 distinct tickers / canonical ids. Each association carries `association_match_level` (`tag_archive_heading_verified`, `title_match`, `title_match_candidate_review`, `body_mention_boundary_unconfirmed_review`) and an index `snapshot_label` (Pre_Feb_2022 … Post_Feb_2024). 2 records are `http_400` with no date/body.
 - 55 empty bodies overall. Body median 1.6k chars.
