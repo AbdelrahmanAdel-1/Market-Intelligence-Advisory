@@ -69,7 +69,7 @@ def daily_sentiment() -> tuple[pd.DataFrame, dict[str, str]]:
     """The six features on the full calendar, exactly as the experiment built them."""
     full, _, company_ids = build_daily_frame(FINAL_LAST_PRICE)
     dates = pd.DatetimeIndex(full["trade_date"].drop_duplicates()).sort_values()
-    associations = expand_article_companies(pd.read_json(nr.SENTIMENT_PATH, lines=True))
+    associations = expand_article_companies(nr.laya_articles())
     associations = associations[associations["trade_date"].isin(dates)]
     return build_daily_sentiment_features(associations, sorted(set(company_ids.values())), dates), company_ids
 

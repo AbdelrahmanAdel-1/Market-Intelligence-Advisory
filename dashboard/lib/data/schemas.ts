@@ -829,7 +829,7 @@ export const GuardrailResult = z.object({
   role: z.enum(["blocks", "flags", "disabled", "logs"]),
   appliesTo: z.enum(["every", "events", "none"]),
   counts: z.object({ passed: z.number().int(), warning: z.number().int(), failed: z.number().int(), notApplicable: z.number().int(), skipped: z.number().int(), notEvaluated: z.number().int() }),
-  findings: z.array(z.object({ code: z.string(), label: z.string(), meaning: z.string(), count: z.number().int() })),
+  findings: z.array(z.object({ code: z.string(), label: z.string(), meaning: z.string(), count: z.number().int(), holds: z.boolean().default(false) })),
 });
 export type GuardrailResult = z.infer<typeof GuardrailResult>;
 
@@ -838,6 +838,13 @@ const GuardrailExample = z.object({
   code: z.string(), methods: z.record(z.string(), Polarity.nullable()), topProbability: z.number().nullable(),
 });
 export type GuardrailExample = z.infer<typeof GuardrailExample>;
+
+/** An article the Evaluation Layer held back (REVIEW or REJECT), with why and who fixes it. */
+const GuardrailHeld = z.object({
+  id: z.string(), date: IsoDate, publishedAt: z.string(), title: z.string(), url: z.string(), tickers: z.array(Ticker), sentiment: Polarity,
+  decision: Decision, codes: z.array(z.string()), labels: z.array(z.string()), sessionClose: z.string().nullable(), fixedBy: z.string().nullable(),
+});
+export type GuardrailHeld = z.infer<typeof GuardrailHeld>;
 
 export const Guardrails = z.object({
   run: z.object({
@@ -863,6 +870,8 @@ export const Guardrails = z.object({
   })),
   monthly: z.array(z.object({ month: z.string(), articles: z.number().int(), pass: z.number().int(), methodsDisagree: z.number().int(), timing: z.number().int() })),
   examples: z.object({ methods: z.array(GuardrailExample), timing: z.array(GuardrailExample) }),
+  held: z.array(GuardrailHeld).default([]),
+  maxCorrectionAttempts: z.number().int().nullable().default(null),
 });
 export type Guardrails = z.infer<typeof Guardrails>;
 

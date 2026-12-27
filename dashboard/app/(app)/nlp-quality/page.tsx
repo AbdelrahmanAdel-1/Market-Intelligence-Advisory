@@ -6,7 +6,7 @@ import { Panel } from "@/components/data/panel";
 import { PanelSkeleton } from "@/components/data/states";
 import { InShort, More, Term } from "@/components/news-analysis/ux";
 import { NewsUnavailable } from "@/components/news-analysis/parts";
-import { CompanyQuality, ConfidenceBars, DecisionStrip, ExampleList, GuardrailList, MonthlyQuality } from "@/components/nlp-quality/guardrail-parts";
+import { CompanyQuality, ConfidenceBars, DecisionStrip, ExampleList, GuardrailList, HeldList, MonthlyQuality } from "@/components/nlp-quality/guardrail-parts";
 import { getGuardrails } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { int, num, pct } from "@/lib/format";
@@ -15,8 +15,8 @@ export const metadata: Metadata = { title: "NLP quality" };
 
 const HEADER: Provenance = {
   kind: "real",
-  note: "Real run of the Evaluation Layer (guardrails G1–G8, v1.3) on the 1,803 POC articles and Laya's sentiment for each.",
-  sources: ["Evaluation Layer v1.3", "Laya output", "PostgreSQL"],
+  note: "Real run of the Evaluation Layer (guardrails G1–G8, v1.9) on the 1,803 POC articles and Laya's sentiment for each.",
+  sources: ["Evaluation Layer v1.9", "Laya output", "PostgreSQL"],
 };
 
 export default function NlpQualityPage() {
@@ -39,7 +39,17 @@ async function Quality() {
   if (!result.ok) return <NewsUnavailable problem={result.problem} />;
   const { data: q, provenance } = result;
   const total = q.units.total;
-  const notes = q.guardrails.flatMap((g) => g.findings.map((f) => ({ ...f, guardrail: g.id })));
+  const all = q.guardrails.flatMap((g) => g.findings.map((f) => ({ ...f, guardrail: g.id })));
+  const holds = all.filter((f) => f.holds);
+  const notes = all.filter((f) => !f.holds);
+  const heldCount = (q.decisions.REVIEW ?? 0) + (q.decisions.REJECT ?? 0);
+  const list = (items: typeof all) =>
+    items.map((n, i) => (
+      <span key={n.code}>
+        {i > 0 && (i === items.length - 1 ? " and " : ", ")}
+        {int(n.count)} × “{n.label}” ({n.guardrail})
+      </span>
+    ));
   const waiting = q.guardrails.filter((g) => g.appliesTo === "events").map((g) => `${g.id} ${g.name.toLowerCase()}`);
   const off = q.guardrails.filter((g) => g.role === "disabled");
   const disagree = total - q.laya.methodsAgree;
@@ -52,24 +62,20 @@ async function Quality() {
             <strong>
               {int(q.decisions.PASS ?? 0)} of {int(total)} articles passed
             </strong>{" "}
-            ({int(q.decisions.REVIEW ?? 0)} held for review, {int(q.decisions.REJECT ?? 0)} rejected), so all {int(q.level2)} can feed the features.
+            ({int(q.decisions.REVIEW ?? 0)} held for review, {int(q.decisions.REJECT ?? 0)} rejected),{" "}
+            {heldCount ? <>so {int(q.level2)} are cleared for the features and the held ones wait until they are fixed.</> : <>so all {int(q.level2)} can feed the features.</>}
           </>,
-          <>
-            {notes.length ? (
-              <>
-                Some articles carry a note that never blocks them:{" "}
-                {notes.map((n, i) => (
-                  <span key={n.code}>
-                    {i > 0 && (i === notes.length - 1 ? " and " : ", ")}
-                    {int(n.count)} × “{n.label}” ({n.guardrail})
-                  </span>
-                ))}
-                .
-              </>
-            ) : (
-              "No guardrail raised a note."
-            )}
-          </>,
+          ...(holds.length
+            ? [
+                <>
+                  Why articles were held: {list(holds)}.{" "}
+                  <a href="#held" className="font-medium text-link hover:underline">
+                    See them
+                  </a>
+                </>,
+              ]
+            : []),
+          <>{notes.length ? <>Some articles carry a note that never blocks them: {list(notes)}.</> : "No guardrail raised a note."}</>,
           <>
             The event checks ({waiting.join(", ")}) are waiting for the real LLM output.{off.length ? ` ${off.map((g) => g.id).join(", ")} (${off.map((g) => g.name.toLowerCase()).join(", ")}) is switched off for the POC.` : ""}
           </>,
@@ -82,6 +88,29 @@ async function Quality() {
       />
 
       <DecisionStrip decisions={q.decisions} level2={q.level2} />
+
+      {q.held.length > 0 && (
+        <Panel
+          id="held"
+          title={`Held for review (${int(q.held.length)})`}
+          description={
+            <>
+              These articles were published after that day&apos;s market close (13:30 during Ramadan) but before the 14:30 cut-off, so they were mapped to a session that had already ended. Counting them there would let news
+              explain prices it could not have affected. In the layer&apos;s correction loop, {q.held[0].fixedBy ?? "the step that produced the error"} recomputes the session date with that day&apos;s real close, then the article is checked again
+              {q.maxCorrectionAttempts ? <>; after {int(q.maxCorrectionAttempts)} failed attempts it becomes Reject</> : null}.
+            </>
+          }
+          provenance={provenance}
+          footnote="The price + sentiment model elsewhere in the app was trained before Evaluation Layer v1.9, on all 1,803 articles, so these were included there."
+        >
+          <HeldList held={q.held.slice(0, 3)} />
+          {q.held.length > 3 && (
+            <More label={`Show all ${int(q.held.length)}`} className="mt-2">
+              <HeldList held={q.held.slice(3)} />
+            </More>
+          )}
+        </Panel>
+      )}
 
       <Panel
         id="guardrails"
@@ -152,7 +181,7 @@ async function Quality() {
           <Panel
             id="timing"
             title="Timing notes (G7)"
-            description={`Each article counts for the first EGX session it can affect: before ${q.run.sessionCutoff} Cairo time on a session day, that day; otherwise the next session. These articles were mapped, with a note.`}
+            description={`Each article counts for the first EGX session it can affect: before ${q.run.sessionCutoff} Cairo time on a session day, that day; otherwise the next session. An article published after that session's own close is held (red); the others were mapped with a note.`}
             provenance={provenance}
           >
             {q.examples.timing.length ? <ExampleList examples={q.examples.timing.slice(0, 6)} timing /> : <p className="text-dense text-muted-foreground">No timing notes.</p>}
@@ -167,6 +196,7 @@ async function Quality() {
                 ["Company names", `${int(q.run.aliases.usable_aliases)} names and tickers for ${q.run.aliases.companies} companies`],
                 ["Trading days", q.run.calendar],
                 ["Session cut-off", `${q.run.sessionCutoff} ${q.run.timezone}`],
+                ["Correction attempts", q.maxCorrectionAttempts == null ? "—" : `${q.maxCorrectionAttempts} per article, then Reject`],
                 ["Laya required", q.run.layaRequired ? "Yes" : "No (team decision pending)"],
                 ["Not supplied", q.run.missingReference.length ? q.run.missingReference.map((m) => m.replaceAll("_", " ")).join(", ") : "—"],
               ].map(([k, v]) => (

@@ -200,3 +200,64 @@ def test_guardrail_summary_and_feed(tmp_path):
     assert client.get("/v1/news-analysis/feed", params={"from": "2022-07-02"}).json()["data"]["total"] == 1
     assert client.get("/v1/news-analysis/feed", params={"sentiment": "bullish"}).status_code == 422
 
+
+
+def test_guardrail_summary_lists_held_articles(tmp_path):
+    """v1.9: an article published after its session's own close is held (REVIEW), with why and who fixes it."""
+    import json
+
+    from egx_mi.api import news_analysis
+    from egx_mi.evaluation import guardrail_run as gr
+
+    root = _guardrail_run(tmp_path)
+    run = root / "run"
+    manifest = json.loads((run / "run_manifest.json").read_text(encoding="utf-8"))
+    manifest |= {"decisions": {"PASS": 1, "REVIEW": 1, "REJECT": 0}, "level2_records": 1}
+    (run / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    close = "2022-07-02T13:30:00+02:00"
+    g7 = {"article_id": "2", "guardrail_id": "G7", "status": "FAILED", "schema_version": "1.3",
+          "findings": [{"code": "effective_date_after_close", "blocking": True},
+                       {"code": "published_after_session_close", "blocking": False}],
+          "metrics": {"calendar": {"session_close": close}}}
+    with (run / "guardrail_results.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write("\n" + json.dumps(g7))
+    (run / "article_release.jsonl").write_text("\n".join(json.dumps(r) for r in [
+        {"article_id": "1", "article_decision": "PASS"},
+        {"article_id": "2", "article_decision": "REVIEW",
+         "hold_reasons": [{"unit_key": "2|-|-", "codes": ["effective_date_after_close"]}]}]), encoding="utf-8")
+
+    summary, feed = gr.summarise({"EGXCO_X": "GBCO"}, root)
+    # The held code replaces the plain note it came with, in the feed and the timing examples.
+    assert next(r for r in feed if r["id"] == "2")["flags"] == ["effective_date_after_close"]
+    assert [e["code"] for e in summary["examples"]["timing"]] == ["effective_date_after_close"]
+    g7_findings = {f["code"]: f["holds"] for f in next(g for g in summary["guardrails"] if g["id"] == "G7")["findings"]}
+    assert g7_findings == {"effective_date_after_close": True}  # the plain note is counted under the held code
+    [held] = summary["held"]
+    assert held["id"] == "2" and held["decision"] == "REVIEW" and held["codes"] == ["effective_date_after_close"]
+    assert held["sessionClose"] == close and held["fixedBy"] == "the news data step"
+    assert summary["maxCorrectionAttempts"] == 2
+
+    body = _client([{"guardrails": summary, "llm": "illustrative"}]).get("/v1/news-analysis/guardrails").json()
+    assert body["data"]["held"][0]["labels"] == ["Mapped to a closed session"]
+    assert body["data"]["guardrails"][6]["findings"][0]["holds"] is True
+    news_analysis._FEED.clear()
+
+
+def test_moved_past_an_early_close_is_one_note(tmp_path):
+    """After V26 an article published after a Ramadan close counts for the next session: one note, not two."""
+    import json
+
+    from egx_mi.evaluation import guardrail_run as gr
+
+    root = _guardrail_run(tmp_path)
+    g7 = {"article_id": "2", "guardrail_id": "G7", "status": "WARNING", "schema_version": "1.3",
+          "findings": [{"code": "published_after_session_close", "blocking": False},
+                       {"code": "effective_date_later_than_calendar", "blocking": False}], "metrics": {}}
+    with (root / "run" / "guardrail_results.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write("\n" + json.dumps(g7))
+
+    summary, feed = gr.summarise({"EGXCO_X": "GBCO"}, root)
+    assert next(r for r in feed if r["id"] == "2")["flags"] == ["effective_date_later_than_calendar"]
+    g7_findings = next(g for g in summary["guardrails"] if g["id"] == "G7")["findings"]
+    assert [(f["label"], f["holds"]) for f in g7_findings] == [("Moved to the next session", False)]
+    assert summary["held"] == []

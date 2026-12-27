@@ -51,9 +51,12 @@ def export_inputs(work: Path) -> dict[str, Path]:
     missing = [r["url"] for r in laya if r["url"] not in ids]
     if missing or len(laya) != len(articles):
         raise ValueError(f"Laya and the POC articles do not match one to one ({len(laya)} vs {len(articles)}).")
+    # The session date comes from the database (each session's real close, V26), not Laya's own copy.
+    sessions_by_url = articles.set_index("url")["effective_trade_date"].astype(str).to_dict()
     with paths["laya"].open("w", encoding="utf-8") as fh:
         for r in laya:
-            fh.write(json.dumps(r | {"article_id": ids[r["url"]]}, ensure_ascii=False) + "\n")
+            fh.write(json.dumps(r | {"article_id": ids[r["url"]], "effective_trade_date": sessions_by_url[r["url"]]},
+                                ensure_ascii=False) + "\n")
 
     companies = sorted({c for cs in articles["company_ids"] for c in cs})
     names = read_sql("SELECT company_id, name_en, name_ar FROM companies WHERE company_id = ANY(%(ids)s)",
@@ -88,18 +91,23 @@ GUARDRAILS = [
     ("G1", "Format and scope", ("Every required field is there and valid: Laya's three probabilities sum to 1, its "
       "label is the most likely one, the three ways of combining chunks are reported, and the article is Direct news."),
      "blocks", "every"),
-    ("G2", "Right company", ("The company an event is about is one of the 15, is named in the article and is "
-      "supported by the quoted evidence."), "blocks", "events"),
-    ("G3", "Quote is real", "The evidence sentence the LLM quotes appears word for word in the article.",
+    ("G2", "Right company", ("The company an event is about is one of the 15 POC companies, is named in the article, and "
+      "the quoted evidence is really about it: a quote that only lists it in a price ranking or an index report, or "
+      "mentions it as a comparison, does not count."), "blocks", "events"),
+    ("G3", "Quote is real", ("The evidence sentence the LLM quotes appears word for word in the article, and it "
+      "contains a word that fits the event's label (for example \"capital\" for a capital increase)."),
      "blocks", "events"),
-    ("G4", "Second opinion", ("Compares independent signals: Laya's three ways of combining an article's chunks, and "
-      "later the LLM's sentiment against Laya's. Disagreement is flagged, never blocked."), "flags", "every"),
+    ("G4", "Second opinion", ("Compares independent signals: Laya's three ways of combining an article's chunks and, once "
+      "the LLM output arrives, the LLM's sentiment against Laya's. A disagreement is only a note, passed on to the "
+      "next NLP stage; a quote whose figures contradict its sentiment (profit fell, sentiment positive) is held."),
+     "flags", "every"),
     ("G5", "Financial logic", ("Whether the direction and strength of the sentiment make financial sense. Switched off "
       "for the POC (deferred)."), "disabled", "none"),
     ("G6", "Confidence", "The LLM's own confidence for the article is at least 0.5 (provisional, not calibrated).",
      "blocks", "events"),
     ("G7", "Timing and duplicates", ("The publication time is valid, the article maps to the first EGX session it can "
-      "affect (cut-off 14:30 Cairo) with no look-ahead, and no article or event is counted twice."), "blocks", "every"),
+      "affect (cut-off 14:30 Cairo) with no look-ahead, it was not published after that session's own close (13:30 in "
+      "Ramadan), and no article or event is counted twice."), "blocks", "every"),
     ("G8", "Audit trail", "Every result is written to the audit log with its run id.", "logs", "every"),
 ]
 FINDING_LABELS = {
@@ -110,12 +118,34 @@ FINDING_LABELS = {
                            ("The article falls on a weekday with no observed session that is not on a verified holiday "
                             "list, so its session mapping could shift.")),
     "published_after_session_close": ("Published after the close",
-                                      ("Published after the market closed but before the 14:30 cut-off; it keeps "
-                                       "that day's session.")),
+                                      ("Published after that day's session had closed, before the 14:30 cut-off.")),
+    "effective_date_later_than_calendar": ("Moved to the next session",
+                                           ("Published after that day's early close (13:30 in Ramadan), so it counts "
+                                            "for the next session: later than the regular 14:30 rule gives. Later is "
+                                            "safe, with no look-ahead.")),
+    "effective_date_after_close": ("Mapped to a closed session",
+                                   ("Published after its session's own close (13:30 in Ramadan) but mapped to that "
+                                    "session: a look-ahead. Held until the session date is corrected.")),
 }
+# One story, one note: a held article shows the blocking code, and an article moved past an early close shows
+# that, not also the plain "published after the close" note each comes with.
+SUPERSEDES = {"effective_date_after_close": "published_after_session_close",
+              "effective_date_later_than_calendar": "published_after_session_close"}
+# Who fixes each held code, in the layer's correction loop (Loop 1).
+FIXED_BY = {"effective_date_after_close": "the news data step"}
 STATUS_KEYS = {"PASSED": "passed", "WARNING": "warning", "FAILED": "failed", "NOT_APPLICABLE": "notApplicable",
                "SKIPPED": "skipped", "NOT_EVALUATED": "notEvaluated"}
 CONFIDENCE_BINS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0001]
+
+
+def _max_attempts() -> int | None:
+    """Correction attempts an article gets before a REVIEW becomes REJECT (decision.max_correction_attempts)."""
+    import yaml
+
+    path = ROOT / "config" / "nlp" / "evaluation_layer.yaml"
+    if not path.exists():
+        return None
+    return (yaml.safe_load(path.read_text(encoding="utf-8")).get("decision") or {}).get("max_correction_attempts")
 
 
 def _records(path: Path) -> list[dict]:
@@ -138,21 +168,35 @@ def summarise(tickers: dict[str, str], out: Path = OUT_DIR) -> tuple[dict, list[
 
     counts: dict[str, dict[str, int]] = {g[0]: {k: 0 for k in STATUS_KEYS.values()} for g in GUARDRAILS}
     findings: dict[tuple[str, str], int] = {}
+    holds: set[tuple[str, str]] = set()
     flags: dict[str, list[str]] = {a: [] for a in articles}
     diag: dict[str, dict] = {}
+    closes: dict[str, str] = {}
     for r in results:
         counts[r["guardrail_id"]][STATUS_KEYS[r["status"]]] += 1
+        codes = {f["code"] for f in r["findings"]}
         for f in r["findings"]:
+            if any(f["code"] == plain and code in codes for code, plain in SUPERSEDES.items()):
+                continue  # counted under the code that holds the article
             findings[(r["guardrail_id"], f["code"])] = findings.get((r["guardrail_id"], f["code"]), 0) + 1
+            if f.get("blocking"):
+                holds.add((r["guardrail_id"], f["code"]))
             if f["code"] in FINDING_LABELS:
                 flags[r["article_id"]].append(f["code"])
+        if r["guardrail_id"] == "G7" and (r.get("metrics") or {}).get("calendar", {}).get("session_close"):
+            closes[r["article_id"]] = r["metrics"]["calendar"]["session_close"]
         if r["guardrail_id"] == "G4":
             diag[r["article_id"]] = r["metrics"].get("laya") or {}
+    for codes in flags.values():
+        for code, plain in SUPERSEDES.items():
+            if code in codes and plain in codes:
+                codes.remove(plain)
 
     guardrails = [{"id": gid, "name": name, "checks": checks, "role": role, "appliesTo": applies,
                    "counts": counts[gid],
                    "findings": [{"code": code, "label": FINDING_LABELS.get(code, (code, ""))[0],
-                                 "meaning": FINDING_LABELS.get(code, ("", ""))[1], "count": n}
+                                 "meaning": FINDING_LABELS.get(code, ("", ""))[1], "count": n,
+                                 "holds": (g, code) in holds}
                                 for (g, code), n in sorted(findings.items(), key=lambda kv: -kv[1]) if g == gid]}
                   for gid, name, checks, role, applies in GUARDRAILS]
 
@@ -195,6 +239,19 @@ def summarise(tickers: dict[str, str], out: Path = OUT_DIR) -> tuple[dict, list[
             "code": code, "methods": {m: (d.get("method_predictions") or {}).get(m) for m in methods},
             "topProbability": d.get("max_probability")}
 
+    by_id = {r["id"]: r for r in feed}
+    held = []
+    for aid, rel in release.items():
+        if rel["article_decision"] == "PASS":
+            continue
+        codes = sorted({c for h in rel.get("hold_reasons") or [] for c in h.get("codes", [])})
+        row = by_id[aid]
+        held.append({k: row[k] for k in ("id", "date", "publishedAt", "title", "url", "tickers", "sentiment", "decision")}
+                    | {"codes": codes, "labels": [FINDING_LABELS.get(c, (c, ""))[0] for c in codes],
+                       "sessionClose": closes.get(aid),
+                       "fixedBy": next((FIXED_BY[c] for c in codes if c in FIXED_BY), None)})
+    held.sort(key=lambda r: (r["publishedAt"], r["id"]))
+
     decisions = manifest["decisions"]
     summary = {
         "run": {"runId": manifest["run_id"], "configVersion": manifest["config_version"],
@@ -217,8 +274,10 @@ def summarise(tickers: dict[str, str], out: Path = OUT_DIR) -> tuple[dict, list[
         "monthly": sorted(monthly.values(), key=lambda m: m["month"]),
         "examples": {"methods": [example(r, "laya_aggregation_methods_disagree") for r in feed
                                  if "laya_aggregation_methods_disagree" in r["flags"]][:8],
-                     "timing": [example(r, f) for r in feed for f in r["flags"]
-                                if f != "laya_aggregation_methods_disagree"][:8]},
+                     "timing": [example(r, next(f for f in r["flags"] if f != "laya_aggregation_methods_disagree"))
+                                for r in feed if any(f != "laya_aggregation_methods_disagree" for f in r["flags"])][:8]},
+        "held": held,
+        "maxCorrectionAttempts": _max_attempts(),
     }
     return summary, feed
 
@@ -228,7 +287,9 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     args = parser.parse_args()
     res = run(args.out)
-    print(json.dumps({"run_id": res.get("run_id"), "decisions": res.get("decisions")}, default=str))
+    manifest = res.get("manifest") or {}
+    print(json.dumps({"run_id": manifest.get("run_id"), "config": manifest.get("config_version"),
+                      "decisions": manifest.get("decisions")}, default=str))
 
 
 if __name__ == "__main__":

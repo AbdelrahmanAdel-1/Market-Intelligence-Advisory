@@ -2,13 +2,13 @@ import Link from "next/link";
 import { CircleOff, Clock, FileCheck2, NotebookPen, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { PolarityTag } from "@/components/news-analysis/parts";
 import { FlagChip } from "@/components/news/poc-feed";
-import type { GuardrailExample, GuardrailResult, Guardrails } from "@/lib/data/schemas";
-import { int, month, pct, session } from "@/lib/format";
+import type { GuardrailExample, GuardrailHeld, GuardrailResult, Guardrails } from "@/lib/data/schemas";
+import { cairoTime, int, month, pct, session } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const DECISIONS = [
   { key: "PASS", label: "Pass", icon: ShieldCheck, cls: "text-pos", note: "Allowed into the features" },
-  { key: "REVIEW", label: "Review", icon: ShieldAlert, cls: "text-warn", note: "Held: a person or the model must fix it" },
+  { key: "REVIEW", label: "Review", icon: ShieldAlert, cls: "text-warn", note: "Held until it is fixed and passes again" },
   { key: "REJECT", label: "Reject", icon: ShieldX, cls: "text-neg", note: "Blocked for good" },
 ] as const;
 
@@ -118,7 +118,8 @@ export function GuardrailList({ guardrails, total }: { guardrails: GuardrailResu
                     <ul className="mt-2 grid gap-1">
                       {g.findings.map((f) => (
                         <li key={f.code} className="text-caption text-muted-foreground">
-                          <span className="num font-semibold text-warn">{int(f.count)}</span> × <span className="font-medium text-foreground">{f.label}</span>: {f.meaning}
+                          <span className={cn("num font-semibold", f.holds ? "text-neg" : "text-warn")}>{int(f.count)}</span> × <span className="font-medium text-foreground">{f.label}</span>
+                          {f.holds && <span className="text-neg"> (held for review)</span>}: {f.meaning}
                         </li>
                       ))}
                     </ul>
@@ -308,6 +309,46 @@ export function ExampleList({ examples, timing }: { examples: GuardrailExample[]
               ))}
             </div>
           )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Clock time in Cairo, e.g. "13:30", from an ISO timestamp with an offset. */
+function cairoClock(iso: string) {
+  return cairoTime(iso).split(", ")[1] ?? iso;
+}
+
+/** The articles the layer held back: why, and who fixes them. */
+export function HeldList({ held }: { held: GuardrailHeld[] }) {
+  return (
+    <ul className="divide-y divide-border/70">
+      {held.map((h) => (
+        <li key={h.id} className="grid gap-1.5 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+            <span className="num">
+              Published {cairoTime(h.publishedAt)}
+              {h.sessionClose ? <> · session closed {cairoClock(h.sessionClose)}</> : null}
+            </span>
+            <span className="num">Mapped to {session(h.date)}</span>
+            {h.tickers.map((t) => (
+              <span key={t} className="num font-semibold text-text-2">
+                {t}
+              </span>
+            ))}
+            <span className="ml-auto inline-flex items-center gap-1.5">
+              Laya <PolarityTag polarity={h.sentiment} />
+            </span>
+          </div>
+          <a href={h.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar text-right text-[15px] leading-7 text-foreground hover:text-link hover:underline">
+            {h.title}
+          </a>
+          <div className="flex flex-wrap gap-1.5">
+            {h.codes.map((c) => (
+              <FlagChip key={c} code={c} />
+            ))}
+          </div>
         </li>
       ))}
     </ul>
