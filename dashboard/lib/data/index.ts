@@ -124,6 +124,10 @@ export async function getRiskSummary(model: ExplainedModel = "price") {
   return httpRisk.getRiskSummary(model);
 }
 
+export async function getRiskScorecard(model: ExplainedModel = "price") {
+  return httpRisk.getRiskScorecard(model);
+}
+
 export async function getRiskDay(date: string) {
   return httpRisk.getRiskDay(date);
 }

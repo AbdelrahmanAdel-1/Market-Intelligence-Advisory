@@ -1,5 +1,6 @@
 /**
- * The risk models, named once for the whole app. Inputs say what each model learns from; status
+ * The risk models, named once for the whole app: always show `label`, never a shortened name.
+ * "News analysis" means both parts of the NLP layer: Laya tone and LLM events. Inputs say what each model learns from; status
  * says whether its results exist yet. The two LLM models wait for the real event output.
  */
 export type ModelKey = "price" | "sentiment" | "analysis" | "newsOnly";
@@ -8,8 +9,9 @@ export type ModelStatus = "live" | "tested" | "waiting";
 
 export type ModelInfo = {
   key: ModelKey;
+  /** The model's one name, used on every page. */
   label: string;
-  short: string;
+  /** What it learns from, in a few words. */
   hint: string;
   inputs: ModelInput[];
   status: ModelStatus;
@@ -18,19 +20,19 @@ export type ModelInfo = {
 
 export const MODELS: Record<ModelKey, ModelInfo> = {
   price: {
-    key: "price", label: "Price model", short: "Price", hint: "Past prices only", inputs: ["prices"], status: "live",
+    key: "price", label: "Price model", hint: "Past prices only", inputs: ["prices"], status: "live",
     about: "Ranks the 15 companies by expected volatility from past prices and trading alone. This is the model in use.",
   },
   sentiment: {
-    key: "sentiment", label: "Price + sentiment model", short: "Price + sentiment", hint: "Adds the tone of the news (Laya)", inputs: ["prices", "tone"], status: "tested",
+    key: "sentiment", label: "Price + sentiment model", hint: "Prices plus news tone (Laya)", inputs: ["prices", "tone"], status: "tested",
     about: "The price model plus six measures of how positive or negative each company's news sounds, from Laya.",
   },
   analysis: {
-    key: "analysis", label: "Price + news analysis model", short: "Price + news analysis", hint: "Adds news events (LLM)", inputs: ["prices", "events"], status: "waiting",
-    about: "The price model plus what the news reports: earnings, dividends, capital changes and other events, with their status and direction, from the LLM.",
+    key: "analysis", label: "Price + news analysis model", hint: "Prices plus news tone and events (Laya + LLM)", inputs: ["prices", "tone", "events"], status: "waiting",
+    about: "The price model plus the full news analysis: the tone of the news from Laya and what it reports from the LLM (earnings, dividends, capital changes and other events, with their status and direction).",
   },
   newsOnly: {
-    key: "newsOnly", label: "News analysis model", short: "News analysis only", hint: "News events, no prices", inputs: ["events", "tone"], status: "waiting",
+    key: "newsOnly", label: "News analysis model", hint: "News tone and events, no prices", inputs: ["events", "tone"], status: "waiting",
     about: "Ranks from the news alone, events and tone, with no price data: shows how much the news knows on its own.",
   },
 };

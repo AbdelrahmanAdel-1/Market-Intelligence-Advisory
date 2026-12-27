@@ -6,9 +6,11 @@ import { DateControls, pickDate } from "@/components/risk-ranking/date-controls"
 import { RiskLightTag } from "@/components/risk-ranking/risk-light";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { getRiskExplanation, getRiskSummary } from "@/lib/data";
+import { BusinessView, RankingCheck } from "@/components/explainability/business-view";
+import { getRiskDay, getRiskExplanation, getRiskScorecard, getRiskSummary } from "@/lib/data";
 import type { ExplainedModel, RiskExplanation, RiskLight } from "@/lib/data";
 import { DASH, egp, int, num, pct, session } from "@/lib/format";
+import { DEFAULT_METRIC, metricParam, type MetricId } from "@/lib/metrics";
 import { MODEL_PARAM, MODELS } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
@@ -55,13 +57,16 @@ const directionLegend = (
   />
 );
 
-/** Explains the real, price-only risk ranker. It is linear, so every push is exact, not estimated. */
-export async function RiskExplain({ model = "price", date, ticker }: { model?: ExplainedModel; date?: string; ticker?: string }) {
-  const summary = await getRiskSummary(model);
+/** Explains the real price model or price + sentiment model. It is linear, so every push is exact, not estimated. */
+export async function RiskExplain({ model = "price", date, ticker, metric = DEFAULT_METRIC }: { model?: ExplainedModel; date?: string; ticker?: string; metric?: MetricId }) {
+  const [summary, card] = await Promise.all([getRiskSummary(model), getRiskScorecard(model)]);
+  const scorecard = card.ok ? card.data : null;
   if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;
   const { dates } = summary.data;
   const { index, current } = pickDate(date, dates);
-  const result = await getRiskExplanation(current, model);
+  const [result, day] = await Promise.all([getRiskExplanation(current, model), getRiskDay(current)]);
+  // Prices and outcomes are the same whichever model ranked the day.
+  const dayRows = day.ok ? day.data.rows : [];
   if (!result.ok) return <RiskUnavailable problem={result.problem} />;
 
   const ex = result.data;
@@ -73,8 +78,9 @@ export async function RiskExplain({ model = "price", date, ticker }: { model?: E
   const top = ex.groups.reduce((a, b) => (b.share > a.share ? b : a));
   const feature = new Map(ex.features.map((f) => [f.id, f]));
   const view = MODEL_PARAM[model];
-  const keep: Record<string, string> = view ? { view, ticker: company.ticker } : { ticker: company.ticker };
-  const rankingHref = `/risk-ranking?${new URLSearchParams(view ? { model: view, date: current } : { date: current })}`;
+  const mp = metricParam(metric);
+  const keep: Record<string, string> = { ...(view ? { view } : {}), ticker: company.ticker, ...mp };
+  const rankingHref = `/risk-ranking?${new URLSearchParams({ ...(view ? { model: view } : {}), date: current, ...mp })}`;
 
   return (
     <div className="grid grid-cols-12 gap-6">
@@ -86,10 +92,15 @@ export async function RiskExplain({ model = "price", date, ticker }: { model?: E
         <DateControls path="/explainability" dates={dates} index={index} keep={keep} />
       </div>
 
+      <BusinessView ticker={company.ticker} rank={company.rank} total={ex.companies.length} light={company.light}
+        row={dayRows.find((r) => r.ticker === company.ticker)} provenance={result.provenance} />
+
+      <RankingCheck ex={ex} rows={dayRows} scorecard={scorecard} metric={metric} modelLabel={MODELS[model].label} provenance={result.provenance} />
+
       <Panel
         id="why"
         className="col-span-12 scroll-mt-20"
-        title={`${company.ticker} in financial terms: ranked ${company.rank} of ${ex.companies.length} for volatility risk`}
+        title={`Why ${company.ticker} ranks ${company.rank} of ${ex.companies.length}: the reasons in plain words`}
         description="What the model saw on this day, compared with the other companies, and how much each factor moved the risk score."
         provenance={result.provenance}
         footnote={`Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale.${model === "sentiment" ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""} This is not investment advice.`}
@@ -177,7 +188,7 @@ export async function RiskExplain({ model = "price", date, ticker }: { model?: E
         description="How many points each factor added to or took off the risk score, compared with the average company. Choose a company to see its detail above."
         provenance={result.provenance}
       >
-        <AllCompanies ex={ex} selected={company.ticker} view={view} />
+        <AllCompanies ex={ex} selected={company.ticker} view={view} metric={metric} />
       </Panel>
     </div>
   );
@@ -257,7 +268,7 @@ function PushBars({ company, ex, groups }: { company: Company; ex: RiskExplanati
   );
 }
 
-function AllCompanies({ ex, selected, view }: { ex: RiskExplanation; selected: string; view: string | null }) {
+function AllCompanies({ ex, selected, view, metric }: { ex: RiskExplanation; selected: string; view: string | null; metric: MetricId }) {
   const rows = ex.companies.map((c) => ({ c, cells: ex.groups.map((g) => groupPush(c, ex, g.id)) }));
   const max = Math.max(...rows.flatMap((r) => r.cells.map(Math.abs))) || 1;
   const th = "px-3 py-2 text-caption font-medium whitespace-nowrap text-muted-foreground";
@@ -280,7 +291,7 @@ function AllCompanies({ ex, selected, view }: { ex: RiskExplanation; selected: s
               <td className="num px-3 py-2 font-semibold text-foreground">{c.rank}</td>
               <th scope="row" className="px-3 py-2 text-left">
                 <Link
-                  href={`/explainability?${new URLSearchParams(view ? { view, date: ex.date, ticker: c.ticker } : { date: ex.date, ticker: c.ticker })}#why`}
+                  href={`/explainability?${new URLSearchParams({ ...(view ? { view } : {}), date: ex.date, ticker: c.ticker, ...metricParam(metric) })}#business`}
                   aria-current={c.ticker === selected ? "true" : undefined}
                   className="font-semibold text-link hover:underline"
                 >

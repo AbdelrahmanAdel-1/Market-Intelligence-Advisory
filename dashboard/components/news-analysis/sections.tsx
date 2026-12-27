@@ -17,7 +17,7 @@ export function ResearchPanel({ research, provenance }: { research: Research; pr
     <Panel
       id="news-vs-quant"
       title="Does the news tell us what prices miss?"
-      description="For every company and day we compare the price-only model's predicted risk rank with what actually happened, then ask whether news days differ. Measured in places in the ranking of 15; above 0 means the company turned out riskier than the model said."
+      description="For every company and day we compare the price model's predicted risk rank with what actually happened, then ask whether news days differ. Measured in places in the ranking of 15; above 0 means the company turned out riskier than the model said."
       provenance={provenance}
       footnote={`Diagnostic, not a trading result. ${int(period.scoredDates)} ranked days, ${date(period.first)} to ${date(period.last)}. News and no-news days are compared at the same predicted rank, because the model's riskiest pick can only turn out calmer. 95% intervals resample whole dates. Nine tests were planned; after correcting for testing nine things, the smallest adjusted p-value is ${num(smallestHolmP, 2)}.`}
     >

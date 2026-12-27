@@ -29,6 +29,7 @@ from egx_mi.config import ROOT
 from egx_mi.evaluation import guardrail_run as gr
 from egx_mi.evaluation import news_market as nm
 from egx_mi.evaluation import news_residuals as nr
+from egx_mi.evaluation import ranking_scorecard as sc
 from egx_mi.features.event_features import (
     agreement_table,
     article_company_view,
@@ -457,8 +458,41 @@ def model_compare_section(folder: Path = COMPARE_DIR) -> dict | None:
         daily = [{"date": str(r.trade_date)[:10], "period": r.period, "price": float(r.ndcg_at_3_price_only),
                   "news": float(r.ndcg_at_3_price_sentiment), "top3Changed": bool(r.top3_changed),
                   "companiesWithNews": int(r.companies_with_news)} for r in d.itertuples()]
+    by_metric, scores = compare_scorecard(table, news_rank)
+    for p in periods:
+        p["metrics"] = by_metric.get(p["key"], {})
+    for row in daily:
+        row["scores"] = scores.get(row["date"], {})
     return {"arm": COMPARE_ARM.replace("_fixed", ""), "features": [FEATURE_LABELS[f] for f in SENTIMENT_ORDER],
             "dates": sorted(days), "periods": periods, "daily": daily, "days": days}
+
+
+def compare_scorecard(table: pd.DataFrame, news_rank: str) -> tuple[dict, dict]:
+    """Every metric of the scorecard for both models: per period with the paired 95% interval of the
+    experiment, and per day as [price, price + sentiment]."""
+    # Imported here: the experiment module pulls in the model libraries, needed only for this section.
+    from egx_mi.models.sentiment_comparison import paired
+
+    by_metric, scores = {}, {}
+    for period, part in table.groupby("period"):
+        price, news = sc.daily_table(part, "rank_M0"), sc.daily_table(part, news_rank)
+        if price.empty:
+            continue
+        n = int(part.groupby("trade_date").size().max())
+        random = sc.random_scores(n)
+        block = {}
+        for m in sc.METRICS:
+            diff = paired(news[m] - price[m])
+            sign = -1.0 if m in sc.LOWER_IS_BETTER else 1.0  # better / worse from the sentiment model's side
+            gaps = (news[m] - price[m]).to_numpy() * sign
+            block[m] = {"price": float(price[m].mean()), "news": float(news[m].mean()), "random": random[m],
+                        "difference": diff["mean_difference"], "low": diff["ci95"][0], "high": diff["ci95"][1],
+                        "daysBetter": float((gaps > 1e-12).mean()), "daysSame": float((np.abs(gaps) <= 1e-12).mean()),
+                        "daysWorse": float((gaps < -1e-12).mean())}
+        by_metric[period] = block
+        for d in price.index:
+            scores[str(d)[:10]] = {m: [float(price.at[d, m]), float(news.at[d, m])] for m in sc.METRICS}
+    return by_metric, scores
 
 
 def screening_section(news: pd.DataFrame, frame: pd.DataFrame) -> dict:

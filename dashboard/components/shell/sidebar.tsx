@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useSyncExternalStore } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Loader2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { withContext } from "@/lib/context";
@@ -41,6 +41,25 @@ function useCollapsed(): [boolean, () => void] {
 }
 
 // ── nav list ─────────────────────────────────────────────────────────────────
+/**
+ * Instant feedback for a click, before the server has answered: the clicked item gets the selection bar and a
+ * small spinner until its page arrives. useLinkStatus only works inside the Link it reports on.
+ */
+function Pending({ collapsed }: { collapsed: boolean }) {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <>
+      <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-primary/70" />
+      <Loader2
+        aria-hidden
+        className={cn("size-3.5 shrink-0 text-accent-ink motion-safe:animate-spin", collapsed ? "absolute top-1 right-1 size-3" : "ml-auto")}
+      />
+      <span className="sr-only">Loading</span>
+    </>
+  );
+}
+
 function NavLink({ item, active, collapsed, search, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; search: URLSearchParams | null; onNavigate?: () => void }) {
   const Icon = item.icon;
   const link = (
@@ -58,6 +77,7 @@ function NavLink({ item, active, collapsed, search, onNavigate }: { item: NavIte
       {active && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-primary" />}
       <Icon className={cn("size-[18px] shrink-0", active ? "text-accent-ink" : "text-subtle group-hover:text-muted-foreground")} />
       {!collapsed && <span className="truncate">{item.label}</span>}
+      <Pending collapsed={collapsed} />
     </Link>
   );
   if (!collapsed) return link;

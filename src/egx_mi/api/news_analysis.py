@@ -425,6 +425,20 @@ class CompanyEnvelope(BaseModel):
     provenance: Provenance
 
 
+class CompareMetric(BaseModel):
+    """One metric over one period. difference = price + sentiment minus price, with its 95% interval;
+    better / worse days are from the price + sentiment model's side (for rank error, lower is better)."""
+    price: float
+    news: float
+    random: float
+    difference: float
+    low: float
+    high: float
+    daysBetter: float
+    daysSame: float
+    daysWorse: float
+
+
 class ComparePeriod(BaseModel):
     key: str
     label: str
@@ -442,6 +456,7 @@ class ComparePeriod(BaseModel):
     daysWorse: float
     top3Changed: float
     meanRankChange: float
+    metrics: dict[str, CompareMetric] = {}  # every scorecard metric; the fields above are NDCG@3
 
 
 class CompareDaily(BaseModel):
@@ -451,6 +466,7 @@ class CompareDaily(BaseModel):
     news: float
     top3Changed: bool
     companiesWithNews: int
+    scores: dict[str, list[float]] = {}  # metric -> [price, price + sentiment]
 
 
 class Compare(BaseModel):

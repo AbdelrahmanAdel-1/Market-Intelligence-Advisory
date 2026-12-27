@@ -546,6 +546,17 @@ export const RiskSummary = z.object({
 });
 export type RiskSummary = z.infer<typeof RiskSummary>;
 
+/** Every ranking metric (see lib/metrics.ts), scored from the stored ranks against the actual outcome. */
+export const MetricId = z.enum(["ndcg_3", "ndcg_5", "ndcg_10", "ndcg_15", "hits_3", "hits_5", "rank_ic", "rank_error"]);
+export type MetricId = z.infer<typeof MetricId>;
+const MetricScores = z.partialRecord(MetricId, z.number());
+const ScorePeriodKey = z.enum(["development", "final_test"]);
+export const RiskScorecard = z.object({
+  periods: z.array(z.object({ key: ScorePeriodKey, first: IsoDate, last: IsoDate, dates: z.number().int(), scores: MetricScores, random: MetricScores })),
+  daily: z.array(z.object({ date: IsoDate, period: ScorePeriodKey.nullable(), scores: MetricScores })),
+});
+export type RiskScorecard = z.infer<typeof RiskScorecard>;
+
 export const RiskRow = z.object({
   rank: z.number().int(),
   light: RiskLight,
@@ -801,16 +812,25 @@ const ComparePeriod = z.object({
   randomScore: z.number(), priceScore: z.number(), newsScore: z.number(),
   difference: z.number(), low: z.number(), high: z.number(),
   daysBetter: z.number(), daysSame: z.number(), daysWorse: z.number(), top3Changed: z.number(), meanRankChange: z.number(),
+  /** Every metric; difference = price + sentiment minus price; better / worse days from the sentiment model's side. */
+  metrics: z.partialRecord(MetricId, z.object({
+    price: z.number(), news: z.number(), random: z.number(), difference: z.number(), low: z.number(), high: z.number(),
+    daysBetter: z.number(), daysSame: z.number(), daysWorse: z.number(),
+  })).default({}),
 });
 export type ComparePeriod = z.infer<typeof ComparePeriod>;
 
-/** Price model vs price + news model (the sentiment experiment), on days whose outcome is known. */
+/** Price model vs price + sentiment model (the sentiment experiment), on days whose outcome is known. */
 export const ModelCompare = z.object({
   arm: z.string(),
   features: z.array(z.string()),
   dates: z.array(IsoDate),
   periods: z.array(ComparePeriod),
-  daily: z.array(z.object({ date: IsoDate, period: z.string(), price: z.number(), news: z.number(), top3Changed: z.boolean(), companiesWithNews: z.number().int() })).default([]),
+  daily: z.array(z.object({
+    date: IsoDate, period: z.string(), price: z.number(), news: z.number(), top3Changed: z.boolean(), companiesWithNews: z.number().int(),
+    /** metric → [price, price + sentiment] */
+    scores: z.partialRecord(MetricId, z.tuple([z.number(), z.number()])).default({}),
+  })).default([]),
 });
 export type ModelCompare = z.infer<typeof ModelCompare>;
 

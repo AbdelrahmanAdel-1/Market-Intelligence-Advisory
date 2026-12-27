@@ -36,7 +36,7 @@ export function LlmResidualTable({ rows }: { rows: NewsValue["llmResidual"] }) {
   );
 }
 
-/** One ablation run: the price-only model (M0) against versions with sentiment features added. */
+/** One ablation run: the price model (M0) against versions with sentiment features added. */
 export function AblationRun({ run }: { run: NewsValue["ablation"]["runs"][number] }) {
   const finals = new Map(run.finalTest.map((a) => [a.arm, a]));
   const chosenIsBase = run.chosen === "M0";
@@ -45,7 +45,7 @@ export function AblationRun({ run }: { run: NewsValue["ablation"]["runs"][number
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-dense font-semibold text-foreground">{run.label}</h3>
         <span className={cn("inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[12px] font-medium", chosenIsBase ? "border-border text-text-2" : "border-[var(--series-news)] text-foreground")}>
-          {chosenIsBase ? "Kept the price-only model" : <><Check className="size-3.5" aria-hidden /> Adopted {run.chosen}</>}
+          {chosenIsBase ? "Kept the price model" : <><Check className="size-3.5" aria-hidden /> Adopted {run.chosen}</>}
         </span>
       </div>
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${run.label}: ablation results`}>
@@ -54,7 +54,7 @@ export function AblationRun({ run }: { run: NewsValue["ablation"]["runs"][number
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">Version</th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Score, development</th>
-              <th scope="col" className="px-3 py-2 font-medium">Gain over price-only, development<ForestScale span={0.03} left="worse" right="better" /></th>
+              <th scope="col" className="px-3 py-2 font-medium">Gain over the price model, development<ForestScale span={0.03} left="worse" right="better" /></th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Score, unseen test</th>
             </tr>
           </thead>

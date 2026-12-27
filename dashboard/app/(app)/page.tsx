@@ -68,7 +68,7 @@ async function NewsOverview() {
       <InShort
         items={[
           <>{int(pulse.articles)} articles about the 15 companies; {pct(negShare, 0)} read as negative, {pct(recentNeg, 0)} in the last 4 weeks.</>,
-          unseen ? <>{priceWins ? "Prices alone still rank risk best" : "Adding news tone ranks risk best"}: {num(unseen.priceScore, 2)} for the price model, {num(unseen.newsScore, 2)} with news tone.</> : <>Model scores are not available right now.</>,
+          unseen ? <>{priceWins ? "Prices alone still rank risk best" : "Adding news tone ranks risk best"}: {num(unseen.priceScore, 2)} for the {MODELS.price.label.toLowerCase()}, {num(unseen.newsScore, 2)} for the {MODELS.sentiment.label.toLowerCase()} (top-3 ranking score, NDCG@3).</> : <>Model scores are not available right now.</>,
           <>News days do hint at next-day risk{nextDay != null ? ` (+${num(nextDay, 2)} places at the same predicted rank)` : ""}, so the news is shown beside every ranking.</>,
         ]}
       />
@@ -76,7 +76,7 @@ async function NewsOverview() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile label="Articles read" provenance={blocks.pulse} value={int(pulse.articles)} sub={`${date(pulse.weeks[0]?.week)} to ${date(pulse.weeks.at(-1)?.week)}`} />
         <KpiTile label="Negative news" provenance={blocks.pulse} value={pct(negShare, 0)} sub={`${pct(recentNeg, 0)} in the last 4 weeks`} />
-        <KpiTile label="Best model so far" provenance={compare.ok ? compare.provenance : blocks.research} value={priceWins == null ? "—" : priceWins ? "Price" : "Price + sentiment"} sub={unseen ? `score ${num(Math.max(unseen.priceScore, unseen.newsScore), 2)} on ${unseen.dates} unseen days` : "not available"} />
+        <KpiTile label="Best model so far" provenance={compare.ok ? compare.provenance : blocks.research} value={priceWins == null ? "—" : priceWins ? MODELS.price.label : MODELS.sentiment.label} sub={unseen ? `score ${num(Math.max(unseen.priceScore, unseen.newsScore), 2)} on ${unseen.dates} unseen days` : "not available"} />
         <KpiTile label="News-day risk hint" provenance={blocks.research} value={nextDay == null ? "—" : `+${num(nextDay, 2)}`} sub="places riskier next session than prices said" />
       </div>
 

@@ -73,7 +73,7 @@ Until step 4 has run, the app has no data to read and pages fail to load. Both `
 npm install
 npm run prepare-data      # needs data/raw/EGX_News_100MB_Sample.json (not in git)
 npm run build
-npx next start -p 3100    # http://localhost:3100
+npm start                 # production server, http://localhost:3100
 ```
 
 For development, use `npm run dev` (port 3100, the address sign-in and Google are set up for).
@@ -81,7 +81,7 @@ For development, use `npm run dev` (port 3100, the address sign-in and Google ar
 | Script | What it does |
 |---|---|
 | `npm run prepare-data` | Reads the raw news file once and writes `data/processed/` (see §8) |
-| `npm run dev` / `npm run build` / `npm start` | Next.js dev server, production build, production server |
+| `npm run dev` / `npm run build` / `npm start` | Next.js dev server, production build, production server (both servers on port 3100, the address sign-in expects) |
 | `npm run typecheck` / `npm run lint` | TypeScript (strict) and ESLint |
 | `npm run smoke` | Runs the whole data layer in about 0.6 s and prints key numbers |
 | `npm run audit` | Against a running server: page overflow, console errors and axe-core WCAG 2.2 AA checks on every route (§9) |
@@ -312,7 +312,7 @@ data/raw/ (never in git) ──prepare_data.py──▶ data/processed/  (real n
 Set two environment variables and restart:
 
 ```bash
-DATA_SOURCE=http API_BASE_URL=http://localhost:8000 npm run build && npx next start -p 3100
+DATA_SOURCE=http API_BASE_URL=http://localhost:8000 npm run build && npm start
 ```
 
 The HTTP adapter (`lib/data/adapters/http.ts`) calls these endpoints and validates every response against the same Zod schemas in `lib/data/schemas.ts`:

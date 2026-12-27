@@ -4,8 +4,9 @@ The same app also serves /v1/news-analysis (egx_mi.api.news_analysis).
 
     uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000
 
-Read-only, and nothing is recomputed here. Only the dashboard's Next.js server calls it,
-so there is no CORS. `router` can be included in another app that sets ``app.state.dsn``.
+Read-only. Nothing is retrained here: the scorecard only summarises the stored ranks against the
+stored outcomes (egx_mi.evaluation.ranking_scorecard), the same way the experiments score them.
+Only the dashboard's Next.js server calls it, so there is no CORS. `router` can be included in another app that sets ``app.state.dsn``.
 """
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel
+
+from egx_mi.evaluation import ranking_scorecard as sc
 
 # Same label risk_daily writes (not imported: that would pull the model code into the API).
 MODEL_LABEL = "A_quant_only_risk_ranker"
@@ -125,6 +128,33 @@ class RiskExplanation(BaseModel):
     companies: list[CompanyExplanation]
 
 
+class ScorecardPeriod(BaseModel):
+    key: Literal["development", "final_test"]
+    first: dt.date
+    last: dt.date
+    dates: int
+    scores: dict[str, float]  # metric -> the model's average over the period's days
+    random: dict[str, float]  # metric -> what a random order scores on average
+
+
+class ScorecardDay(BaseModel):
+    date: dt.date
+    period: Literal["development", "final_test"] | None  # None between the two published periods
+    scores: dict[str, float]
+
+
+class Scorecard(BaseModel):
+    metrics: list[str]
+    lowerIsBetter: list[str]
+    periods: list[ScorecardPeriod]
+    daily: list[ScorecardDay]  # every day whose outcome is known
+
+
+class ScorecardEnvelope(BaseModel):
+    data: Scorecard
+    provenance: Provenance
+
+
 class ExplanationEnvelope(BaseModel):
     data: RiskExplanation
     provenance: Provenance
@@ -178,6 +208,52 @@ def summary(conn: Connection, model: ModelKey = "price") -> SummaryEnvelope:
     return SummaryEnvelope(provenance=provenance(model), data=RiskSummary(
         dates=[d["trade_date"] for d in dates], horizonSessions=run["horizon"], largeFall=run["large_fall"],
         development=_period(run["metrics"]["development"]), finalTest=_period(run["metrics"]["final_test"])))
+
+
+_SCORECARDS: dict[int, Scorecard] = {}
+
+
+def build_scorecard(rows: list[dict], published: dict) -> Scorecard:
+    """Score each day with a known outcome, then average within the two published periods."""
+    by_day: dict[dt.date, list[tuple[int, int]]] = {}
+    for r in rows:
+        if r["actual"] is not None:
+            by_day.setdefault(r["trade_date"], []).append((r["rank"], r["actual"]))
+    bounds = {k: (dt.date.fromisoformat(str(v["first"])[:10]), dt.date.fromisoformat(str(v["last"])[:10]))
+              for k in ("development", "final_test") if (v := published.get(k))}
+    daily, n = [], 0
+    for d in sorted(by_day):
+        pairs = by_day[d]
+        n = len(pairs)
+        period = next((k for k, (a, b) in bounds.items() if a <= d <= b), None)
+        daily.append(ScorecardDay(date=d, period=period, scores=sc.day_scores([p for p, _ in pairs], [a for _, a in pairs])))
+    periods = []
+    for key, (first, last) in bounds.items():
+        days = [x for x in daily if x.period == key]
+        if days:
+            periods.append(ScorecardPeriod(key=key, first=first, last=last, dates=len(days),
+                                           scores={m: sum(x.scores[m] for x in days) / len(days) for m in sc.METRICS},
+                                           random=sc.random_scores(n)))
+    return Scorecard(metrics=list(sc.METRICS), lowerIsBetter=sorted(sc.LOWER_IS_BETTER), periods=periods, daily=daily)
+
+
+@router.get("/scorecard")
+def scorecard(conn: Connection, model: ModelKey = "price") -> ScorecardEnvelope:
+    """Every ranking metric, per day and per published period, for one model."""
+    run = conn.execute("SELECT run_id, metrics FROM model_runs WHERE model_label = %s ORDER BY run_id DESC LIMIT 1",
+                       (LABELS[model],)).fetchone()
+    if run is None:
+        raise HTTPException(status_code=404, detail="No risk ranking is loaded.")
+    if run["run_id"] not in _SCORECARDS:
+        rows = conn.execute(
+            """
+            WITH run AS (SELECT run_id, config->'days' AS days FROM model_runs WHERE run_id = %(run)s),
+                 d AS (SELECT key::date AS trade_date, value AS companies FROM run, jsonb_each(run.days))
+            SELECT p.trade_date, p.rank, (d.companies->p.company_id->>'actual_rank')::int AS actual
+            FROM predictions p JOIN d USING (trade_date) WHERE p.run_id = %(run)s ORDER BY p.trade_date, p.rank
+            """, {"run": run["run_id"]}).fetchall()
+        _SCORECARDS[run["run_id"]] = build_scorecard(rows, run["metrics"])
+    return ScorecardEnvelope(provenance=provenance(model), data=_SCORECARDS[run["run_id"]])
 
 
 @router.get("/{date}")

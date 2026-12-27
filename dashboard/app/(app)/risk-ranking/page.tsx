@@ -12,9 +12,12 @@ import { DateControls, pickDate } from "@/components/risk-ranking/date-controls"
 import { LIGHTS, RiskLightTag } from "@/components/risk-ranking/risk-light";
 import { RiskTable } from "@/components/risk-ranking/risk-table";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
-import { getModelCompare, getModelCompareDay, getNewsContext, getRiskDay, getRiskSummary, listCompanies } from "@/lib/data";
-import type { RiskLight, RiskSummary } from "@/lib/data";
-import { date, num, pct, session } from "@/lib/format";
+import { MetricSelect } from "@/components/data/metric-select";
+import { DayScore } from "@/components/models/day-score";
+import { getModelCompare, getModelCompareDay, getNewsContext, getRiskDay, getRiskScorecard, getRiskSummary, listCompanies } from "@/lib/data";
+import type { RiskLight, RiskScorecard, RiskSummary } from "@/lib/data";
+import { fmtMetric, METRICS, metricFromParam, metricParam, metricUnit, type MetricId } from "@/lib/metrics";
+import { date, pct, session } from "@/lib/format";
 import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Risk ranking" };
@@ -39,7 +42,8 @@ export default function RiskRankingPage({ searchParams }: { searchParams: Promis
 async function Switchable({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const model = modelFromParam(params.model);
-  const keepDate: Record<string, string> = typeof params.date === "string" ? { date: params.date } : {};
+  const metric = metricFromParam(params.metric);
+  const keepDate: Record<string, string> = { ...(typeof params.date === "string" ? { date: params.date } : {}), ...metricParam(metric) };
   const href = (m: ModelKey) => {
     const p = MODEL_PARAM[m];
     const q = new URLSearchParams(p ? { ...keepDate, model: p } : keepDate).toString();
@@ -54,24 +58,28 @@ async function Switchable({ searchParams }: { searchParams: Promise<SearchParams
           className="grid grid-cols-1 sm:grid-cols-2 sm:w-full xl:grid-cols-4"
           options={MODEL_ORDER.map((k) => ({
             value: k,
-            label: MODELS[k].short,
+            label: MODELS[k].label,
             hint: MODELS[k].hint,
             href: href(k),
             icon: <ModelIcon model={k} />,
             badge: MODELS[k].status === "waiting" ? "Soon" : undefined,
           }))}
         />
-        <Link href="/model-comparison" className="inline-flex items-center gap-1 justify-self-end text-dense font-medium text-link hover:underline">
-          Which model ranks best? <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+          <MetricSelect value={metric} />
+          <Link href={`/model-comparison${metricParam(metric).metric ? `?metric=${metricParam(metric).metric}` : ""}`} className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">
+            Which model ranks best? <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        </div>
       </div>
-      {model === "sentiment" ? <SentimentModel params={params} /> : model === "price" ? <PriceModel params={params} /> : <PendingModel model={model} />}
+      {model === "sentiment" ? <SentimentModel params={params} metric={metric} /> : model === "price" ? <PriceModel params={params} metric={metric} /> : <PendingModel model={model} />}
     </>
   );
 }
 
-async function PriceModel({ params }: { params: SearchParams }) {
-  const summary = await getRiskSummary();
+async function PriceModel({ params, metric }: { params: SearchParams; metric: MetricId }) {
+  const [summary, card] = await Promise.all([getRiskSummary(), getRiskScorecard("price")]);
+  const scorecard = card.ok ? card.data : null;
   if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;
 
   const { dates, horizonSessions } = summary.data;
@@ -92,18 +100,20 @@ async function PriceModel({ params }: { params: SearchParams }) {
         title={session(current)}
         description={wanted && wanted !== current ? `${date(wanted)} has no ranking, so the nearest session is shown.` : `Ranked after the close, for the ${horizonSessions} sessions that follow.`}
         provenance={day.provenance}
-        actions={<DateControls path="/risk-ranking" dates={dates} index={index} />}
+        actions={<DateControls path="/risk-ranking" dates={dates} index={index} keep={metricParam(metric)} />}
         footnote="Daily volatility: how much the price typically moves in a day over the last 20 sessions. Actual rank and largest fall were known only 20 sessions later; the model never saw them. The news column is context only and does not change the ranking; events marked * are illustrative until the LLM output is loaded."
       >
+        <div className="mb-4"><DayScore scorecard={scorecard} date={current} metric={metric} /></div>
         <RiskTable date={current} rows={rows} names={names} outcomeKnown={rows.some((r) => r.actualRank != null)} horizon={horizonSessions} news={news} />
       </Panel>
-      <Reliability summary={summary.data} />
+      <Reliability summary={summary.data} scorecard={scorecard} metric={metric} />
     </div>
   );
 }
 
-async function SentimentModel({ params }: { params: SearchParams }) {
-  const compare = await getModelCompare();
+async function SentimentModel({ params, metric }: { params: SearchParams; metric: MetricId }) {
+  const [compare, card] = await Promise.all([getModelCompare(), getRiskScorecard("sentiment")]);
+  const scorecard = card.ok ? card.data : null;
   if (!compare.ok) return <RiskUnavailable problem={compare.problem} />;
   const { dates, periods, features } = compare.data;
   const { wanted, index, current } = pickDate(params.date, dates);
@@ -129,20 +139,29 @@ async function SentimentModel({ params }: { params: SearchParams }) {
             : "Adding the news tone changed nothing on this day: same order as the price model."
       }
       provenance={compare.provenance}
-      actions={<DateControls path="/risk-ranking" dates={dates} index={index} keep={{ model: "sentiment" }} />}
+      actions={<DateControls path="/risk-ranking" dates={dates} index={index} keep={{ model: "sentiment", ...metricParam(metric) }} />}
       footnote={`Tested on ${dates.length} days whose outcome is known (${period ? period.label.toLowerCase() : "test"} period shown). Learns from past prices plus ${features.length} measures of news tone: ${features.join(", ").toLowerCase()}.`}
     >
+      <div className="mb-4"><DayScore scorecard={scorecard} date={current} metric={metric} /></div>
       <CompareTable day={day.data} names={names} news={news} />
     </Panel>
   );
 }
 
-function Reliability({ summary }: { summary: RiskSummary }) {
+function Reliability({ summary, scorecard, metric }: { summary: RiskSummary; scorecard: RiskScorecard | null; metric: MetricId }) {
   const { finalTest, development, largeFall } = summary;
+  const m = METRICS[metric];
+  const card = (key: "final_test" | "development") => scorecard?.periods.find((p) => p.key === key);
+  // NDCG@3 is also stored with the run, so it shows even when the scorecard cannot be read.
+  const score = (key: "final_test" | "development", stored: number, random: number) => {
+    const c = card(key);
+    return { value: c?.scores[metric] ?? (metric === "ndcg_3" ? stored : null), random: c?.random[metric] ?? (metric === "ndcg_3" ? random : null) };
+  };
   const periods = [
-    { name: "Unseen test", ...finalTest },
-    { name: "Development", ...development },
+    { name: "Unseen test", ...finalTest, score: score("final_test", finalTest.ndcgAt3, finalTest.randomNdcgAt3) },
+    { name: "Development", ...development, score: score("development", development.ndcgAt3, development.randomNdcgAt3) },
   ];
+  const perfect = m.lowerIsBetter ? "perfect 0" : m.group === "hits" ? "perfect 100%" : m.id === "rank_ic" ? "perfect +1.00" : "perfect 1.00";
   return (
     <Panel
       id="risk-reliability"
@@ -158,7 +177,7 @@ function Reliability({ summary }: { summary: RiskSummary }) {
               {ORDER.map((l) => (
                 <th key={l} scope="col" className="px-3 py-2 font-medium" title={LIGHTS[l].meaning}><RiskLightTag light={l} /></th>
               ))}
-              <th scope="col" className="px-3 py-2 text-right font-medium">Ranking score (NDCG@3)</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">{m.name} ({m.label})</th>
             </tr>
           </thead>
           <tbody>
@@ -172,8 +191,8 @@ function Reliability({ summary }: { summary: RiskSummary }) {
                   <td key={l} className="num px-3 py-2.5 text-[15px] font-semibold text-foreground">{pct(p.largeFallRate[l], 0)}</td>
                 ))}
                 <td className="num px-3 py-2.5 text-right">
-                  <span className="text-[15px] font-semibold text-foreground">{num(p.ndcgAt3)}</span>
-                  <span className="block text-caption text-muted-foreground">random {num(p.randomNdcgAt3)}, perfect 1.00</span>
+                  <span className="text-[15px] font-semibold text-foreground">{fmtMetric(metric, p.score.value)}{metricUnit(metric)}</span>
+                  <span className="block text-caption text-muted-foreground">random {fmtMetric(metric, p.score.random)}, {perfect}</span>
                 </td>
               </tr>
             ))}
