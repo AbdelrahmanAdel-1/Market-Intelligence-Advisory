@@ -15,14 +15,30 @@ export const getSession = cache(async () => {
   return auth.api.getSession({ headers: await headers() });
 });
 
+/** The session, or "down" when the session store (our PostgreSQL) cannot be reached. */
+async function sessionOrDown() {
+  try {
+    return await getSession();
+  } catch (e) {
+    console.error("Session lookup failed; is the database running?", e instanceof Error ? e.message : e);
+    return "down" as const;
+  }
+}
+
+/** Shown on sign-in and sign-up when the session store is down, instead of a broken page. */
+export const AUTH_DOWN =
+  "Sign-in is unavailable: the database is not reachable. Start the app with scripts\\start_app.ps1 (or the database alone with docker compose up -d db), then reload this page.";
+
 /** Pages that need a user: send everyone else to sign-in (afterwards they start on Overview). */
 export async function requireUser() {
-  const session = await getSession();
-  if (!session) redirect("/sign-in");
+  const session = await sessionOrDown();
+  if (!session || session === "down") redirect("/sign-in");
   return session.user;
 }
 
-/** Sign-in and sign-up: a signed-in user goes to Overview instead. */
-export async function redirectIfSignedIn() {
-  if (await getSession()) redirect("/");
+/** Sign-in and sign-up: a signed-in user goes to Overview instead. Returns the notice to show when sign-in cannot work. */
+export async function redirectIfSignedIn(): Promise<string | undefined> {
+  const session = await sessionOrDown();
+  if (session === "down") return AUTH_DOWN;
+  if (session) redirect("/");
 }

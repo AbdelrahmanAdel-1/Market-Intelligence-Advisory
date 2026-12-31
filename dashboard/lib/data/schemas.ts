@@ -79,7 +79,7 @@ export const Interval = z.object({ value: z.number(), lo: z.number(), hi: z.numb
 export type Interval = z.infer<typeof Interval>;
 
 
-// ── daily risk ranking (REAL, from the risk API) ─────────────────────────────
+// ── daily volatility ranking (REAL, from the risk API) ─────────────────────────────
 export const RiskLight = z.enum(["red", "yellow", "green"]);
 export type RiskLight = z.infer<typeof RiskLight>;
 
@@ -134,7 +134,7 @@ export type RiskRow = z.infer<typeof RiskRow>;
 export const RiskDay = z.object({ date: IsoDate, rows: z.array(RiskRow) });
 export type RiskDay = z.infer<typeof RiskDay>;
 
-/** Why each company has its risk rank on one day. Pushes add up exactly to `fromAverage`. */
+/** Why each company has its volatility rank on one day. Pushes add up exactly to `fromAverage`. */
 export const RiskExplanation = z.object({
   date: IsoDate,
   groups: z.array(z.object({ id: z.string(), label: z.string(), share: z.number() })),

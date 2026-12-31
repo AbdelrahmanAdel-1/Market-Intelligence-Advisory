@@ -9,7 +9,8 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 3. Dashboard: `cd dashboard && npm run dev` (port 3100). Local screenshot account: screenshots@local.test.
 4. Screenshots go to `D:/mia-v2-screenshots` (outside git).
 5. "Why did the rank change?" needs `data/processed/explain/score_parts.json` (gitignored). Build it once with `PYTHONPATH=src .venv/Scripts/python -m egx_mi.models.score_parts` (about a minute; it refuses to write if any rebuilt score differs from the stored one by more than 1e-9).
-6. Checks per phase: `npx tsc --noEmit`, `npm run lint`, `npm run build` (stop the dev server first), `PYTHONPATH=src .venv/Scripts/python -m pytest -q -p no:cacheprovider tests/api`.
+6. One command for the production app: `.\scripts\start_app.ps1` (stop with `.\scripts\stop_app.ps1`).
+7. Checks per phase: `npx tsc --noEmit`, `npm run lint`, `npm run build` (stop the dev server first), `PYTHONPATH=src .venv/Scripts/python -m pytest -q -p no:cacheprovider tests/api`.
 
 ## Rules kept throughout
 
@@ -26,7 +27,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 | 4 Why did the rank change? | done | see git log ("feat(v2): phase 4") |
 | 5 Company comparison | done | see git log ("feat(v2): phase 5") |
 | 6 Guided demo | done | see git log ("feat(v2): phase 6") |
-| 7 Whole-app polish | not started | |
+| 7 Whole-app polish | done | see git log ("feat(v2): phase 7") |
 | 8 Final check | not started | |
 
 ## Phase 1: what was built
@@ -127,3 +128,30 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 - Demo date 26 May 2022: among the 141 shared days it is in the unseen period, every model has a prediction and a known outcome for all 15 companies and a prediction 5 days earlier; of those 42 days it is the earliest on which all 15 companies had news in the five sessions up to the day. No model's performance was looked at.
 - Demo company ABUK (step 3): the company whose place in model A moved most between 19 and 26 May 2022 (10 to 8; four companies moved 2 places, ties broken alphabetically), so the step has a change to explain.
 - The tour uses model A throughout; the model switch on each page still works during the tour.
+
+## Phase 7: what was built
+
+- Wording sweep across every page: "volatility ranking", "volatility rank", "volatility group" and "most volatile" replace the remaining "risk rank / risk level / risk score / riskiest". The sign-in tagline is now "Which stocks were expected to move most, and why."
+- Company page follows the model switch: the context bar sits on the Summary and Volatility tabs, the tabs keep model and date, the "Place in model X's ranking" figure and "Why it ranks here" come from the selected model on the selected day, and the Volatility tab draws that model's rank history against what happened next (actual place), with links to the why, the rank change and that day's ranking. The old model-A-only rank chart was removed.
+- Models > Comparison names models with the shared labels and letters (`ModelLetter` in each model's colour) instead of separate icons.
+- Companies, Watchlists and Alerts follow the shared model switch (watchlists and companies also the date, offering only that model's prediction days). Prices and news stay on every session; the volatility rank comes from the selected model, with no rank on days that model made no prediction, so rank changes and rank alerts only compare consecutive sessions that both have one. Company cards keep the model and date when opened. Checked for A, B, C and D on 26 May 2022: every card and watchlist rank matches the API.
+- Watchlists: rank moves are neutral (no green/red). The selected list is kept in this browser, so a refresh reopens it.
+- Page titles match the navigation: Articles, Quality checks, News insights.
+- Fixes found by the checks: the Arabic company name now aligns with the card, the guardrail filter buttons no longer overflow, the user-menu "Search" item opens the search (it was a disabled hint), the search finds the heatmap page by name, and the footer is pinned only on large screens.
+- Outage states: with the API down, every page says "The data service (API) is not running" and gives the start command. With the database down, pages say "The database is not reachable". If the sign-in database is down, sign-in and sign-up show that notice instead of crashing, and signed-in pages send the user there.
+- `scripts/start_app.ps1` starts the database container, the API and the production dashboard (logs and process ids in `.run/`); `scripts/stop_app.ps1` stops the API and dashboard only. Both are documented in the root README and `scripts/README.md`.
+
+## Phase 7 checks
+
+- Typecheck, lint (no warnings), production build and API tests (41) pass.
+- Broken-link crawl over 22 start pages: 1,246 internal links, none broken.
+- End to end in the browser, all passing: sign-up (with the mismatched-password check), sign-out from the user menu and from Settings, protected page sends you to sign-in, wrong password rejected, sign-in, outside redirect blocked, profile save survives a reload, theme switches, search goes to a company and to a page, watchlist create / add / rename / remove / delete with reload, watch button, alert add / pause / delete with reload, Articles search / company / source / dates / tone chips / clear / next page, Companies sort (all four), company tabs keep the model, metric selector.
+- Outage runs on separate ports (the running database container was never stopped): API down, API database down, sign-in database down. No page crashed. Screenshots in `D:/mia-v2-screenshots/phase7/outage`.
+- Changed pages screenshotted at 1440 dark and light, 390 dark and 768 light: no overflow, no console errors.
+- The end-to-end run created one local test account (`e2e-…@local.test`) in the users table. It was left in place, because deleting data is out of scope.
+
+## Decisions to review (phase 7)
+
+- Alerts replay over every session of the year: news rules fire on any session, volatility rules only where the selected model has predictions on two consecutive sessions (for B, C and D, not across the gap between the development and unseen periods).
+- The footer stays pinned to the bottom on large screens (as before) but scrolls with the page below 1024 px, to give phones the space.
+

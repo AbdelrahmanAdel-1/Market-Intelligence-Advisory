@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 /** The news API, its database or its data is missing: say what to start. */
 export function NewsUnavailable({ problem }: { problem: "api" | "database" | "empty" }) {
   const states = {
-    api: { icon: ServerOff, title: "The API is not running", command: "uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000" },
+    api: { icon: ServerOff, title: "The data service (API) is not running", command: "uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000" },
     database: { icon: DatabaseZap, title: "The database is not reachable", command: "docker compose up -d db" },
     empty: { icon: Radar, title: "No news analysis is loaded yet", command: "python -m egx_mi.models.news_analysis" },
   }[problem];
@@ -76,7 +76,7 @@ export function ForestScale({ span = 1.6, left, right }: { span?: number; left?:
     <div className="flex w-[200px] justify-between text-caption text-muted-foreground" aria-hidden>
       <span>{left ?? `calmer ${num(-span, 1)}`}</span>
       <span>0</span>
-      <span>{right ?? `riskier +${num(span, 1)}`}</span>
+      <span>{right ?? `more volatile +${num(span, 1)}`}</span>
     </div>
   );
 }

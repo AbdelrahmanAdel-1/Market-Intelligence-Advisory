@@ -27,12 +27,12 @@ export type MetricInfo = {
 export const METRICS: Record<MetricId, MetricInfo> = {
   ndcg_3: {
     id: "ndcg_3", label: "NDCG@3", name: "Top-3 ranking score", group: "top", lowerIsBetter: false, param: "ndcg3",
-    line: "How well the 3 companies ranked riskiest match the 3 that really moved most, in the right order. 1.00 is perfect.",
+    line: "How well the 3 companies ranked most volatile match the 3 that really moved most, in the right order. 1.00 is perfect.",
     business: "Fits a desk that acts only on the top 3 alerts each day.",
   },
   ndcg_5: {
     id: "ndcg_5", label: "NDCG@5", name: "Top-5 ranking score", group: "top", lowerIsBetter: false, param: "ndcg5",
-    line: "The same check on the top 5: are the 5 companies ranked riskiest really the most volatile, in order? 1.00 is perfect.",
+    line: "The same check on the top 5: are the 5 companies ranked most volatile really the most volatile, in order? 1.00 is perfect.",
     business: "Fits a short watch list of 5 names.",
   },
   ndcg_10: {
@@ -43,16 +43,16 @@ export const METRICS: Record<MetricId, MetricInfo> = {
   ndcg_15: {
     id: "ndcg_15", label: "NDCG@15", name: "Full ranking score", group: "top", lowerIsBetter: false, param: "ndcg15",
     line: "The whole order of all 15 companies against what really happened, with the top weighted most. 1.00 is perfect.",
-    business: "Fits sizing every position by its risk, not only the top names.",
+    business: "Fits sizing every position by its expected volatility, not only the top names.",
   },
   hits_3: {
     id: "hits_3", label: "Hit rate @3", name: "Top-3 hit rate", group: "hits", lowerIsBetter: false, param: "hits3",
-    line: "Of the 3 companies flagged riskiest, the share that really were among the 3 most volatile. Picking at random gets 20%.",
+    line: "Of the 3 companies flagged most volatile, the share that really were among the 3 most volatile. Picking at random gets 20%.",
     business: "The plainest test of an alert list: how many alerts were right.",
   },
   hits_5: {
     id: "hits_5", label: "Hit rate @5", name: "Top-5 hit rate", group: "hits", lowerIsBetter: false, param: "hits5",
-    line: "Of the 5 companies flagged riskiest, the share that really were among the 5 most volatile. Picking at random gets 33%.",
+    line: "Of the 5 companies flagged most volatile, the share that really were among the 5 most volatile. Picking at random gets 33%.",
     business: "How many names on a 5-name watch list deserved to be there.",
   },
   rank_ic: {
@@ -63,7 +63,7 @@ export const METRICS: Record<MetricId, MetricInfo> = {
   rank_error: {
     id: "rank_error", label: "Rank error", name: "Average rank error", group: "order", lowerIsBetter: true, param: "error",
     line: "How many places, on average, a company's predicted rank was from its real rank. Lower is better; random is about 5.",
-    business: "How far off a single company's risk rank can be expected to be.",
+    business: "How far off a single company's volatility rank can be expected to be.",
   },
 };
 
@@ -109,7 +109,7 @@ export function dayInWords(m: MetricId, v: number): string {
     case "hits_3":
     case "hits_5": {
       const k = m === "hits_3" ? 3 : 5;
-      return `${Math.round(v * k)} of the ${k} companies flagged riskiest really were among the ${k} most volatile`;
+      return `${Math.round(v * k)} of the ${k} companies flagged most volatile really were among the ${k} most volatile`;
     }
     case "rank_ic":
       return v >= 0.7 ? "The order closely followed what really happened" : v >= 0.4 ? "The order broadly followed what really happened" : v >= 0.1 ? "The order only loosely followed what really happened" : "The order did not follow what really happened";

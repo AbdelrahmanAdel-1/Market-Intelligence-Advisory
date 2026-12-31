@@ -98,8 +98,9 @@ export function UserMenu({ user }: { user: MenuUser }) {
           {resolvedTheme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
           {resolvedTheme === "light" ? "Dark theme" : "Light theme"}
         </DropdownMenuItem>
-        <DropdownMenuItem disabled>
-          <Keyboard className="size-4" /> Search: Ctrl K
+        <DropdownMenuItem onSelect={() => window.setTimeout(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true })), 0)}>
+          <Keyboard className="size-4" /> Search
+          <span className="ml-auto text-[12px] text-subtle">Ctrl K</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={leaving} onSelect={(e) => { e.preventDefault(); setLeaving(true); void signOutNow(); }}>

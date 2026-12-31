@@ -23,7 +23,7 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, mode
   };
   const explain = (t: string) => `/explainability?${new URLSearchParams({ ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date, company: t })}`;
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Risk ranking table">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Volatility ranking table">
       <table className="w-full min-w-[1120px] border-collapse text-body">
         <caption className="sr-only">Companies from the most volatile to the calmest expected over the next {horizon} sessions</caption>
         <thead className="border-b border-border">

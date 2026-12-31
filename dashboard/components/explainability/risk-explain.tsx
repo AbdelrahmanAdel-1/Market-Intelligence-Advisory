@@ -21,9 +21,9 @@ const CALMER = "var(--div-pos)";
 const pts = (v: number) => num(v * 100, 1, true);
 
 const VERDICT: Record<RiskLight, string> = {
-  red: "High risk. Expect wider price swings than most peers over the next 20 sessions, in either direction.",
-  yellow: "Medium risk. Expect price swings close to the peer average over the next 20 sessions.",
-  green: "Low risk. Expect smaller price swings than most peers over the next 20 sessions. It can still fall.",
+  red: "High expected volatility. Expect wider price swings than most peers over the next 20 sessions, in either direction.",
+  yellow: "Medium expected volatility. Expect price swings close to the peer average over the next 20 sessions.",
+  green: "Low expected volatility. Expect smaller price swings than most peers over the next 20 sessions. It can still fall.",
 };
 
 type Unit = RiskExplanation["features"][number]["unit"];
@@ -64,8 +64,8 @@ const groupPush = (c: Company, ex: RiskExplanation, group: string) => {
 const directionLegend = (
   <Legend
     items={[
-      { key: "up", label: "Raises the risk score", marker: <SwatchKey color={RISKIER} /> },
-      { key: "down", label: "Lowers the risk score", marker: <SwatchKey color={CALMER} /> },
+      { key: "up", label: "Raises the volatility score", marker: <SwatchKey color={RISKIER} /> },
+      { key: "down", label: "Lowers the volatility score", marker: <SwatchKey color={CALMER} /> },
     ]}
   />
 );
@@ -114,7 +114,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         id="why"
         className="col-span-12 scroll-mt-20"
         title={`Why ${company.ticker} ranks ${company.rank} of ${ex.companies.length}: the reasons in plain words`}
-        description="What the model saw on this day, compared with the other companies, and how much each factor moved the risk score."
+        description="What the model saw on this day, compared with the other companies, and how much each factor moved the volatility score."
         provenance={result.provenance}
         footnote={`${MODELS[model].inputs.includes("prices") ? "Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. " : ""}Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale.${MODELS[model].inputs.includes("tone") ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""}${MODELS[model].inputs.includes("events") ? " News events: events the JAIS LLM found in articles the Evaluation Layer approved, over the last 20 sessions; pending means proposed, announced or approved but not yet done." : ""} This is not investment advice.`}
       >
@@ -132,10 +132,10 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
                 <p className="mt-1 text-dense text-text-2">{n.evidence}</p>
                 <p className="mt-2 text-dense text-muted-foreground">
                   {Math.abs(push) < 0.0005 ? (
-                    "No effect on the risk score"
+                    "No effect on the volatility score"
                   ) : (
                     <>
-                      {push > 0 ? "Raises" : "Lowers"} the risk score by <span className="num font-semibold text-foreground">{num(Math.abs(push) * 100, 1)} points</span>
+                      {push > 0 ? "Raises" : "Lowers"} the volatility score by <span className="num font-semibold text-foreground">{num(Math.abs(push) * 100, 1)} points</span>
                     </>
                   )}
                 </p>
@@ -149,7 +149,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
       <ChartPanel
         id="breakdown"
         className="col-span-12 lg:col-span-7"
-        title={`How the risk score of ${company.ticker} adds up`}
+        title={`How the volatility score of ${company.ticker} adds up`}
         description={`${company.ticker} scores ${num(Math.abs(company.fromAverage) * 100, 1)} points ${company.fromAverage >= 0 ? "above" : "below"} that day's average company. The biggest part comes from "${main.label}" (${pts(main.push)}).`}
         provenance={result.provenance}
         legend={directionLegend}
@@ -200,7 +200,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         id="all-companies"
         className="col-span-12"
         title="All companies on this day"
-        description="How many points each factor added to or took off the risk score, compared with the average company. Choose a company to see its detail above."
+        description="How many points each factor added to or took off the volatility score, compared with the average company. Choose a company to see its detail above."
         provenance={result.provenance}
       >
         <AllCompanies ex={ex} selected={company.ticker} view={view} metric={metric} />

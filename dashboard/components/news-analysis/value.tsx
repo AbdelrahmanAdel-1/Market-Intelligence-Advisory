@@ -102,7 +102,7 @@ export function FlagChip({ kind }: { kind: keyof typeof FLAG }) {
   );
 }
 
-/** The latest window: each company's risk rank with any news flag raised beside it. */
+/** The latest window: each company's volatility rank with any news flag raised beside it. */
 export function ScreeningTable({ screening }: { screening: NewsValue["screening"] }) {
   const rows = [...screening.rows].sort((a, b) => a.rank - b.rank);
   return (
@@ -110,7 +110,7 @@ export function ScreeningTable({ screening }: { screening: NewsValue["screening"
       <table className="w-full min-w-[820px] border-collapse text-body">
         <thead className="border-b border-border text-left text-caption text-muted-foreground">
           <tr>
-            <th scope="col" className="px-3 py-2 font-medium">Risk rank</th>
+            <th scope="col" className="px-3 py-2 font-medium">Volatility rank</th>
             <th scope="col" className="px-3 py-2 font-medium">Company</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Articles</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Negative share</th>

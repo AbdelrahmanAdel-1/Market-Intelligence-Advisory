@@ -68,7 +68,7 @@ async function MarketBody() {
         items={[
           <>News days are busier: with negative news, trading ran {measureText("abnormal_volume_0", neg?.measures.abnormal_volume_0?.difference ?? null)} above normal and prices swung {measureText("abnormal_range_0", neg?.measures.abnormal_range_0?.difference ?? null)} more.</>,
           <>The effect fades within days, and news does not tell which way the price goes.</>,
-          <>{anyNews ? <>News did not warn of risk jumps: it came before {pct(anyNews.jumpRate, 0)} of jumps, but also on {pct(anyNews.baseRate, 0)} of ordinary days.</> : "News did not warn of risk jumps."}</>,
+          <>{anyNews ? <>News did not warn of rank jumps: it came before {pct(anyNews.jumpRate, 0)} of jumps, but also on {pct(anyNews.baseRate, 0)} of ordinary days.</> : "News did not warn of rank jumps."}</>,
         ]}
         note="Associations, not proof that the news caused the move."
       />
@@ -101,13 +101,13 @@ async function MarketBody() {
         <Panel
           id="jump-rates"
           title="Was there news before the jumps?"
-          description={`A jump: a company moved ${m.jumpRule.places}+ places riskier within ${m.jumpRule.sessions} sessions. If news warned of jumps, the top bar would be clearly longer.`}
+          description={`A jump: a company moved ${m.jumpRule.places}+ places higher in the volatility ranking within ${m.jumpRule.sessions} sessions. If news warned of jumps, the top bar would be clearly longer.`}
           provenance={mixed}
           footnote={`Only ${m.jumps.length} jumps, so the ranges are wide. ${star}`}
         >
           <JumpRates rates={m.jumpRates.map((r) => ({ ...r, condition: r.condition.startsWith("Any LLM") || r.condition.startsWith("LLM") ? `${r.condition}*` : r.condition }))} />
         </Panel>
-        <Panel id="jumps" title="Risk jumps and the headlines before them" description="What a reader would have seen just before each jump." provenance={mixed} footnote={real ? "Headlines, tone and event counts are real; events count approved articles only." : "Headlines and tone are real. Event counts marked * are illustrative."}>
+        <Panel id="jumps" title="Rank jumps and the headlines before them" description="What a reader would have seen just before each jump." provenance={mixed} footnote={real ? "Headlines, tone and event counts are real; events count approved articles only." : "Headlines and tone are real. Event counts marked * are illustrative."}>
           <JumpList jumps={m.jumps.slice(0, 4)} />
           {m.jumps.length > 4 && <More label={`Show ${m.jumps.length - 4} more jumps`} className="mt-3"><JumpList jumps={m.jumps.slice(4)} /></More>}
         </Panel>

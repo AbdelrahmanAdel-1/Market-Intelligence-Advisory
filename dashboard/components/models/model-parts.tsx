@@ -1,15 +1,15 @@
 import Link from "next/link";
-import { CircleCheck, FlaskConical, Hourglass, LineChart, MessageSquareText, Newspaper, Sparkles, Zap } from "lucide-react";
+import { CircleCheck, FlaskConical, Hourglass, LineChart, MessageSquareText, Sparkles, Zap } from "lucide-react";
 import { INPUT_LABEL, MODELS, STATUS_LABEL, type ModelInput, type ModelKey, type ModelStatus } from "@/lib/models";
 import { DEFAULT_METRIC, fmtMetric, METRICS, metricUnit, type MetricId } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
+import { ModelLetter } from "@/components/context/model-tag";
 
-const ICON: Record<ModelKey, typeof LineChart> = { price: LineChart, sentiment: MessageSquareText, analysis: Newspaper, newsOnly: Zap };
 const INPUT_ICON: Record<ModelInput, typeof LineChart> = { prices: LineChart, tone: MessageSquareText, events: Zap };
 
+/** A model's mark: its letter in its colour, the same everywhere in the app (always next to its label). */
 export function ModelIcon({ model, className }: { model: ModelKey; className?: string }) {
-  const Icon = ICON[model];
-  return <Icon className={cn("size-4 shrink-0", className)} aria-hidden />;
+  return <ModelLetter model={model} className={className} />;
 }
 
 export function StatusBadge({ status, className }: { status: ModelStatus; className?: string }) {

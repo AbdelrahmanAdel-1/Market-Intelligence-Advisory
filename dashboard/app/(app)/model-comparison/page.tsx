@@ -29,7 +29,7 @@ export default function ModelComparisonPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Model comparison"
-        description="Which model ranks risk best? All four models rank the same 15 companies on the same days, trained the same way; only what they learn from changes."
+        description="Which model gives the best volatility ranking? All four models rank the same 15 companies on the same days, trained the same way; only what they learn from changes."
       />
       <Suspense fallback={<PanelSkeleton height={720} />}>
         <Comparison searchParams={searchParams} />
@@ -78,7 +78,10 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
     const v = d.scores[metric] ?? (metric === "ndcg_3" ? ([d.price, d.news] as const) : null);
     return v ? [{ date: d.date, period: d.period, price: v[0], news: v[1] }] : [];
   });
-  const P = MODELS.price.label, S = MODELS[vs].label;
+  // Full names ("model A (price)") in sentences; `cap` for a sentence start.
+  const P = MODELS.price.name, S = MODELS[vs].name;
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
   const f = (v: number | null | undefined) => `${fmtMetric(metric, v)}${metricUnit(metric)}`;
   const keep = metricParam(metric);
   const rankingHref = (k: ModelKey) => {
@@ -91,7 +94,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
   };
   const tableRows = series.map((d) => {
     const c = compareMetric(metric, d.price, d.news);
-    return [date(d.date), d.period === "final_test" ? "Unseen test" : "Development", fmtMetric(metric, d.price), fmtMetric(metric, d.news), c > 0 ? P : c < 0 ? S : "Same"];
+    return [date(d.date), d.period === "final_test" ? "Unseen test" : "Development", fmtMetric(metric, d.price), fmtMetric(metric, d.news), c > 0 ? cap(P) : c < 0 ? cap(S) : "Same"];
   });
   const names = (ks: ChallengerKey[]) => {
     const n = ks.map((k) => `${MODELS[k].name}`);
@@ -118,13 +121,13 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         <InShort
           items={[
             <>
-              {best === "price" ? "Prices alone rank best" : `Model ${MODELS[best ?? "price"].letter} (${MODELS[best ?? "price"].label.toLowerCase()}) ranks best`} on {info.name.toLowerCase()}: the {P.toLowerCase()} scores {f(priceUnseen)} on {unseenPeriod.dates} unseen days.
+              {best === "price" ? "Prices alone rank best" : `${cap(MODELS[best ?? "price"].name)} ranks best`} on {info.name.toLowerCase()}: {P} scores {f(priceUnseen)} on {unseenPeriod.dates} unseen days.
             </>,
             beatPrice.length ? (
-              <>{names(beatPrice)} beat{beatPrice.length === 1 ? "s" : ""} the {P.toLowerCase()} by more than chance on these days.</>
+              <>{names(beatPrice)} beat{beatPrice.length === 1 ? "s" : ""} {P} by more than chance on these days.</>
             ) : (
               <>
-                Adding news: {NO_EVIDENCE}. No news model scores above the {P.toLowerCase()} on the unseen days
+                Adding news: {NO_EVIDENCE}. No news model scores above {P} on the unseen days
                 {metric === DEFAULT_METRIC && lowerEverywhere.length ? <>; {names(lowerEverywhere)} {lowerEverywhere.length === 1 ? "scores" : "score"} lower under every bootstrap setting in the interval check below</> : null}.
               </>
             ),
@@ -134,7 +137,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
               <>The decision rule was fixed in advance on {METRICS[DEFAULT_METRIC].label}; {info.label} is shown to check that the answer holds on another measure.</>
             ),
             ...(baselineOf("final_test")
-              ? [<>The {P.toLowerCase()} scores {f(baselineOf("final_test")!.price)} against {f(baselineOf("final_test")!.baseline)} for a naive rule that ranks by the last 20 sessions&apos; volatility: {baselineVerdict(baselineOf("final_test")!, metric).toLowerCase()}.</>]
+              ? [<>{cap(P)} scores {f(baselineOf("final_test")!.price)} against {f(baselineOf("final_test")!.baseline)} for a naive rule that ranks by the last 20 sessions&apos; volatility: {lower(baselineVerdict(baselineOf("final_test")!, metric))}.</>]
               : []),
           ]}
           note={UNSEEN_NOTE}
@@ -144,7 +147,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
       <Panel
         id="all-models"
         title="All four models at a glance"
-        description={`Each news model against the ${P.toLowerCase()}, on the same days and the same ${info.name}. A difference counts only when its 95% range stays on one side of zero.`}
+        description={`Each news model against ${P}, on the same days and the same ${info.name}. A difference counts only when its 95% range stays on one side of zero.`}
         provenance={{ kind: "real", note: "Real walk-forward results for all four models, scored the same way on the same days.", sources: ["PostgreSQL: model_runs, predictions"] }}
         footnote={`The naive baseline is a reference rule, not a model. ${UNSEEN_NOTE}`}
       >
@@ -157,7 +160,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
                 <th scope="col" className="px-3 py-2 font-medium">Learns from</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Development</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Unseen test</th>
-                <th scope="col" className="px-3 py-2 font-medium">Against the {P.toLowerCase()} (unseen)</th>
+                <th scope="col" className="px-3 py-2 font-medium">Against model {MODELS.price.letter} (unseen)</th>
               </tr>
             </thead>
             <tbody>
@@ -199,7 +202,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
                     {baselineOf("final_test") ? (
                       <>
                         <span className="font-medium text-foreground">{baselineVerdict(baselineOf("final_test")!, metric)}</span>
-                        <span className="block text-caption text-muted-foreground">{P} minus baseline {fmtMetric(metric, baselineOf("final_test")!.difference, true)}, 95% range {fmtMetric(metric, baselineOf("final_test")!.low, true)} to {fmtMetric(metric, baselineOf("final_test")!.high, true)}</span>
+                        <span className="block text-caption text-muted-foreground">{cap(P)} minus baseline {fmtMetric(metric, baselineOf("final_test")!.difference, true)}, 95% range {fmtMetric(metric, baselineOf("final_test")!.low, true)} to {fmtMetric(metric, baselineOf("final_test")!.high, true)}</span>
                       </>
                     ) : <span className="text-muted-foreground">Not loaded</span>}
                   </td>
@@ -214,7 +217,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         <Panel
           id="baseline"
           title="Against a naive baseline"
-          description={`Does the ${P.toLowerCase()} beat simply assuming that recent volatility persists? Same 15 companies, same days, same actual ranks.`}
+          description={`Does ${P} beat simply assuming that recent volatility persists? Same 15 companies, same days, same actual ranks.`}
           provenance={baselineResult.ok ? baselineResult.provenance : undefined}
         >
           <BaselineSection baseline={baseline} metric={metric} />
@@ -222,16 +225,16 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
       ) : null}
 
       <section id="compare" aria-labelledby="compare-title" className="grid scroll-mt-20 gap-3">
-        <h2 id="compare-title" className="text-[15px] leading-6 font-semibold text-foreground">Compare the {P.toLowerCase()} with</h2>
+        <h2 id="compare-title" className="text-[15px] leading-6 font-semibold text-foreground">Compare {P} with</h2>
         <Segmented
-          label="Choose the model to compare with the price model"
+          label="Choose the model to compare with model A (price)"
           value={vs}
           className="grid grid-cols-1 sm:w-full sm:grid-cols-3"
           options={CHALLENGERS.map((k) => ({ value: k, label: MODELS[k].label, hint: MODELS[k].question, href: vsHref(k), icon: <ModelIcon model={k} /> }))}
         />
         {unseen && dev && (
           <p className="text-dense text-text-2">
-            On this measure the {S.toLowerCase()} did better on {pct(unseen.daysBetter, 0)} of unseen days, worse on {pct(unseen.daysWorse, 0)}, and the same on {pct(unseen.daysSame, 0)}
+            On this measure {S} did better on {pct(unseen.daysBetter, 0)} of unseen days, worse on {pct(unseen.daysWorse, 0)}, and the same on {pct(unseen.daysSame, 0)}
             {" "}(development: {pct(dev.daysBetter, 0)} better, {pct(dev.daysWorse, 0)} worse).
           </p>
         )}
@@ -242,9 +245,9 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         title={`${info.name}, day after day`}
         description="Each point is the model's average over every day so far. Where each line ends is its final result for that period."
         provenance={chosen.provenance}
-        table={<DataTable caption={`Daily ${info.name} of both models`} head={["Day", "Period", P, S]} rows={tableRows.map((r) => r.slice(0, 4))} />}
+        table={<DataTable caption={`Daily ${info.name} of both models`} head={["Day", "Period", cap(P), cap(S)]} rows={tableRows.map((r) => r.slice(0, 4))} />}
       >
-        <AverageChart daily={series} metric={metric} label={S} />
+        <AverageChart daily={series} metric={metric} label={cap(S)} />
       </ChartPanel>
 
       <ChartPanel
@@ -252,9 +255,9 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         title="Day by day: which model ranked better?"
         description={`Each day, both models ranked the same 15 companies. Here is who did better on ${info.name.toLowerCase()}.${unseen && unseen.daysSame > 0.4 ? " On many days the two orders scored the same and tied." : ""}`}
         provenance={chosen.provenance}
-        table={<DataTable caption={`Daily ${info.name} of both models`} head={["Day", "Period", P, S, "Better that day"]} rows={tableRows} />}
+        table={<DataTable caption={`Daily ${info.name} of both models`} head={["Day", "Period", cap(P), cap(S), "Better that day"]} rows={tableRows} />}
       >
-        <ScoreChart daily={series} metric={metric} label={S} />
+        <ScoreChart daily={series} metric={metric} label={cap(S)} />
       </ChartPanel>
 
       <Panel
@@ -262,7 +265,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         title="Head to head"
         description="The design was fixed on the development days; the unseen days were scored once, afterwards. A difference counts only when its 95% range stays on one side of zero."
         provenance={chosen.provenance}
-        footnote={`${UNSEEN_NOTE} ${S} ${vs === "newsOnly" ? "learns from news only, no prices," : "learns from past prices plus"} ${features.length} news measures: ${features.join(", ").toLowerCase()}. ${int(dates.length)} days in all. No model is a trading signal.`}
+        footnote={`${UNSEEN_NOTE} ${cap(S)} ${vs === "newsOnly" ? "learns from news only, no prices," : "learns from past prices plus"} ${features.length} news measures: ${features.join(", ").toLowerCase()}. ${int(dates.length)} days in all. No model is a trading signal.`}
       >
         <CompareScores periods={periods} metric={metric} challenger={vs} />
         {devPeriod && unseenPeriod && (

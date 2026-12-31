@@ -108,7 +108,7 @@ export function JumpList({ jumps }: { jumps: NewsMarket["jumps"] }) {
               <span className="text-caption text-muted-foreground">{date(j.date)}</span>
             </div>
             <span className="num mt-0.5 inline-flex items-center gap-1 text-foreground">
-              <MoveUp className="size-3.5 text-warn" aria-hidden />#{j.rankBefore} → #{j.rank} riskier
+              <MoveUp className="size-3.5 text-warn" aria-hidden />#{j.rankBefore} → #{j.rank} higher
             </span>
             <span className="num block text-caption text-muted-foreground">
               {j.articles ? `${j.articles} articles, ${j.negative} negative` : "no articles"}{j.events ? ` · ${j.events} events*` : ""}{j.riskSignals ? `, ${j.riskSignals} risk signals*` : ""}

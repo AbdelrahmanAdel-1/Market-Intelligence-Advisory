@@ -1,14 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Legend, LineKey, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
 import { AXIS, fromTime, niceTicks, toTime } from "@/components/charts/series";
-import { DASH, egp, int, month, monthShort, num, session } from "@/lib/format";
+import { egp, int, month, monthShort, num, session } from "@/lib/format";
 
 const PRICE = { color: "var(--series-price)" };
-const SENT = { color: "var(--series-news)", dash: "5 3" };
-const ACTUAL = { color: "var(--series-bench)", dash: "2 3" };
 const POS = "var(--div-pos)";
 const NEG = "var(--div-neg)";
 
@@ -57,51 +55,6 @@ export function PriceChart({ prices, height = 260 }: { prices: { date: string; c
           <Line type="linear" dataKey="adjClose" stroke={PRICE.color} strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--surface-1)" }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
-    </div>
-  );
-}
-
-export type RankPoint = { date: string; price: number | null; sentiment: number | null; actual: number | null };
-
-/** Daily risk rank from both models, and the rank that actually happened. Rank 1 (top) = riskiest. */
-export function RankHistoryChart({ history }: { history: RankPoint[] }) {
-  const data = useMemo(() => history.map((d) => ({ ...d, t: toTime(d.date) })), [history]);
-  const ticks = useMemo(() => monthTicks(data), [data]);
-  const rank = (v: number | null) => (v == null ? DASH : `#${v}`);
-  const tip = ({ active, payload }: Tip<(typeof data)[number]>) => {
-    const p = payload?.[0]?.payload;
-    if (!active || !p) return null;
-    return (
-      <TooltipCard title={session(p.date)}>
-        <TooltipRow marker={<LineKey series={PRICE} />} label="Price model" value={rank(p.price)} strong />
-        <TooltipRow marker={<LineKey series={SENT} />} label="Price + sentiment model" value={p.sentiment == null ? "not tested this day" : rank(p.sentiment)} />
-        <TooltipRow marker={<LineKey series={ACTUAL} />} label="What actually happened" value={p.actual == null ? "not known yet" : rank(p.actual)} />
-      </TooltipCard>
-    );
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      <Legend items={[
-        { key: "price", label: "Price model (in use)", marker: <LineKey series={PRICE} /> },
-        { key: "sent", label: "Price + sentiment model (tested)", marker: <LineKey series={SENT} /> },
-        { key: "act", label: "What actually happened, 20 sessions later", marker: <LineKey series={ACTUAL} /> },
-      ]} />
-      <div className="h-[260px]" role="img" aria-label="Daily risk rank from the price model and the price plus sentiment model, with the actual rank. Rank 1 is the riskiest. Use the table view for values.">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--grid)" />
-            {timeAxis(data, ticks)}
-            <YAxis reversed domain={[1, 15]} ticks={[1, 5, 10, 15]} interval={0} tickFormatter={(v: number) => `#${v}`} tick={AXIS.tick} stroke="transparent" tickLine={false} width={36} />
-            <ReferenceArea y1={1} y2={5} fill="var(--neg-bg)" fillOpacity={0.35} />
-            <ReferenceArea y1={11} y2={15} fill="var(--pos-bg)" fillOpacity={0.35} />
-            <Tooltip content={(p) => tip(p as never)} cursor={{ stroke: "var(--border-strong)" }} isAnimationActive={false} />
-            <Line type="stepAfter" dataKey="actual" stroke={ACTUAL.color} strokeDasharray={ACTUAL.dash} strokeWidth={1.5} dot={false} connectNulls={false} isAnimationActive={false} />
-            <Line type="stepAfter" dataKey="sentiment" stroke={SENT.color} strokeDasharray={SENT.dash} strokeWidth={1.5} dot={false} connectNulls={false} isAnimationActive={false} />
-            <Line type="stepAfter" dataKey="price" stroke={PRICE.color} strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-      <p className="text-caption text-muted-foreground">Red band: the 5 places expected to swing the most (high risk). Green band: the 5 calmest (low risk).</p>
     </div>
   );
 }

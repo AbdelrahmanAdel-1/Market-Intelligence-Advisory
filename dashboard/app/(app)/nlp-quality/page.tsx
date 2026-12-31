@@ -13,7 +13,7 @@ import { getGuardrails } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { int, num, pct } from "@/lib/format";
 
-export const metadata: Metadata = { title: "NLP quality" };
+export const metadata: Metadata = { title: "Quality checks" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const HELD_PAGE = 20;
@@ -29,7 +29,7 @@ export default function NlpQualityPage({ searchParams }: { searchParams: Promise
   return (
     <>
       <PageHeader
-        title="NLP quality"
+        title="Quality checks"
         description="Can the NLP output be trusted? Every article goes through eight checks, called guardrails, on Laya's sentiment and the LLM's events. Each article ends as Pass, Review or Reject."
         provenance={HEADER}
       />

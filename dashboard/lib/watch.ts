@@ -2,7 +2,7 @@
  * Watchlist rows and alert matches from the real daily data of the 15 POC companies.
  * Pure functions: the server pages and the client views share them.
  */
-import type { PocDaily } from "@/lib/data/schemas";
+import type { ModelHistory, PocDaily } from "@/lib/data/schemas";
 import type { AlertKind, AlertRule } from "@/lib/local-store";
 
 export type DailyCompany = PocDaily["companies"][number];
@@ -23,6 +23,23 @@ export interface WatchRow {
   net: number | null;
   articles: number;
   lastNews: string | null;
+}
+
+/**
+ * The daily data with the volatility ranks of one model. Prices and news stay on every session; the rank
+ * is null on sessions where that model made no prediction, so changes and rank alerts are only counted
+ * between consecutive sessions that both have one.
+ */
+export function withModelRanks(daily: PocDaily, history: ModelHistory): PocDaily {
+  const byDate = new Map(history.days.map((d) => [d.date, d]));
+  const col = new Map(history.tickers.map((t, k) => [t, k]));
+  return {
+    ...daily,
+    companies: daily.companies.map((c) => {
+      const k = col.get(c.ticker);
+      return { ...c, rank: daily.dates.map((d) => (k == null ? null : (byDate.get(d)?.ranks[k] ?? null))) };
+    }),
+  };
 }
 
 export function rowAt(c: DailyCompany, dates: string[], i: number): WatchRow {
@@ -51,14 +68,14 @@ export function rowAt(c: DailyCompany, dates: string[], i: number): WatchRow {
 export const riskierBy = (r: Pick<WatchRow, "rank" | "rankPrev">) => (r.rank != null && r.rankPrev != null ? r.rankPrev - r.rank : null);
 
 export const KIND_TEXT: Record<AlertKind, { label: string; hint: string }> = {
-  "high-risk": { label: "Enters the high-risk group", hint: `The company moves into the ${HIGH_RISK_PLACES} places expected to swing the most.` },
-  "rank-move": { label: "Risk rank jumps", hint: "The risk rank changes by at least this many places from one session to the next." },
+  "high-risk": { label: "Enters the high volatility group", hint: `The company moves into the ${HIGH_RISK_PLACES} places expected to swing the most.` },
+  "rank-move": { label: "Volatility rank jumps", hint: "The volatility rank changes by at least this many places from one session to the next." },
   "negative-news": { label: "Negative news", hint: "Laya's net tone for the session (positive minus negative, from −1 to +1) is at or below minus this value." },
   "new-article": { label: "New article", hint: "At least one article about the company passed the guardrails that session." },
 };
 
 export function sentence(rule: AlertRule): string {
-  if (rule.kind === "rank-move") return `Risk rank moves ${rule.threshold} or more places in one session`;
+  if (rule.kind === "rank-move") return `Volatility rank moves ${rule.threshold} or more places in one session`;
   if (rule.kind === "negative-news") return `News tone falls to −${rule.threshold.toFixed(2)} or below`;
   return KIND_TEXT[rule.kind].label;
 }

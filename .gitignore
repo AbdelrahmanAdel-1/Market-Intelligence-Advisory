@@ -41,3 +41,6 @@ nlp_level1_correction_feedback.json
 
 # Files shared privately with teammates (database copy, processed news): never in git
 team-share/
+
+# Logs and process ids of scripts/start_app.ps1
+.run/

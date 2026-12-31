@@ -20,7 +20,7 @@ export default function NewsValuePage() {
     <>
       <PageHeader
         title="News analysis: value beyond prices"
-        description="Does the news tell us anything about risk that past prices do not already?"
+        description="Does the news tell us anything about future volatility that past prices do not already?"
       />
       <PhaseTabs active={3} />
       <Suspense fallback={<PanelSkeleton height={720} />}>
@@ -51,7 +51,7 @@ async function ValueBody() {
     <div className="grid gap-6">
       <InShort
         items={[
-          <>On news days, companies turned out {num(nextDay?.newsVsNoNews.difference, 2, true)} places riskier the next session than the price model said{llmNextDay?.difference != null ? <>; on days with an LLM event, {num(llmNextDay.difference, 2, true)}</> : null}. A consistent hint, not yet proof{llmSummary ? <>: no test passes after correcting for the {llmSummary.tests} planned tests</> : null}.</>,
+          <>On news days, companies turned out {num(nextDay?.newsVsNoNews.difference, 2, true)} places more volatile the next session than the price model said{llmNextDay?.difference != null ? <>; on days with an LLM event, {num(llmNextDay.difference, 2, true)}</> : null}. A consistent hint, not yet proof{llmSummary ? <>: no test passes after correcting for the {llmSummary.tests} planned tests</> : null}.</>,
           <>
             Adding news to the ranker: no evidence of improvement in this test period, for the tone (Laya){adopted.length ? " (one short-horizon version passed development, then tied on the unseen test)" : ""} and for the events (LLM)
             {unseenAnalysis ? <>, which scored {num(unseenAnalysis.newsScore, 2)} against {num(unseenAnalysis.priceScore, 2)} for prices alone on the unseen days</> : null}.
@@ -92,7 +92,7 @@ async function ValueBody() {
       <Panel
         id="ablation"
         title="Adding news to the ranker (M0 to M6)"
-        description={<>M0 ranks on prices only. M1 to M6 each add one more sentiment feature. Scored with <Term define={GLOSSARY.ndcg}>NDCG@3</Term>: does the model put the truly riskiest 3 on top?</>}
+        description={<>M0 ranks on prices only. M1 to M6 each add one more sentiment feature. Scored with <Term define={GLOSSARY.ndcg}>NDCG@3</Term>: does the model put the truly most volatile 3 on top?</>}
         provenance={ablationProv}
         footnote={`Rule, fixed before testing: ${ablation.rule} The unseen test was looked at only once, after the choice. ${UNSEEN_NOTE} A random order scores about ${ranker ? num(ranker.randomNdcgAt3, 2) : "0.35"}; ${ranker ? pct(ranker.newsCoverage, 0) : "—"} of company-days had any news.`}
       >
@@ -111,7 +111,7 @@ async function ValueBody() {
       <Panel
         id="screening"
         title="Risk and opportunity screen"
-        description={`The latest ${int(screening.sessions)} sessions (${date(screening.from)} to ${date(screening.to)}): each company's risk rank, with flags where the news stands out. The ranking itself is unchanged.`}
+        description={`The latest ${int(screening.sessions)} sessions (${date(screening.from)} to ${date(screening.to)}): each company's volatility rank, with flags where the news stands out. The ranking itself is unchanged.`}
         provenance={screenProv}
         footnote={
           <span className="grid gap-1.5">

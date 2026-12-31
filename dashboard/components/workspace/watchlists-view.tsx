@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { PocDaily, RiskLight } from "@/lib/data/schemas";
 import { DASH, num, session } from "@/lib/format";
-import { newId, toggleTicker, useWatchlists } from "@/lib/local-store";
+import { newId, toggleTicker, useSelectedWatchlist, useWatchlists } from "@/lib/local-store";
+import { MODELS, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
 import { HIGH_RISK_PLACES, riskierBy, rowAt, type WatchRow } from "@/lib/watch";
 
@@ -28,9 +29,9 @@ export function toneOf(net: number): "positive" | "neutral" | "negative" {
   return net >= TONE_CUT ? "positive" : net <= -TONE_CUT ? "negative" : "neutral";
 }
 
-export function WatchlistsView({ daily, index }: { daily: PocDaily; index: number }) {
+export function WatchlistsView({ daily, index, model }: { daily: PocDaily; index: number; model: ModelKey }) {
   const { lists, setLists } = useWatchlists();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useSelectedWatchlist();
   const [mode, setMode] = useState<"idle" | "create" | "rename">("idle");
   const [draft, setDraft] = useState("");
   const all = daily.companies.map((c) => rowAt(c, daily.dates, index));
@@ -130,11 +131,11 @@ export function WatchlistsView({ daily, index }: { daily: PocDaily; index: numbe
               ) : (
                 <>
                   <ul className="mb-4 flex flex-wrap gap-2 text-dense" aria-label="This session at a glance">
-                    <Glance value={high} total={rows.length} text="in the high-risk group" tone={high ? "neg" : undefined} />
+                    <Glance value={high} total={rows.length} text="in the high volatility group" />
                     <Glance value={withNews} total={rows.length} text="with news this session" />
                     <Glance value={negative} total={rows.length} text="with negative news" tone={negative ? "neg" : undefined} />
                   </ul>
-                  <WatchTable rows={rows} onRemove={(t) => setLists(toggleTicker(lists, current.id, t)[0])} />
+                  <WatchTable rows={rows} model={model} onRemove={(t) => setLists(toggleTicker(lists, current.id, t)[0])} />
                 </>
               )}
             </div>
@@ -167,24 +168,24 @@ function RankMove({ by }: { by: number | null }) {
   const riskier = by > 0;
   const Icon = riskier ? ArrowUp : ArrowDown;
   return (
-    <span className={cn("num inline-flex items-center gap-0.5 whitespace-nowrap", riskier ? "text-neg" : "text-pos")}>
+    <span className="num inline-flex items-center gap-0.5 whitespace-nowrap text-foreground">
       <Icon className="size-3.5" aria-hidden />
-      {Math.abs(by)} {riskier ? "riskier" : "calmer"}
+      {Math.abs(by)} {riskier ? "higher" : "lower"}
     </span>
   );
 }
 
-function WatchTable({ rows, onRemove }: { rows: WatchRow[]; onRemove: (ticker: string) => void }) {
+function WatchTable({ rows, model, onRemove }: { rows: WatchRow[]; model: ModelKey; onRemove: (ticker: string) => void }) {
   return (
     <div className="relative overflow-x-auto">
       <table className="w-full min-w-[820px] text-dense">
-        <caption className="sr-only">Companies in this watchlist with price trend, risk level, rank change, news tone and last article</caption>
+        <caption className="sr-only">Companies in this watchlist with price trend, volatility group, rank change, news tone and last article</caption>
         <thead>
           <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
             <th scope="col" className="py-2 pr-3 font-medium">Company</th>
             <th scope="col" className="w-[130px] py-2 pr-3 font-medium">Price, last 60 sessions</th>
             <th scope="col" className="py-2 pr-3 text-right font-medium">Change</th>
-            <th scope="col" className="py-2 pr-3 font-medium">Risk</th>
+            <th scope="col" className="py-2 pr-3 font-medium">Volatility group</th>
             <th scope="col" className="py-2 pr-3 font-medium">Since last session</th>
             <th scope="col" className="py-2 pr-3 font-medium">News this session</th>
             <th scope="col" className="py-2 pr-3 font-medium">Last article</th>
@@ -237,7 +238,7 @@ function WatchTable({ rows, onRemove }: { rows: WatchRow[]; onRemove: (ticker: s
         </tbody>
       </table>
       <p className="mt-3 text-caption text-muted-foreground">
-        Risk is the price model&apos;s rank among the 15 for expected price swings over the next 20 sessions. News tone is Laya&apos;s net tone (positive minus negative) and the number of articles; “—” means no news that session.
+        Volatility group and rank come from {MODELS[model].name}: its place among the 15 for expected price swings over the next 20 sessions. News tone is Laya&apos;s net tone (positive minus negative) and the number of articles; “—” means no news that session, or no prediction by this model.
       </p>
     </div>
   );

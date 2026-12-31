@@ -10,7 +10,7 @@ import "server-only";
 import { httpCompanies, httpNews, httpRisk, type ChallengerModel, type ExplainedModel } from "./adapters/http";
 import type { FeedQuery } from "./schemas";
 
-// Daily risk ranking: real results from PostgreSQL.
+// Daily volatility ranking: real results from PostgreSQL.
 export async function getRiskSummary(model: ExplainedModel = "price") {
   return httpRisk.getRiskSummary(model);
 }

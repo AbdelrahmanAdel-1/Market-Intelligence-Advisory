@@ -23,9 +23,14 @@ const fmt = (f: LineFormat, v: number | null | undefined) => {
  * page lines up. Gaps stay gaps (null is never drawn as zero). Each company has its colour, line style and an
  * end label; the table twin carries every value.
  */
-export function CompareLines({ dates, tickers, values, format, domain, label, marker, nullNote, height = 240, step = false, gapDays = 10 }: {
+export function CompareLines({ dates, tickers, names, styles = COMPANY_STYLE, values, format, domain, label, marker, nullNote, height = 240, step = false, gapDays = 10 }: {
   dates: string[];
+  /** Series keys (tickers on the compare page). */
   tickers: string[];
+  /** Display names, when they differ from the keys. */
+  names?: string[];
+  /** Colour and dash per series (default: the compared-company styles). */
+  styles?: readonly { color: string; dash?: string }[];
   values: (number | null)[][];
   format: LineFormat;
   /** Shared x-axis range (ISO dates), the same on every chart of the page. */
@@ -92,7 +97,7 @@ export function CompareLines({ dates, tickers, values, format, domain, label, ma
     return (
       <TooltipCard title={fmtDate(p.date as string)}>
         {tickers.map((t, k) => (
-          <TooltipRow key={t} marker={<LineKey series={COMPANY_STYLE[k]} />} label={t} value={p[t] == null ? (nullNote ?? DASH) : fmt(format, p[t] as number)} />
+          <TooltipRow key={t} marker={<LineKey series={styles[k]} />} label={names?.[k] ?? t} value={p[t] == null ? (nullNote ?? DASH) : fmt(format, p[t] as number)} />
         ))}
       </TooltipCard>
     );
@@ -100,7 +105,7 @@ export function CompareLines({ dates, tickers, values, format, domain, label, ma
   return (
     <div style={{ height }} role="img" aria-label={`${label}. Use the table view for values.`}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: marker ? 20 : 10, right: 44, bottom: 0, left: 0 }}>
+        <LineChart data={data} margin={{ top: marker ? 20 : 10, right: Math.max(44, 12 + 7 * Math.max(...(names ?? tickers).map((x) => x.length))), bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />
           <XAxis dataKey="t" type="number" domain={[lo, hi]} ticks={ticks} tickFormatter={(t: number) => monthShort(fromTime(t))} tick={AXIS.tick} stroke={AXIS.stroke} tickLine={false} tickMargin={8} minTickGap={12} allowDataOverflow />
           <YAxis
@@ -123,8 +128,8 @@ export function CompareLines({ dates, tickers, values, format, domain, label, ma
               key={t}
               type={step ? "stepAfter" : "linear"}
               dataKey={t}
-              stroke={COMPANY_STYLE[k].color}
-              strokeDasharray={COMPANY_STYLE[k].dash}
+              stroke={styles[k].color}
+              strokeDasharray={styles[k].dash}
               strokeWidth={2}
               dot={false}
               connectNulls={false}
@@ -132,7 +137,7 @@ export function CompareLines({ dates, tickers, values, format, domain, label, ma
               isAnimationActive={false}
               label={(props: { index?: number; x?: number | string; y?: number | string }) =>
                 props.index === last[k] ? (
-                  <text key={`l-${t}`} x={Number(props.x) + 6} y={Number(props.y) + 4 + shift[k]} fontSize={11} fontWeight={600} fill="var(--foreground)">{t}</text>
+                  <text key={`l-${t}`} x={Number(props.x) + 6} y={Number(props.y) + 4 + shift[k]} fontSize={11} fontWeight={600} fill="var(--foreground)">{names?.[k] ?? t}</text>
                 ) : (
                   <g key={`n-${t}-${props.index}`} />
                 )

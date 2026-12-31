@@ -80,7 +80,7 @@ export type TimelineDay = {
   riskSignals: number;
 };
 
-/** Predicted vs actual risk rank (1 = riskiest, at the top). Actual is known 20 sessions later. */
+/** Predicted vs actual volatility rank (1 = most volatile, at the top). Actual is known 20 sessions later. */
 export function RankTimeline({ days }: { days: TimelineDay[] }) {
   const data = useMemo(() => days.map((d) => ({ ...d, t: toTime(d.date) })), [days]);
   const ticks = useMemo(() => monthTicks(data), [data]);
@@ -89,7 +89,7 @@ export function RankTimeline({ days }: { days: TimelineDay[] }) {
     if (!active || !p) return null;
     return (
       <TooltipCard title={session(p.date)}>
-        <TooltipRow marker={<LineKey series={PRED} />} label="Predicted risk rank" value={`#${p.rank}`} />
+        <TooltipRow marker={<LineKey series={PRED} />} label="Predicted volatility rank" value={`#${p.rank}`} />
         <TooltipRow marker={<LineKey series={ACTUAL} />} label="Actual rank (20 sessions)" value={p.actualRank == null ? "not known yet" : `#${p.actualRank}`} />
         <TooltipRow label="Articles that day" value={p.articles ? int(p.articles) : DASH} />
       </TooltipCard>
@@ -98,10 +98,10 @@ export function RankTimeline({ days }: { days: TimelineDay[] }) {
   return (
     <div className="flex flex-col gap-3">
       <Legend items={[
-        { key: "pred", label: "Predicted risk rank (price model)", marker: <LineKey series={PRED} /> },
+        { key: "pred", label: "Predicted volatility rank (price model)", marker: <LineKey series={PRED} /> },
         { key: "act", label: "Actual rank, known 20 sessions later", marker: <LineKey series={ACTUAL} /> },
       ]} />
-      <div className="h-[200px]" role="img" aria-label="Predicted and actual risk rank over time; rank 1 is the riskiest. Use the table view for values.">
+      <div className="h-[200px]" role="img" aria-label="Predicted and actual volatility rank over time; rank 1 is the most volatile. Use the table view for values.">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} syncId="news-company">
             <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -114,7 +114,7 @@ export function RankTimeline({ days }: { days: TimelineDay[] }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="text-caption text-muted-foreground">Shaded band: the three riskiest places.</p>
+      <p className="text-caption text-muted-foreground">Shaded band: the three most volatile places.</p>
     </div>
   );
 }

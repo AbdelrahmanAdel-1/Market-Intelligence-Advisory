@@ -15,7 +15,7 @@ export interface Envelope<T> {
 
 const BASE = process.env.API_BASE_URL ?? "http://localhost:8000";
 
-// ── daily risk ranking ───────────────────────────────────────────────────────
+// ── daily volatility ranking ───────────────────────────────────────────────────────
 async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T, query?: Record<string, string | number | boolean | undefined>): Promise<RiskResult<z.infer<T>>> {
   const url = new URL(pathname, BASE);
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== "" && v !== false) url.searchParams.set(k, String(v));
@@ -54,7 +54,7 @@ export const httpRisk = {
 };
 
 // ── news analysis ────────────────────────────────────────────────────────────
-// Same handling as the risk ranking: always from the API, expected failures returned as values.
+// Same handling as the volatility ranking: always from the API, expected failures returned as values.
 export const httpNews = {
   getNewsAnalysis: () => getRisk("/v1/news-analysis", S.NewsAnalysis),
   getNewsCompany: (ticker: string) => getRisk(`/v1/news-analysis/companies/${encodeURIComponent(ticker)}`, S.NewsCompany),

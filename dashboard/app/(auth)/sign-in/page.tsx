@@ -19,6 +19,6 @@ export default function Page({ searchParams }: { searchParams: Promise<SearchPar
 
 async function Form({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  await redirectIfSignedIn();
-  return <SignInForm googleEnabled={googleConfigured} initialError={oauthError(params.error)} />;
+  const down = await redirectIfSignedIn();
+  return <SignInForm googleEnabled={googleConfigured} initialError={down ?? oauthError(params.error)} />;
 }

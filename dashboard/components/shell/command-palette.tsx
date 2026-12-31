@@ -2,10 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Search, Star } from "lucide-react";
+import { Grid3x3, Search, Star } from "lucide-react";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { toggleTicker, useWatchlists } from "@/lib/local-store";
-import { ACCOUNT_NAV, NAV_GROUPS } from "./nav";
+import { ACCOUNT_NAV, NAV_GROUPS, type NavItem } from "./nav";
+
+/** Pages reached through a tab rather than the sidebar, so search finds them by name too. */
+const EXTRA_PAGES: (NavItem & { group: string })[] = [
+  { href: "/risk-ranking/heatmap", label: "Volatility heatmap", icon: Grid3x3, keywords: "heatmap weekly volatility calendar", group: "Rankings" },
+];
 
 export interface PaletteCompany {
   ticker: string;
@@ -96,7 +101,7 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
               </CommandGroup>
             )}
             <CommandGroup heading="Pages">
-              {NAV_GROUPS.flatMap((g) => g.items.map((item) => ({ ...item, group: g.label }))).concat(ACCOUNT_NAV.map((item) => ({ ...item, group: null }))).map((item) => (
+              {NAV_GROUPS.flatMap((g) => g.items.map((item) => ({ ...item, group: g.label }))).concat(EXTRA_PAGES).concat(ACCOUNT_NAV.map((item) => ({ ...item, group: null as string | null }))).map((item) => (
                 <CommandItem key={item.href} value={`page ${item.group ?? ""} ${item.label} ${item.keywords ?? ""}`} onSelect={() => go(item.href)}>
                   <item.icon className="size-4 text-subtle" />
                   {item.group ? <span><span className="text-muted-foreground">{item.group} · </span>{item.label}</span> : item.label}
