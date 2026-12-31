@@ -42,6 +42,9 @@ from egx_mi.nlp.events.llm_schema import EVENT_LABELS, EVENT_STATUSES, EVENT_TYP
 MODEL_LABEL = "news_analysis_layer"
 LLM_PATH = ROOT / "data" / "interim" / "llm_events" / "jais_v1.jsonl"
 RESIDUALS_DIR = ROOT / "data" / "processed" / "nlp" / "news_residuals_v2"
+LLM_RESIDUALS_DIR = ROOT / "data" / "processed" / "nlp" / "news_residuals_llm_v1"
+LLM_TESTS = {"event_minus_no_news": "Event day vs no news", "event_minus_other_news": "Event day vs other news days",
+             "risk_signal_minus_other_events": "Risk-signal day vs other event days"}
 PENDING_LIST = 40
 
 
@@ -235,9 +238,10 @@ DISAGREEMENTS = 12
 ABLATION_DIR = ROOT / "data" / "processed" / "ranking"
 SENTIMENT_ORDER = ["net_sentiment", "negative_sentiment", "news_intensity", "sentiment_dispersion",
                    "sentiment_trend", "sentiment_shock"]
-FEATURE_LABELS = {"net_sentiment": "Net sentiment", "negative_sentiment": "Negative sentiment",
-                  "news_intensity": "News intensity", "sentiment_dispersion": "Sentiment dispersion",
-                  "sentiment_trend": "Sentiment trend", "sentiment_shock": "Sentiment shock",
+# Same names as the Explainability page (egx_mi.models.sentiment_daily.FEATURE_LABELS), so every page agrees.
+FEATURE_LABELS = {"net_sentiment": "Net tone", "negative_sentiment": "Negative probability",
+                  "news_intensity": "Number of articles", "sentiment_dispersion": "Disagreement between articles",
+                  "sentiment_trend": "Tone against the last 5 sessions", "sentiment_shock": "Tone surprise (20 sessions)",
                   "news_x_quiet": "News on calm companies", "abs_shock_x_quiet": "Sentiment shock on calm companies"}
 
 
@@ -500,6 +504,29 @@ def compare_scorecard(table: pd.DataFrame, news_rank: str) -> tuple[dict, dict]:
     return by_metric, scores
 
 
+def llm_residual_section(frame: pd.DataFrame, daily_events: pd.DataFrame,
+                         folder: Path = LLM_RESIDUALS_DIR) -> tuple[list[dict], dict | None]:
+    """The planned LLM residual check (v3) when its run is saved; otherwise the quick same-rank tests."""
+    path = folder / "summary.json"
+    if not path.exists():
+        return nm.llm_residual_tests(frame, daily_events), None
+    s = json.loads(path.read_text(encoding="utf-8"))
+    holm = s["primary_tests_holm"]
+    rows = []
+    for h, block in s["horizons"].items():
+        for key, label in LLM_TESTS.items():
+            r = block["tests"][key]["same_pred_rank"]
+            rows.append({"sessions": int(h), "test": label, "difference": r["difference"],
+                         "low": r["ci95"][0] if r["ci95"] else None, "high": r["ci95"][1] if r["ci95"] else None,
+                         "p": r["p_value"], "nA": r["n_a"], "nB": r["n_b"], "holmP": holm[f"h{h}_{key}"]["holm_p"]})
+    summary = {"tests": len(holm), "smallestHolmP": min(v["holm_p"] for v in holm.values()),
+               "approvedArticles": s["data"]["approved_articles"], "eventDays": s["data"]["day_class_counts"]["event"],
+               "beyondRank": [{"sessions": int(h), "r2": b["oos_r2_jais_beyond_rank"]["r2"],
+                               "low": b["oos_r2_jais_beyond_rank"]["ci95"][0], "high": b["oos_r2_jais_beyond_rank"]["ci95"][1]}
+                              for h, b in s["horizons"].items()]}
+    return rows, summary
+
+
 def screening_section(news: pd.DataFrame, frame: pd.DataFrame) -> dict:
     dates = np.sort(frame["trade_date"].unique())
     start, end = dates[-nm.WINDOW], dates[-1]
@@ -587,6 +614,7 @@ def build(llm_path: Path = LLM_PATH, residuals_dir: Path = RESIDUALS_DIR) -> dic
     full, _, _ = build_daily_frame(FINAL_LAST_PRICE)
     calendar = pd.DatetimeIndex(full["trade_date"].drop_duplicates())
     daily_events = daily_event_features(rows, sorted(tickers), calendar)
+    llm_rows, llm_summary = llm_residual_section(frame, daily_events)
     llm_view = article_company_view(rows)
     laya_pairs = links[["article_id", "company_id", "predicted_sentiment"]].rename(
         columns={"predicted_sentiment": "laya_label"})
@@ -624,7 +652,7 @@ def build(llm_path: Path = LLM_PATH, residuals_dir: Path = RESIDUALS_DIR) -> dic
         "context": ranking_context(frame, news, rows, links, tickers),
         "market": market_section(frame, news, rows, links, daily_feats, tickers),
         "value": {"research": research_section(summary, frame),
-                  "llmResidual": nm.llm_residual_tests(frame, daily_events),
+                  "llmResidual": llm_rows, "llmResidualSummary": llm_summary,
                   "ablation": ablation_section(),
                   "screening": screening_section(news, frame)},
         "compare": model_compare_section(),

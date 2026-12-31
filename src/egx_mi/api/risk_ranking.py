@@ -24,9 +24,10 @@ from egx_mi.evaluation import ranking_scorecard as sc
 
 # Same label risk_daily writes (not imported: that would pull the model code into the API).
 MODEL_LABEL = "A_quant_only_risk_ranker"
-# The explained models: the price-only ranker in use and the price + sentiment one from the experiment.
-LABELS = {"price": MODEL_LABEL, "sentiment": "B_price_sentiment_risk_ranker"}
-ModelKey = Literal["price", "sentiment"]
+# The four explained models: the price-only ranker in use, and the three tested news models.
+LABELS = {"price": MODEL_LABEL, "sentiment": "B_price_sentiment_risk_ranker",
+          "analysis": "C_price_news_analysis_risk_ranker", "newsOnly": "D_news_only_risk_ranker"}
+ModelKey = Literal["price", "sentiment", "analysis", "newsOnly"]
 CONNECT_TIMEOUT_SECONDS = 5
 Light = Literal["red", "yellow", "green"]
 
@@ -43,8 +44,19 @@ SENTIMENT = Provenance(note="Real results: the price + sentiment risk ranker fro
                        sources=["PostgreSQL: model_runs, predictions", "Laya output"])
 
 
+ANALYSIS = Provenance(note="Real results: the price + news analysis risk ranker (the price ranker plus six Laya tone "
+                            "features and four JAIS event features from approved articles), on the same walk-forward "
+                            "schedule as the other models. Tested, not in use.",
+                       sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events (PASS only)"])
+NEWS_ONLY = Provenance(note="Real results: the news analysis risk ranker, which learns from the six Laya tone features "
+                             "and four JAIS event features only, with no prices, on the same walk-forward schedule. "
+                             "Tested, not in use.",
+                        sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events (PASS only)"])
+PROVENANCE = {"sentiment": SENTIMENT, "analysis": ANALYSIS, "newsOnly": NEWS_ONLY}
+
+
 def provenance(model: str) -> Provenance:
-    return SENTIMENT if model == "sentiment" else Provenance()
+    return PROVENANCE.get(model, Provenance())
 
 
 class PeriodResult(BaseModel):
@@ -303,6 +315,7 @@ def create_app(dsn: str | None = None) -> FastAPI:
         from egx_mi.config import pg_dsn
         dsn = pg_dsn()
     from egx_mi.api.companies import router as companies_router
+    from egx_mi.api.data_summary import router as data_router
     from egx_mi.api.news_analysis import router as news_router
 
     app = FastAPI(title="EGX risk ranking API", version="1")
@@ -310,6 +323,7 @@ def create_app(dsn: str | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(news_router)
     app.include_router(companies_router)
+    app.include_router(data_router)
 
     @app.exception_handler(psycopg.OperationalError)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:

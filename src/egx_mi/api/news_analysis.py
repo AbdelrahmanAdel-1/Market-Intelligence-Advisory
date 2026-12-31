@@ -189,7 +189,7 @@ class Disagreement(BaseModel):
     ticker: str
     title: str
     url: str
-    laya: "Laya"
+    laya: Laya
     llmPolarity: Polarity
     events: list[Event]
 
@@ -287,6 +287,23 @@ class LlmResidual(BaseModel):
     p: float | None
     nA: int
     nB: int
+    holmP: float | None = None  # corrected for all the planned tests together (v3 run only)
+
+
+class LlmBeyondRank(BaseModel):
+    sessions: int
+    r2: float
+    low: float
+    high: float
+
+
+class LlmResidualSummary(BaseModel):
+    """The planned LLM residual check (egx_mi.evaluation.news_residuals_llm)."""
+    tests: int
+    smallestHolmP: float
+    approvedArticles: int
+    eventDays: int
+    beyondRank: list[LlmBeyondRank]
 
 
 class AblationArm(BaseModel):
@@ -341,6 +358,7 @@ class Value(BaseModel):
     blocks: BlockProvenance
     research: Research
     llmResidual: list[LlmResidual]
+    llmResidualSummary: LlmResidualSummary | None = None
     ablation: Ablation
     screening: Screening
 
@@ -795,24 +813,40 @@ def context(date: dt.date, conn: Connection) -> ContextEnvelope:
     return ContextEnvelope(provenance=MIXED, data=Context(date=date, blocks=_blocks(row["llm"]), companies=row["c"]))
 
 
+# Each tested model against the price model. The sentiment comparison is stored with the news layer
+# (from the saved experiment); the two news analysis models store their own (egx_mi.models.news_models_daily).
+CompareModel = Literal["sentiment", "analysis", "newsOnly"]
+COMPARE_RUNS = {"sentiment": MODEL_LABEL, "analysis": "C_price_news_analysis_risk_ranker",
+                "newsOnly": "D_news_only_risk_ranker"}
+COMPARE_PROVENANCE = {
+    "sentiment": COMPARE,
+    "analysis": Provenance(kind="real", note="Real walk-forward results: the price-only ranker against the same model with "
+                           "six Laya tone features and four JAIS event features (approved articles only) added, on the "
+                           "same days.", sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events"]),
+    "newsOnly": Provenance(kind="real", note="Real walk-forward results: the price-only ranker against a model that learns "
+                           "from news alone (six Laya tone and four JAIS event features, no prices), on the same days.",
+                           sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events"]),
+}
+
+
 @router.get("/compare")
-def compare(conn: Connection) -> CompareEnvelope:
-    """Price model vs price + news model: scores and the days available."""
+def compare(conn: Connection, model: CompareModel = "sentiment") -> CompareEnvelope:
+    """The price model against one tested model: scores and the days available."""
     row = conn.execute("SELECT (config->'compare')::jsonb - 'days'::text AS c FROM model_runs WHERE model_label = %s "
-                       "ORDER BY run_id DESC LIMIT 1", (MODEL_LABEL,)).fetchone()
+                       "ORDER BY run_id DESC LIMIT 1", (COMPARE_RUNS[model],)).fetchone()
     if row is None or row["c"] is None:
         raise HTTPException(status_code=404, detail="No model comparison is loaded.")
-    return CompareEnvelope(provenance=COMPARE, data=row["c"])
+    return CompareEnvelope(provenance=COMPARE_PROVENANCE[model], data=row["c"])
 
 
 @router.get("/compare/{date}")
-def compare_day(date: dt.date, conn: Connection) -> CompareDayEnvelope:
-    """The price + news model's ranking of one day, beside the price model's."""
+def compare_day(date: dt.date, conn: Connection, model: CompareModel = "sentiment") -> CompareDayEnvelope:
+    """One tested model's ranking of one day, beside the price model's."""
     row = conn.execute("SELECT config->'compare'->'days'->%s AS d FROM model_runs WHERE model_label = %s "
-                       "ORDER BY run_id DESC LIMIT 1", (date.isoformat(), MODEL_LABEL)).fetchone()
+                       "ORDER BY run_id DESC LIMIT 1", (date.isoformat(), COMPARE_RUNS[model])).fetchone()
     if row is None or row["d"] is None:
-        raise HTTPException(status_code=404, detail=f"No price + news ranking for {date}.")
-    return CompareDayEnvelope(provenance=COMPARE, data=CompareDay(date=date, rows=row["d"]))
+        raise HTTPException(status_code=404, detail=f"No ranking for {date}.")
+    return CompareDayEnvelope(provenance=COMPARE_PROVENANCE[model], data=CompareDay(date=date, rows=row["d"]))
 
 
 @router.get("/guardrails")
