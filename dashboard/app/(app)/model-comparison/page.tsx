@@ -11,6 +11,7 @@ import { AverageChart, ScoreChart } from "@/components/models/score-chart";
 import { CompareScores, periodMetric, verdict, type PeriodMetric } from "@/components/models/scores";
 import { MetricSelect } from "@/components/data/metric-select";
 import { InShort, More } from "@/components/news-analysis/ux";
+import { Limits } from "@/components/models/limits";
 import { AblationRun } from "@/components/news-analysis/value";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { getBaseline, getModelCompare, getNewsValue } from "@/lib/data";
@@ -283,6 +284,8 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
           </More>
         </Panel>
       )}
+
+      <Limits />
     </div>
   );
 }

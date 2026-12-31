@@ -25,7 +25,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 | 3 Volatility heatmap | done | see git log ("feat(v2): phase 3") |
 | 4 Why did the rank change? | done | see git log ("feat(v2): phase 4") |
 | 5 Company comparison | done | see git log ("feat(v2): phase 5") |
-| 6 Guided demo | not started | |
+| 6 Guided demo | done | see git log ("feat(v2): phase 6") |
 | 7 Whole-app polish | not started | |
 | 8 Final check | not started | |
 
@@ -114,3 +114,16 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 
 - News coverage and tone are shown per EGX week rather than per session, because daily article counts are too sparse to read; the table view gives the weekly values.
 - The company page's own rank chart still shows models A and B only, with red/green bands: to be brought onto the shared model switch in phase 7.
+
+## Phase 6: what was built
+
+- "Start demo" on the Overview header opens a 6-step tour over the real pages (`lib/tour.ts`, `components/tour/guided-tour.tsx`, mounted once in the app layout): 1 the volatility ranking (Rankings, day details), 2 the replay, 3 why did the rank change (Explainability, `#change`), 4 compare the four models (Overview), 5 does news help (Overview), 6 limits and next steps (Models > Comparison).
+- Each step opens its page with `?tour=N&date=…`, dims the rest of the page and outlines the block, and shows a card with 1-2 sentences, progress, Back, Next / Finish and Exit. Keys: → next, ← back, Esc exit (ignored while typing or inside a slider, grid, menu or open dialog). A refresh keeps the step; following a link out of the tour ends it. If a block does not load, the card says so and the tour can go on.
+- Blocks still streaming in can push the target down, so the tour keeps it aligned for up to 3 seconds unless the user scrolls. Motion respects prefers-reduced-motion.
+- New block "Limits and next steps" at the end of Models > Comparison (`components/models/limits.tsx`): every number from the API (study window, unseen and development days, independent windows, shared days, news coverage range, database coverage). The next steps say what would make the result firmer; they are not claims of work done.
+
+## Decisions to review (phase 6)
+
+- Demo date 26 May 2022: among the 141 shared days it is in the unseen period, every model has a prediction and a known outcome for all 15 companies and a prediction 5 days earlier; of those 42 days it is the earliest on which all 15 companies had news in the five sessions up to the day. No model's performance was looked at.
+- Demo company ABUK (step 3): the company whose place in model A moved most between 19 and 26 May 2022 (10 to 8; four companies moved 2 places, ties broken alphabetically), so the step has a change to explain.
+- The tour uses model A throughout; the model switch on each page still works during the tour.

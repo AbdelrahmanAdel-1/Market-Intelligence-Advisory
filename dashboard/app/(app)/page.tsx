@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
 import { ContextBar } from "@/components/context/context-bar";
 import { PageHeader } from "@/components/data/page-header";
 import { PanelSkeleton } from "@/components/data/states";
@@ -14,6 +14,7 @@ import { hrefWith, one } from "@/lib/context";
 import { actualGrid, predictedGrid, steps } from "@/lib/heatmap";
 import { MODEL_ORDER, MODEL_PARAM, MODELS, STUDY_LABEL } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
+import { TOUR, tourHref } from "@/lib/tour";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -27,6 +28,16 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <PageHeader
         title="Overview"
         description={`${STUDY_LABEL}: four models rank 15 EGX companies by how much their prices are expected to move over the next 20 sessions. Choose a model and a day.`}
+        actions={
+          <Link
+            href={tourHref(1)}
+            data-start-demo
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover"
+          >
+            <Play className="size-4" aria-hidden />
+            Start demo<span className="sr-only">: a {TOUR.length}-step guided tour of the real pages</span>
+          </Link>
+        }
       />
       <Suspense fallback={<OverviewSkeleton />}>
         <View searchParams={searchParams} />

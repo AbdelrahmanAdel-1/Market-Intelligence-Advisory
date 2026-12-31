@@ -4,6 +4,7 @@ import { Footer } from "@/components/shell/footer";
 import { Sidebar } from "@/components/shell/sidebar";
 import { MobileNav, ThemeToggle, UserMenu } from "@/components/shell/top-bar-menus";
 import { PanelSkeleton } from "@/components/data/states";
+import { GuidedTour } from "@/components/tour/guided-tour";
 import { requireUser } from "@/lib/auth/session";
 import { listPocCompanies } from "@/lib/data";
 
@@ -54,6 +55,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </main>
         <Footer />
       </div>
+      <Suspense fallback={null}>
+        <GuidedTour />
+      </Suspense>
     </div>
   );
 }
