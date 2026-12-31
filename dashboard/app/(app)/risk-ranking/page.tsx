@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
 import { Segmented } from "@/components/data/segmented";
 import { PanelSkeleton } from "@/components/data/states";
-import { ModelIcon, PendingModel } from "@/components/models/model-parts";
+import { ModelIcon } from "@/components/models/model-parts";
 import { CompareTable } from "@/components/risk-ranking/compare";
 import { DateControls, pickDate } from "@/components/risk-ranking/date-controls";
 import { LIGHTS, RiskLightTag } from "@/components/risk-ranking/risk-light";
@@ -14,11 +14,11 @@ import { RiskTable } from "@/components/risk-ranking/risk-table";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { MetricSelect } from "@/components/data/metric-select";
 import { DayScore } from "@/components/models/day-score";
-import { getModelCompare, getModelCompareDay, getNewsContext, getRiskDay, getRiskScorecard, getRiskSummary, listCompanies } from "@/lib/data";
+import { getModelCompare, getModelCompareDay, getNewsContext, getRiskDay, getRiskScorecard, getRiskSummary, listPocCompanies } from "@/lib/data";
 import type { RiskLight, RiskScorecard, RiskSummary } from "@/lib/data";
 import { fmtMetric, METRICS, metricFromParam, metricParam, metricUnit, type MetricId } from "@/lib/metrics";
 import { date, pct, session } from "@/lib/format";
-import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, type ModelKey } from "@/lib/models";
+import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, type ChallengerKey, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Risk ranking" };
 
@@ -62,7 +62,6 @@ async function Switchable({ searchParams }: { searchParams: Promise<SearchParams
             hint: MODELS[k].hint,
             href: href(k),
             icon: <ModelIcon model={k} />,
-            badge: MODELS[k].status === "waiting" ? "Soon" : undefined,
           }))}
         />
         <div className="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -72,7 +71,7 @@ async function Switchable({ searchParams }: { searchParams: Promise<SearchParams
           </Link>
         </div>
       </div>
-      {model === "sentiment" ? <SentimentModel params={params} metric={metric} /> : model === "price" ? <PriceModel params={params} metric={metric} /> : <PendingModel model={model} />}
+      {model === "price" ? <PriceModel params={params} metric={metric} /> : <TestedModel model={model} params={params} metric={metric} />}
     </>
   );
 }
@@ -86,7 +85,7 @@ async function PriceModel({ params, metric }: { params: SearchParams; metric: Me
   const { wanted, index, current } = pickDate(params.date, dates);
   const [day, companies, news] = await Promise.all([
     getRiskDay(current),
-    listCompanies().then((e) => e.data, () => []),
+    listPocCompanies().then((r) => (r.ok ? r.data : []), () => []),
     getNewsContext(current).then((r) => (r.ok ? r.data.companies : null), () => null),
   ]);
   if (!day.ok) return <RiskUnavailable problem={day.problem} />;
@@ -111,15 +110,17 @@ async function PriceModel({ params, metric }: { params: SearchParams; metric: Me
   );
 }
 
-async function SentimentModel({ params, metric }: { params: SearchParams; metric: MetricId }) {
-  const [compare, card] = await Promise.all([getModelCompare(), getRiskScorecard("sentiment")]);
+/** A tested model's ranking of one day, beside the price model's: the same view for every tested model. */
+async function TestedModel({ model, params, metric }: { model: ChallengerKey; params: SearchParams; metric: MetricId }) {
+  const m = MODELS[model];
+  const [compare, card] = await Promise.all([getModelCompare(model), getRiskScorecard(model)]);
   const scorecard = card.ok ? card.data : null;
   if (!compare.ok) return <RiskUnavailable problem={compare.problem} />;
   const { dates, periods, features } = compare.data;
   const { wanted, index, current } = pickDate(params.date, dates);
   const [day, companies, news] = await Promise.all([
-    getModelCompareDay(current),
-    listCompanies().then((e) => e.data, () => []),
+    getModelCompareDay(current, model),
+    listPocCompanies().then((r) => (r.ok ? r.data : []), () => []),
     getNewsContext(current).then((r) => (r.ok ? r.data.companies : null), () => null),
   ]);
   if (!day.ok) return <RiskUnavailable problem={day.problem} />;
@@ -129,21 +130,23 @@ async function SentimentModel({ params, metric }: { params: SearchParams; metric
 
   return (
     <Panel
-      id="sentiment-model-day"
+      id={`${MODEL_PARAM[model]}-model-day`}
       title={session(current)}
       description={
         wanted && wanted !== current
           ? `${date(wanted)} is not one of the ${dates.length} test days, so the nearest one is shown.`
-          : moved
-            ? `Adding the news tone moved ${moved} of 15 companies on this day.`
-            : "Adding the news tone changed nothing on this day: same order as the price model."
+          : model === "newsOnly"
+            ? `Ranked from the news alone. ${15 - moved} of 15 companies are in the same place as in the price model.`
+            : moved
+              ? `Adding ${m.adds} moved ${moved} of 15 companies on this day.`
+              : `Adding ${m.adds} changed nothing on this day: same order as the price model.`
       }
       provenance={compare.provenance}
-      actions={<DateControls path="/risk-ranking" dates={dates} index={index} keep={{ model: "sentiment", ...metricParam(metric) }} />}
-      footnote={`Tested on ${dates.length} days whose outcome is known (${period ? period.label.toLowerCase() : "test"} period shown). Learns from past prices plus ${features.length} measures of news tone: ${features.join(", ").toLowerCase()}.`}
+      actions={<DateControls path="/risk-ranking" dates={dates} index={index} keep={{ model: MODEL_PARAM[model]!, ...metricParam(metric) }} />}
+      footnote={`Tested on ${dates.length} days whose outcome is known (${period ? period.label.toLowerCase() : "test"} period shown). ${model === "newsOnly" ? "Learns from news only, no prices" : "Learns from past prices plus"} ${features.length} news measures: ${features.join(", ").toLowerCase()}.${model === "newsOnly" ? " On a day when no company has news it has nothing to go on, so its order that day carries no information." : ""}`}
     >
       <div className="mb-4"><DayScore scorecard={scorecard} date={current} metric={metric} /></div>
-      <CompareTable day={day.data} names={names} news={news} />
+      <CompareTable day={day.data} names={names} news={news} label={m.label} />
     </Panel>
   );
 }

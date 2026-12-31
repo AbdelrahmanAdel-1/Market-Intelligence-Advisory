@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 
 /**
  * Error boundary for every page inside the shell. The sidebar and top bar stay usable.
- * Typical cause: the data adapter failed (for example FastAPI is down with DATA_SOURCE=http).
+ * Typical cause: an unexpected API response (for example a contract mismatch caught by the Zod schemas).
  */
 export default function PageError({ error, retry }: { error: unknown; retry: () => void }) {
   const digest = error instanceof Error && "digest" in error ? String((error as Error & { digest?: string }).digest ?? "") : "";

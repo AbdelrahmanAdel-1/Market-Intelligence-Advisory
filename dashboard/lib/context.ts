@@ -1,40 +1,8 @@
 /**
- * Global point-in-time context, stored in the URL so any view can be shared or frozen:
- *   ?asof=2023-06-04&model=lambdamart&k=20&period=test
- * Values are validated against AppMeta; anything unknown falls back to the defaults.
+ * URL params that travel between pages, so a shared link keeps the same view:
+ *   ?model=…  and the ranking metric (lib/metrics.ts).
  */
-import type { AppMeta, ModelId, PeriodId } from "@/lib/data/schemas";
-
-export interface ResearchContext {
-  asOf: string;
-  model: ModelId;
-  k: number;
-  period: PeriodId;
-}
-
 export const CONTEXT_KEYS = ["asof", "model", "k", "period"] as const;
-
-type Params = Record<string, string | string[] | undefined> | URLSearchParams;
-
-function read(params: Params, key: string): string | undefined {
-  if (params instanceof URLSearchParams) return params.get(key) ?? undefined;
-  const v = params[key];
-  return Array.isArray(v) ? v[0] : v;
-}
-
-export function resolveContext(params: Params, meta: AppMeta): ResearchContext {
-  const asOfRaw = read(params, "asof");
-  const valid = meta.rebalances.map((r) => r.date);
-  // Snap any date to the latest rebalance on or before it (point-in-time).
-  const asOf = asOfRaw ? ([...valid].reverse().find((d) => d <= asOfRaw) ?? valid[0]) : meta.defaultAsOf;
-  const modelRaw = read(params, "model");
-  const model = meta.models.some((m) => m.id === modelRaw) ? (modelRaw as ModelId) : meta.models[0].id;
-  const kRaw = Number(read(params, "k"));
-  const k = meta.kOptions.includes(kRaw) ? kRaw : meta.defaultK;
-  const periodRaw = read(params, "period");
-  const period = meta.periods.some((p) => p.id === periodRaw) ? (periodRaw as PeriodId) : "test";
-  return { asOf, model, k, period };
-}
 
 /** Carry the context params over to another route. */
 export function withContext(href: string, params: URLSearchParams | null): string {

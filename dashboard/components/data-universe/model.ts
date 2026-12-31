@@ -1,11 +1,14 @@
 /**
- * Pure helpers for the Data & universe page. They run on the server and turn data-layer
- * results into small, serializable view models for the client components.
+ * Pure helpers for the Data & universe page. They run on the server and turn the live
+ * index tables (index_periods, index_constituents) into small, serializable view models.
  */
-import type { UniverseResult } from "@/lib/data/schemas";
+import type { DataUniverse } from "@/lib/data/schemas";
 import { month } from "@/lib/format";
 
-type Review = UniverseResult["reviews"][number];
+type Period = DataUniverse["periods"][number];
+
+/** The POC study year: the reviews that overlap it are highlighted. */
+export const POC_YEAR = { from: "2021-08-01", to: "2022-07-31" } as const;
 
 export interface ReviewColumn {
   label: string;
@@ -13,24 +16,21 @@ export interface ReviewColumn {
   span: string;
   from: string;
   to: string;
-  /** Starts after the as-of date: not visible to the model at that date. */
-  future: boolean;
-  /** The review in effect on the as-of date. */
-  current: boolean;
+  /** Overlaps the POC study year. */
+  poc: boolean;
 }
 
 export interface LaneCell {
   members: number;
+  /** As stated in index_periods.constituent_count; may differ from the stored members. */
+  stated: number | null;
   /** null for the first review (start of sample, nothing to compare with). */
   joined: number | null;
   left: number | null;
-  /** EGX100 only: members confirmed by the real Al Mal index snapshot. */
-  snapshot?: number;
 }
 
 export interface MatrixCell {
-  tier: "egx30" | "egx100" | null;
-  snapshot: boolean;
+  member: boolean;
   change: "join" | "exit" | null;
 }
 
@@ -48,64 +48,50 @@ export function reviewName(label: string): string {
   return `${m[1] === "Pre" ? "Before" : "After"} the ${m[2]} ${m[3]} review`;
 }
 
-export function reviewColumns(reviews: Review[], asOf: string): ReviewColumn[] {
-  return reviews.map((r) => ({
-    label: reviewName(r.label),
-    span: `${month(r.from)} – ${month(r.to)}`,
-    from: r.from,
-    to: r.to,
-    future: r.from > asOf,
-    current: r.from <= asOf && asOf <= r.to,
+export function reviewColumns(periods: Period[]): ReviewColumn[] {
+  return periods.map((p) => ({
+    label: reviewName(p.name),
+    span: `${month(p.first)} – ${month(p.last)}`,
+    from: p.first,
+    to: p.last,
+    poc: p.first <= POC_YEAR.to && p.last >= POC_YEAR.from,
   }));
 }
 
-function diff(cur: Set<string>, prev: Set<string> | null) {
-  if (!prev) return { joined: null, left: null };
-  let joined = 0;
-  let left = 0;
-  for (const t of cur) if (!prev.has(t)) joined++;
-  for (const t of prev) if (!cur.has(t)) left++;
-  return { joined, left };
+const memberSets = (periods: Period[]) => periods.map((p) => new Set(p.members.map((m) => m.companyId)));
+
+export function lane(periods: Period[]): LaneCell[] {
+  const sets = memberSets(periods);
+  return sets.map((s, i) => {
+    const prev = i ? sets[i - 1] : null;
+    let joined: number | null = null;
+    let left: number | null = null;
+    if (prev) {
+      joined = [...s].filter((c) => !prev.has(c)).length;
+      left = [...prev].filter((c) => !s.has(c)).length;
+    }
+    return { members: s.size, stated: periods[i].statedCount, joined, left };
+  });
 }
 
-export function lanes(reviews: Review[]): { egx30: LaneCell[]; egx100: LaneCell[] } {
-  const sets100 = reviews.map((r) => new Set(r.egx100.map((m) => m.ticker)));
-  const sets30 = reviews.map((r) => new Set(r.egx30));
-  return {
-    egx30: sets30.map((s, i) => ({ members: s.size, ...diff(s, i ? sets30[i - 1] : null) })),
-    egx100: sets100.map((s, i) => ({
-      members: s.size,
-      snapshot: reviews[i].egx100.filter((m) => m.source === "snapshot").length,
-      ...diff(s, i ? sets100[i - 1] : null),
-    })),
-  };
-}
-
-/** One row per security that was ever a member; joins/exits refer to the EGX100. */
-export function matrix(reviews: Review[], nameOf: (ticker: string) => string): MatrixRow[] {
-  const tickers = [...new Set(reviews.flatMap((r) => r.egx100.map((m) => m.ticker)))].sort();
-  const byReview = reviews.map((r) => ({
-    egx100: new Map(r.egx100.map((m) => [m.ticker, m.source])),
-    egx30: new Set(r.egx30),
-  }));
-  return tickers.map((ticker) => {
-    const cells: MatrixCell[] = byReview.map((rv, i) => {
-      const source = rv.egx100.get(ticker);
-      const member = source !== undefined;
-      const wasMember = i > 0 && byReview[i - 1].egx100.has(ticker);
-      return {
-        tier: rv.egx30.has(ticker) ? "egx30" : member ? "egx100" : null,
-        snapshot: source === "snapshot",
-        change: i === 0 ? null : member && !wasMember ? "join" : !member && wasMember ? "exit" : null,
-      };
+/** One row per security that was ever a member, under its latest ticker. */
+export function matrix(u: DataUniverse): MatrixRow[] {
+  const sets = memberSets(u.periods);
+  return u.securities.map((s) => {
+    const cells: MatrixCell[] = sets.map((set, i) => {
+      const member = set.has(s.companyId);
+      const was = i > 0 && sets[i - 1].has(s.companyId);
+      return { member, change: i === 0 ? null : member && !was ? "join" : !member && was ? "exit" : null };
     });
-    const changed = cells.some((c, i) => c.change !== null || (i > 0 && c.tier !== cells[i - 1].tier));
-    return { ticker, name: nameOf(ticker), cells, changed };
+    return { ticker: s.ticker, name: s.name ?? s.ticker, cells, changed: cells.some((c) => c.change !== null) };
   });
 }
 
 /** Arabic-script names need dir="rtl" and the Arabic font. */
 export const isArabic = (s: string) => /[؀-ۿ]/.test(s);
 
-/** Two news sources, told apart by lightness on the news hue (both are news, so both indigo). */
-export const SOURCE_COLORS = { amwal: "var(--seq-3)", almal: "var(--seq-5)" } as const;
+/** News sources, told apart by lightness on the news hue (all are news, so all indigo). */
+export const SOURCE_COLORS = ["var(--seq-5)", "var(--seq-3)", "var(--seq-2)"] as const;
+
+/** Display name of a news source as stored in news_sources.name. */
+export const sourceName = (name: string) => (name === "alborsa" ? "Alborsa" : name);

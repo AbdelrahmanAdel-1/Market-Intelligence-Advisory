@@ -8,7 +8,6 @@
     "start": "next start --port 3100",
     "lint": "eslint",
     "prepare-data": "python -X utf8 scripts/prepare_data.py",
-    "smoke": "tsx --conditions=react-server scripts/smoke-data.ts",
     "typecheck": "tsc --noEmit",
     "audit": "node scripts/audit.mjs"
   },
