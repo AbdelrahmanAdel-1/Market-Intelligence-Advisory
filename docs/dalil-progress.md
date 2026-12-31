@@ -16,7 +16,7 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 | 0 Prepare | done | see git log ("dalil: phase 0") |
 | 1 Allowed questions | done | see git log ("dalil: phase 1") |
 | 2 Answers | done | see git log ("dalil: phase 2") |
-| 3 Security and limits | not started | |
+| 3 Security and limits | done | see git log ("dalil: phase 3") |
 | 4 Mascot | not started | |
 | 5 Interface | not started | |
 | 6 Testing | not started | |
@@ -61,3 +61,13 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
   - Arabic company names with a joined proclitic (والسويدي, لابن سينا, للتجاري) are matched.
 - Tests: `tests/assistant/test_answers.py` with fake data functions (`tests/assistant/fakes.py`): every data intent x 4 models x 2 languages, model-free intents, rounding, missing data, missing template values, refusals, buttons, cache, the check.
 - Live check against the real database with the fake provider: 300 questions (25 questions x 4 models x 3 dates); every one answered or correctly asked back (first-day rank change says there is no earlier day).
+
+## Phase 3
+
+- `POST /v1/assistant/ask` (`src/egx_mi/api/assistant.py`), registered in `create_app`. Needs header `X-Dalil-Secret` equal to `DALIL_API_SECRET` (compared in constant time). No secret configured (or shorter than 32 characters): every call gets 503, so the endpoint is never open by accident.
+- `dashboard/app/api/dalil/route.ts`: same-origin check, session check (Better Auth), body under 16 KB, then forwards with the secret. The user is an HMAC of the user id (32 characters), never an email or a name. 70 s time limit; the browser's Stop aborts the upstream request.
+- Secret generated into `.env` and `dashboard/.env.local` (both git-ignored) without printing it. Variable names added to both `.env.example` files.
+- Limits (env, in memory, one API process; reset on restart): question length 300 characters, 6 requests per user per minute, 60 questions per user per day (buttons count per minute only), 400 Gemini requests per day for the app. Breaking a limit gives a fixed message; the Gemini budget gives the fixed "unavailable" message.
+- Cache: identical question + page context + previous intent + data version (each model's day count and last day) returns the stored answer without calling Gemini (256 entries, in memory).
+- Logs: one line per request, `time dalil intent=... status=... ms=... cached=...`. No question, answer or user. No conversation is stored in the database.
+- Tests: `tests/assistant/test_api.py` (secret, strict body, limits, budget, outage, timeout, database down, injection, model text never shown, cache, logs).
