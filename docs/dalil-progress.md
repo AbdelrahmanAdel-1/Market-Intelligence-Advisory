@@ -17,7 +17,7 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 | 1 Allowed questions | done | see git log ("dalil: phase 1") |
 | 2 Answers | done | see git log ("dalil: phase 2") |
 | 3 Security and limits | done | see git log ("dalil: phase 3") |
-| 4 Mascot | not started | |
+| 4 Mascot | done | see git log ("dalil: phase 4") |
 | 5 Interface | not started | |
 | 6 Testing | not started | |
 
@@ -71,3 +71,10 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 - Cache: identical question + page context + previous intent + data version (each model's day count and last day) returns the stored answer without calling Gemini (256 entries, in memory).
 - Logs: one line per request, `time dalil intent=... status=... ms=... cached=...`. No question, answer or user. No conversation is stored in the database.
 - Tests: `tests/assistant/test_api.py` (secret, strict body, limits, budget, outage, timeout, database down, injection, model text never shown, cache, logs).
+
+## Phase 4
+
+- `dashboard/components/dalil/mascot.tsx` + `mascot.module.css`: `<DalilMascot state size hop />` from the given SVG; the gradient id comes from `useId()`, so every instance has its own.
+- States show only their own parts: idle (eyes, pulse, blink every 5 s), thinking (eyes look left and right, bars move like an equalizer), happy (happy eyes, one hop, idle again after 2 s), error (flat line, narrow eyes, tilted 5 degrees, no movement).
+- Hop: 0.9 s, squash > 20-unit jump > landing squash > small bounce; the shadow shrinks in the air. A hop plays once when the figure remounts with a new key (a new `hop` number from the parent, or a new happy state); nothing loops. The hop moves a wrapper group, so the error tilt and the hop never fight.
+- Hidden tab: animations pause (`useSyncExternalStore` on `document.hidden`). `prefers-reduced-motion`: no movement at all.
