@@ -14,7 +14,7 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 | Phase | Status | Commit |
 |---|---|---|
 | 0 Prepare | done | see git log ("dalil: phase 0") |
-| 1 Allowed questions | not started | |
+| 1 Allowed questions | done | see git log ("dalil: phase 1") |
 | 2 Answers | not started | |
 | 3 Security and limits | not started | |
 | 4 Mascot | not started | |
@@ -35,3 +35,15 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 - SDK: `google-genai==2.33.0` (added to the `api` extra and `requirements.txt`).
 - Model: `gemini-3.8-flash` (official models page: stable; pricing page: free tier "Free of charge"). The docs give no per-model free-tier rate numbers (limits are per project in AI Studio), so Dalil has its own configurable daily budget.
 - Plan: `docs/dalil-plan.md`.
+
+## Phase 1
+
+- Code: `src/egx_mi/assistant/` with `schema.py` (16 intents, strict pydantic model, JSON schema for Gemini), `glossary.py` (fixed terms), `resolve.py` (tickers, English/Arabic names and aliases, dates), `provider.py` (Gemini and a fake provider), `plan.py` (turns what was understood into a query or a clarifying question with buttons).
+- Decisions:
+  - The answer language comes from our own check of the question (Arabic letters), never from Gemini.
+  - Gemini's company mentions are re-matched in code; a close spelling gives buttons, never a guess. Names written word for word in the question are added by our own scan.
+  - "Unsupported part" is a category enum (advice, price prediction, outside the app, code or changes), so no Gemini text can be echoed.
+  - No date and no context: ask with "latest day" / "first day" buttons. On a page that shows its default (latest) day, that day is used and shown as page context.
+  - Unavailable date: buttons for the nearest day before and after; never a silent switch.
+  - Rank change with one date: compared with 5 prediction days earlier (shown in the answer).
+- Tests: `tests/assistant/test_understanding.py` (59, no database, no Gemini).
