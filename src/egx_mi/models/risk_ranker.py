@@ -15,18 +15,16 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import Ridge
 
+from egx_mi.config import ROOT
 from egx_mi.features.volatility_features import read_qlib_returns
-from egx_mi.models.business_criteria_experiment import (
-    development_panel,
-    walk_forward_blocks,
-)
-from egx_mi.models.train_ranker import ROOT
-from egx_mi.models.volatility_experiment import (
+from egx_mi.models.ridge_compat import (
     block_bootstrap_ci,
     daily_metrics,
+    development_panel,
     expected_random_ndcg,
-    load_experiment_config,
-    load_rounds,
+    load_ridge_config,
+    load_ridge_rounds,
+    walk_forward_blocks,
 )
 
 HORIZON = 20
@@ -99,8 +97,8 @@ def grade(frame: pd.DataFrame) -> pd.Series:
 
 
 def build_frame(horizon: int = HORIZON, last_date: str | None = None) -> tuple[pd.DataFrame, list[str]]:
-    cfg = load_experiment_config()
-    panel = development_panel(load_rounds(cfg)[0])
+    cfg = load_ridge_config()
+    panel = development_panel(load_ridge_rounds(cfg)[0])
     names, last = sorted(panel["instrument"].unique()), last_date or cfg["last_price_date"]
     qlib_dir = ROOT / cfg["qlib_dir"]
     qlib = read_qlib_returns(qlib_dir, names, last).pivot(
