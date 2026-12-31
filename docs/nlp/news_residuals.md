@@ -48,3 +48,37 @@ All group tests are therefore compared **at the same predicted rank**. The f(Lay
 - `summary.json`: all tests, stability checks, coefficients.
 - `company_day_residuals.csv`: one row per company-day with predicted and actual ranks, residuals, Laya features and the out-of-sample forecast. Reusable for the dashboard.
 - `per_company.csv`: residuals on news versus no-news days, per company.
+
+## v3: the same check with the JAIS LLM events (2026-12-31)
+Code: `src/egx_mi/evaluation/news_residuals_llm.py`. Output: `data/processed/nlp/news_residuals_llm_v1/` (not committed).
+
+- **Data:** real JAIS-3 7B events from the 916 articles the Evaluation Layer approved; 519 company-days with an event, 631 news days without one, 1,595 without news.
+- **Tests:** same Quant reference, residuals, horizons and controls as v2. The 12 primary tests were fixed in the module docstring before the run and Holm-corrected together.
+
+| Test (same predicted rank) | h = 20 | h = 5 | h = 1 |
+|---|---|---|---|
+| Event day minus no-news day | -0.22 [-0.75, +0.32] | +0.02 [-0.28, +0.33] | **+0.47 [+0.09, +0.88]** |
+| Event day minus other news day | -0.63 [-1.29, +0.09] | -0.11 [-0.63, +0.43] | +0.12 [-0.40, +0.65] |
+| Risk-signal day minus other event days | +1.01 [-0.45, +1.99] | -0.60 [-1.61, +0.47] | -0.44 [-1.75, +0.79] |
+| Out-of-sample R² of f(JAIS) beyond the rank baseline | -0.006 | -0.002 | -0.002 |
+
+- **No primary test passes after correction.** The smallest corrected p-value is 0.19.
+- **The next-day hint grows on event days** (+0.47 against +0.29 for any news in v2), but event days do not differ from other news days. It is news presence, not what the news reports.
+- **f(JAIS) does worse than the rank baseline at every horizon**, and Laya + JAIS together does worse still.
+- **Sensitivity:** with all JAIS events (PASS and REVIEW) the next-day effect weakens to +0.28 (p = 0.10).
+
+## The two news analysis models (2026-12-31)
+Code: `src/egx_mi/models/news_models_daily.py`. Stored as `C_price_news_analysis_risk_ranker` and `D_news_only_risk_ranker` in `model_runs` / `predictions`, served by the same API as the other two models.
+
+- **Procedure:** the price + sentiment model's, unchanged (same Ridge, schedule, days and transform, no tuning).
+- **Event features:** four 20-session sums from approved events: events, pending events, strong negative events, and confidence-weighted event tone.
+
+| NDCG@3 | Development (99 days) | Unseen test (42 days) |
+|---|---|---|
+| Price model | 0.719 | 0.743 |
+| Price + sentiment model | 0.700 | 0.702 |
+| Price + news analysis model | 0.703 | 0.711 (−0.032 [−0.055, −0.010]) |
+| News analysis model (no prices) | 0.596 | 0.431 |
+| Random order | 0.347 | 0.347 |
+
+Adding the news events does not beat prices alone; on the unseen days it is slightly but clearly worse. News alone ranks above random but far below prices.
