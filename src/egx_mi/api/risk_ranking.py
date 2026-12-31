@@ -314,6 +314,7 @@ def create_app(dsn: str | None = None) -> FastAPI:
     if dsn is None:
         from egx_mi.config import pg_dsn
         dsn = pg_dsn()
+    from egx_mi.api.baseline import router as baseline_router
     from egx_mi.api.companies import router as companies_router
     from egx_mi.api.data_summary import router as data_router
     from egx_mi.api.news_analysis import router as news_router
@@ -324,6 +325,7 @@ def create_app(dsn: str | None = None) -> FastAPI:
     app.include_router(news_router)
     app.include_router(companies_router)
     app.include_router(data_router)
+    app.include_router(baseline_router)
 
     @app.exception_handler(psycopg.OperationalError)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
