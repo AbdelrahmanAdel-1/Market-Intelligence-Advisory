@@ -7,12 +7,12 @@ Full system description: `docs/Market_Intelligence_Advisory_End_to_End_Overview.
 Design spec (IA, wireframes, components, tokens, charts): `docs/design-spec.md`.
 
 ## System in one paragraph
-(A) Point-in-time EGX data layer — 156 securities, 129,836 price rows (Apr 2021 – Nov 2026), 1,289 EGX30 index days (Aug 2021 – Nov 2026).
-(B) Arabic NLP layer — Laya sentiment + Qwen event extraction per article–company pair; guardrails G1–G8 route every record to PASS / REVIEW / REJECT.
-(C) Learning-to-rank (LambdaMART / ListNet) ranks EGX100 members at each rebalance; the top-K portfolio is backtested against the EGX30 **and** a quant-only model. The product's core is proving whether news adds value (Quant-only vs Quant+NLP) and explaining which features drive the ranking.
+(A) Point-in-time EGX data layer (PostgreSQL) — 154 companies, 129,836 price rows (Apr 2021 – Nov 2026), 1,289 EGX30 index days (Aug 2021 – Nov 2026), 11 EGX100 review periods. The POC study uses 15 companies over 1 Aug 2021 – 31 Jul 2022.
+(B) Arabic NLP layer — **Laya** sentiment per article–company pair, plus **JAIS** event extraction (one LLM); guardrails G1–G8 route every record to PASS / REVIEW / REJECT.
+(C) Risk ranking — **Ridge** rankers (alpha 10) rank the 15 POC companies by volatility over the next 20 sessions, with a purged expanding walk-forward (development 27 Oct 2021 – 16 Mar 2022, unseen test 17 Apr – 22 Jun 2022). Four models are compared on the same days: price, price + Laya sentiment, price + JAIS news analysis, and news only. The product's core is showing whether news adds value beyond prices and explaining which inputs drive each ranking (Ridge is linear, so the explanation is exact).
 
 ## Data rules (research integrity — non-negotiable)
-1. **Real vs illustrative.** REAL: news articles, sources, dates, company tags, coverage counts (from `data/processed/`). ILLUSTRATIVE: NLP outputs, features, rankings, backtests, metrics — produced by a seeded deterministic generator over real tickers. Every surface showing illustrative data renders `<IllustrativeBadge />` ("Illustrative — pending backtest"). Never present generated numbers as results.
+1. **Real vs illustrative.** The app shows **real results**: prices, news, Laya sentiment, approved JAIS events, model predictions, metrics and experiment summaries, all read through the FastAPI service from PostgreSQL and the saved research outputs. Every response carries a provenance (`real` / `mixed` / `illustrative`) and every surface shows it with the provenance badge. If anything is ever not real (for example JAIS events missing), it is labelled "Illustrative" or "Real, partly illustrative". Never present generated numbers as results.
 2. **No news ≠ neutral.** Missing news renders as "—", never `0` or "Neutral". In types, use `null`, never `0`.
 3. **REVIEW / REJECT never feed features.** Only PASS records contribute to Level-2 features.
 4. **Point-in-time everywhere.** Universe = EGX30/EGX100 members as of the rebalance date. Articles map to the first EGX session after publication (sessions Sun–Thu; published after 14:30 Africa/Cairo → next session). No look-ahead in any chart or table.
@@ -28,16 +28,13 @@ Design spec (IA, wireframes, components, tokens, charts): `docs/design-spec.md`.
 - 55 empty bodies overall. Body median 1.6k chars.
 - **Never load the raw file in the browser or read it whole into context.** Inspect with scripts only (`python -I -X utf8 …`).
 
-## Processed data (`scripts/prepare_data.py` → `data/processed/`)
-- `articles-index.json` (< 5 MB): slim records `{id, source, title, published_at_utc, session_date, companies:[{ticker,name,id,match_level}]}`
-- `articles/YYYY-MM.json`: per-month shards with `excerpt` and full `url` (loaded on demand, server-side)
-- `companies.json`, `coverage-monthly.json`, `prep-report.json` (counts, dedup stats, flags)
+## Prepared news sample (`scripts/prepare_data.py` → `dashboard/data/processed/`)
+- Built from the first raw sample (above). **No page reads it any more**: every count in the app comes from the database through the API.
 
 ## Architecture conventions
-- Next.js App Router + TypeScript (strict) + Tailwind + shadcn/ui; Recharts (analytics), lightweight-charts (price), TanStack Table (grids), Zod (schemas), lucide-react (icons).
-- **Data access only through `lib/data/`**: interfaces in `lib/data/types.ts` + Zod schemas in `lib/data/schemas.ts`; the active adapter is chosen in `lib/data/index.ts`. Mock adapter = `lib/data/adapters/mock.ts` (reads `data/processed/` + seeded generator); a future `adapters/http.ts` talks to FastAPI. Pages never import JSON or generators directly.
+- Next.js App Router + TypeScript (strict) + Tailwind + shadcn/ui; Recharts (analytics), TanStack Table (grids), Zod (schemas), lucide-react (icons).
+- **Data access only through `lib/data/`**: Zod schemas in `lib/data/schemas.ts`; `lib/data/adapters/http.ts` calls the FastAPI service (`src/egx_mi/api`, `API_BASE_URL`, default `http://localhost:8000`); `lib/data/index.ts` is the only module pages import. Expected failures (API down, database down, nothing loaded) come back as values so the page can say what to start. Pages never import JSON directly.
 - Server components by default; `"use client"` only for charts, tables and interactive controls. Data is fetched on the server and passed down as small, serializable props.
-- Generator is seeded (`lib/data/generator/`), pure, and deterministic for a given (seed, ticker, date).
 
 ## Design tokens (Finaira brand)
 - Fonts: **DM Sans** (UI, `font-variant-numeric: tabular-nums` for numbers); **IBM Plex Sans Arabic** for Arabic text (`dir="rtl"`, `lang="ar"`).
