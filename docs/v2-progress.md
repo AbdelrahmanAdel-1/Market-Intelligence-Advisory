@@ -20,7 +20,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 | Phase | Status | Commit |
 |---|---|---|
 | 1 Navigation and overview | done | see git log ("feat(v2): phase 1") |
-| 2 Ranking replay | not started | |
+| 2 Ranking replay | done | see git log ("feat(v2): phase 2") |
 | 3 Volatility heatmap | not started | |
 | 4 Why did the rank change? | not started | |
 | 5 Company comparison | not started | |
@@ -42,7 +42,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 |---|---|
 | `/?view=news` | redirects to `/#does-news-help` on the new Overview |
 | Riskiest company KPI | Overview top 3 |
-| Typical daily volatility (peer median) | **to do in phase 2:** Rankings page |
+| Typical daily volatility (peer median) | Rankings, "Details for {day}" |
 | Large falls in the High risk group; "Did the groups mean anything?" | Rankings, "How reliable is it?" (already there) |
 | Ranking score (NDCG@3) | Overview "How do the models compare?" |
 | Where the risk is (groups) | Rankings table |
@@ -59,3 +59,20 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 - Default date when none is chosen: the selected model's latest prediction day (A: 31 Jul 2022, outcome not known; B–D: 22 Jun 2022).
 - Heatmap colours use quintile steps (each colour holds about a fifth of the cells) so a few extreme weeks do not wash out the rest; the legend gives the range.
 - Weekly actual volatility = sample standard deviation of the company's daily adjusted returns in that EGX week (Sun–Thu), at least 3 returns.
+
+## Phase 2: what was built
+
+- `/risk-ranking` (now titled "Rankings") for all four models through the shared switch. The replay (`components/replay/replay.tsx`) loads every model's history with the page, so playback never waits for the network: play / pause (at the last day it restarts from the first), speed 0.5x to 4x, previous / next, and a slider over the model's own prediction days. The slider track shades development, unseen test and outside-both days, and marks gaps longer than 10 calendar days; crossing a gap shows a note with its length.
+- Companies keep their element and slide to their new place (CSS transform; no motion with prefers-reduced-motion).
+- "What happened next": predicted rank against the actual rank 20 sessions later, the three biggest misses (3 places or more) highlighted, average miss and top-3 hits. Days whose outcome is not in the data say so.
+- "Side by side": the selected model against any other on their shared dates; switching to it from a day the other model lacks moves to the nearest shared day and says so.
+- The date, view, compared model and selected company stay in the URL (`?date`, `?view`, `?vs`, `?company`). During playback only the address changes; on pause the server parts (day details) refresh.
+- Volatility groups (High / Medium / Low) now use the sequential scale with an icon and word, never green / red (`components/risk-ranking/risk-light.tsx`, used app-wide).
+- Day details for any model: reasons, typical daily volatility (moved from the old overview), daily volatility, news context, what happened next; "Why here?" and "Why did the rank change?" links on every row. Reliability table for the selected model.
+
+## What moved where (phase 2)
+
+| Old | Now |
+|---|---|
+| Per-day table "B/C/D vs the price model" (`components/risk-ranking/compare.tsx`) | Replay "Side by side" (any two models, not only vs A) |
+| Date controls on Rankings | the replay's own controls (the context bar hides its date picker on this page) |

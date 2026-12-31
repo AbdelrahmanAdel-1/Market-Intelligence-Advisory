@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { NewsContext, RiskRow } from "@/lib/data/schemas";
 import { DASH, pct } from "@/lib/format";
+import { MODEL_PARAM, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
 import { NewsCell } from "./news-cell";
 import { RiskLightTag } from "./risk-light";
@@ -10,7 +11,8 @@ const th = `${thBase} text-left`;
 const thRight = `${thBase} text-right`; // not cn(): it would drop text-caption as a conflict with text-right
 const td = "px-3 py-2.5 align-middle";
 
-export function RiskTable({ date, rows, names, outcomeKnown, horizon, news }: { date: string; rows: RiskRow[]; names: Record<string, string | null>; outcomeKnown: boolean; horizon: number; news?: NewsContext["companies"] | null }) {
+export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, model = "price" }: { date: string; rows: RiskRow[]; names: Record<string, string | null>; outcomeKnown: boolean; horizon: number; news?: NewsContext["companies"] | null; model?: ModelKey }) {
+  const explain = (t: string) => `/explainability?${new URLSearchParams({ ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date, company: t })}`;
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Risk ranking table">
       <table className="w-full min-w-[1120px] border-collapse text-body">
@@ -19,7 +21,7 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news }: { 
           <tr>
             <th scope="col" className={th}>Rank</th>
             <th scope="col" className={th}>Company</th>
-            <th scope="col" className={th}>Risk</th>
+            <th scope="col" className={th}>Group</th>
             <th scope="col" className={th}>Main reason</th>
             <th scope="col" className={thRight} title="Standard deviation of daily returns over the last 20 sessions: how much the price typically moves in a day">
               Daily volatility
@@ -51,9 +53,10 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news }: { 
               <td className={cn(td, "min-w-[280px]")}>
                 <span className="font-medium text-foreground">{r.reason}</span>
                 <span className="block text-caption text-muted-foreground">{r.evidence}</span>
-                <Link href={`/explainability?date=${date}&ticker=${r.ticker}#why`} className="text-caption font-medium text-link hover:underline" aria-label={`See the full explanation for ${r.ticker}`}>
-                  See the full explanation
-                </Link>
+                <span className="flex flex-wrap gap-x-3">
+                  <Link href={`${explain(r.ticker)}#why`} className="text-caption font-medium text-link hover:underline" aria-label={`Why ${r.ticker} ranks here`}>Why here?</Link>
+                  <Link href={`${explain(r.ticker)}#change`} className="text-caption font-medium text-link hover:underline" aria-label={`Why did the rank of ${r.ticker} change?`}>Why did the rank change?</Link>
+                </span>
               </td>
               <td className={cn(td, "num text-right")}>{r.dailyMove20 == null ? DASH : `±${pct(r.dailyMove20)}`}</td>
               {news && <td className={cn(td, "min-w-[220px] border-l border-border")}><NewsCell ticker={r.ticker} context={news[r.ticker]} /></td>}

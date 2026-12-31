@@ -1,27 +1,32 @@
+"use client";
+
 import Link from "next/link";
-import { hrefWith } from "@/lib/context";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { MODEL_ORDER, MODEL_PARAM, MODELS, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
 import { ModelLetter } from "./model-tag";
 
-type Params = Record<string, string | string[] | undefined>;
+function hrefFor(path: string, search: URLSearchParams | null, k: ModelKey) {
+  const q = new URLSearchParams(search?.toString() ?? "");
+  q.delete("view");
+  const p = MODEL_PARAM[k];
+  if (p) q.set("model", p);
+  else q.delete("model");
+  const s = q.toString();
+  return s ? `${path}?${s}` : path;
+}
 
-/**
- * The one model switch: the same four options on every model-based page. It changes only ?model=; the
- * page then snaps the date to the new model's nearest prediction day and says so. The naive baseline
- * is a reference, not a model, so it is never offered here.
- */
-export function ModelSwitch({ path, params, value, models = MODEL_ORDER, className }: { path: string; params: Params; value: ModelKey; models?: ModelKey[]; className?: string }) {
+function Options({ path, search, value, models, className }: { path: string; search: URLSearchParams | null; value: ModelKey; models: ModelKey[]; className?: string }) {
   return (
     <nav aria-label="Model" className={cn("grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-1 p-1 md:inline-grid md:grid-flow-col md:grid-cols-none", className)}>
       {models.map((k) => {
         const m = MODELS[k];
         const current = k === value;
-        const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== "view"));
         return (
           <Link
             key={k}
-            href={hrefWith(path, rest, { model: MODEL_PARAM[k] ?? "" })}
+            href={hrefFor(path, search, k)}
             scroll={false}
             aria-current={current ? "true" : undefined}
             className={cn(
@@ -41,5 +46,24 @@ export function ModelSwitch({ path, params, value, models = MODEL_ORDER, classNa
         );
       })}
     </nav>
+  );
+}
+
+function Live(props: { path: string; value: ModelKey; models: ModelKey[]; className?: string }) {
+  const pathname = usePathname();
+  const search = useSearchParams();
+  return <Options {...props} path={props.path || pathname} search={search} />;
+}
+
+/**
+ * The one model switch: the same four options on every model-based page. It changes only ?model= and keeps
+ * every other param as it is in the address bar now; the page then snaps the date to the new model's
+ * nearest prediction day and says so. The naive baseline is a reference, not a model, so it is never offered.
+ */
+export function ModelSwitch({ path, value, models = MODEL_ORDER, className }: { path: string; params?: unknown; value: ModelKey; models?: ModelKey[]; className?: string }) {
+  return (
+    <Suspense fallback={<Options path={path} search={null} value={value} models={models} className={className} />}>
+      <Live path={path} value={value} models={models} className={className} />
+    </Suspense>
   );
 }
