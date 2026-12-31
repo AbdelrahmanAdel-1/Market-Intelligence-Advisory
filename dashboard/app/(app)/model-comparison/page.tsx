@@ -1,22 +1,22 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Hourglass } from "lucide-react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
+import { Segmented } from "@/components/data/segmented";
 import { PanelSkeleton } from "@/components/data/states";
-import { InputChips, ModelCard } from "@/components/models/model-parts";
+import { InputChips, ModelCard, ModelIcon } from "@/components/models/model-parts";
 import { AverageChart, ScoreChart } from "@/components/models/score-chart";
-import { CompareScores, periodMetric } from "@/components/models/scores";
+import { CompareScores, periodMetric, verdict, type PeriodMetric } from "@/components/models/scores";
 import { MetricSelect } from "@/components/data/metric-select";
 import { InShort, More } from "@/components/news-analysis/ux";
 import { AblationRun } from "@/components/news-analysis/value";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { getModelCompare, getNewsValue } from "@/lib/data";
+import type { ModelCompare } from "@/lib/data";
 import { date, int, pct } from "@/lib/format";
-import { compareMetric, DEFAULT_METRIC, fmtMetric, METRICS, metricFromParam, metricParam, metricUnit } from "@/lib/metrics";
-import { MODEL_ORDER, MODELS, MODEL_PARAM, type ModelKey } from "@/lib/models";
+import { compareMetric, DEFAULT_METRIC, fmtMetric, METRICS, metricFromParam, metricParam, metricUnit, type MetricId } from "@/lib/metrics";
+import { CHALLENGERS, challengerFromParam, MODEL_ORDER, MODELS, MODEL_PARAM, type ChallengerKey, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Model comparison" };
 
@@ -27,7 +27,7 @@ export default function ModelComparisonPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Model comparison"
-        description="Which model ranks risk best? Every model ranks the same 15 companies on the same days; only what it learns from changes."
+        description="Which model ranks risk best? All four models rank the same 15 companies on the same days, trained the same way; only what they learn from changes."
       />
       <Suspense fallback={<PanelSkeleton height={720} />}>
         <Comparison searchParams={searchParams} />
@@ -36,42 +36,69 @@ export default function ModelComparisonPage({ searchParams }: { searchParams: Pr
   );
 }
 
+/** Each tested model's scores against the price model on one period and metric. */
+function scoresOf(c: ModelCompare | null, key: "final_test" | "development", metric: MetricId): PeriodMetric | null {
+  const p = c?.periods.find((x) => x.key === key);
+  return p ? periodMetric(p, metric) : null;
+}
+
 async function Comparison({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const [params, compare, value] = await Promise.all([searchParams, getModelCompare(), getNewsValue()]);
-  if (!compare.ok) return <RiskUnavailable problem={compare.problem} />;
+  const params = await searchParams;
+  const [results, value] = await Promise.all([Promise.all(CHALLENGERS.map((k) => getModelCompare(k))), getNewsValue()]);
+  const all = Object.fromEntries(CHALLENGERS.map((k, i) => [k, results[i].ok ? results[i].data : null])) as Record<ChallengerKey, ModelCompare | null>;
+  const vs = challengerFromParam(params.vs);
+  const chosen = results[CHALLENGERS.indexOf(vs)];
+  if (!chosen.ok) return <RiskUnavailable problem={chosen.problem} />;
+
   const metric = metricFromParam(params.metric);
   const info = METRICS[metric];
-  const { periods, daily, features, dates } = compare.data;
+  const { periods, daily, features, dates } = chosen.data;
   const unseenPeriod = periods.find((p) => p.key === "final_test");
   const devPeriod = periods.find((p) => p.key === "development");
-  const unseen = unseenPeriod ? periodMetric(unseenPeriod, metric) : null;
-  const dev = devPeriod ? periodMetric(devPeriod, metric) : null;
-  const scores = { price: unseen?.price ?? null, sentiment: unseen?.news ?? null, analysis: null, newsOnly: null };
-  const best = unseen ? (compareMetric(metric, unseen.price, unseen.news) >= 0 ? "price" : "sentiment") : null;
+  const unseen = scoresOf(chosen.data, "final_test", metric);
+  const dev = scoresOf(chosen.data, "development", metric);
+
+  // The line-up: every model's unseen score. The price model's comes with any comparison (same rows).
+  const unseenOf = Object.fromEntries(CHALLENGERS.map((k) => [k, scoresOf(all[k], "final_test", metric)])) as Record<ChallengerKey, PeriodMetric | null>;
+  const priceUnseen = unseen?.price ?? null;
+  const scores: Record<ModelKey, number | null> = { price: priceUnseen, sentiment: unseenOf.sentiment?.news ?? null, analysis: unseenOf.analysis?.news ?? null, newsOnly: unseenOf.newsOnly?.news ?? null };
+  const known = MODEL_ORDER.filter((k) => scores[k] != null);
+  const best = known.length ? known.reduce((a, b) => (compareMetric(metric, scores[a]!, scores[b]!) >= 0 ? a : b)) : null;
+  const beatPrice = CHALLENGERS.filter((k) => unseenOf[k] && verdict(unseenOf[k]!, metric, k).better === "challenger");
+  const worseThanPrice = CHALLENGERS.filter((k) => unseenOf[k] && verdict(unseenOf[k]!, metric, k).better === "price");
+
   const ranker = value.ok ? value.data.ablation.runs.find((r) => r.key === "ridge20") : undefined;
   // The chosen metric, day by day, in the shape the charts take; older runs only have NDCG@3.
   const series = daily.flatMap((d) => {
     const v = d.scores[metric] ?? (metric === "ndcg_3" ? ([d.price, d.news] as const) : null);
     return v ? [{ date: d.date, period: d.period, price: v[0], news: v[1] }] : [];
   });
-  const P = MODELS.price.label, S = MODELS.sentiment.label;
+  const P = MODELS.price.label, S = MODELS[vs].label;
   const f = (v: number | null | undefined) => `${fmtMetric(metric, v)}${metricUnit(metric)}`;
   const keep = metricParam(metric);
   const rankingHref = (k: ModelKey) => {
     const q = new URLSearchParams({ ...(MODEL_PARAM[k] ? { model: MODEL_PARAM[k]! } : {}), ...keep }).toString();
     return q ? `/risk-ranking?${q}` : "/risk-ranking";
   };
+  const vsHref = (k: ChallengerKey) => {
+    const q = new URLSearchParams({ ...(k === "sentiment" ? {} : { vs: MODEL_PARAM[k]! }), ...keep }).toString();
+    return q ? `/model-comparison?${q}#compare` : "/model-comparison#compare";
+  };
   const tableRows = series.map((d) => {
     const c = compareMetric(metric, d.price, d.news);
     return [date(d.date), d.period === "final_test" ? "Unseen test" : "Development", fmtMetric(metric, d.price), fmtMetric(metric, d.news), c > 0 ? P : c < 0 ? S : "Same"];
   });
+  const names = (ks: ChallengerKey[]) => {
+    const n = ks.map((k) => `the ${MODELS[k].label.toLowerCase()}`);
+    return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : (n[0] ?? "");
+  };
 
   return (
     <div className="grid gap-6">
       <MetricSelect value={metric} />
 
       <section aria-labelledby="lineup" className="grid gap-3">
-        <h2 id="lineup" className="text-caption font-semibold tracking-wide text-muted-foreground uppercase">The models</h2>
+        <h2 id="lineup" className="text-[15px] leading-6 font-semibold text-foreground">The models</h2>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {MODEL_ORDER.map((k) => (
             <ModelCard key={k} model={k} metric={metric} score={scores[k]} best={best === k} href={rankingHref(k)} />
@@ -82,18 +109,23 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         </p>
       </section>
 
-      {unseen && dev && unseenPeriod && devPeriod && (
+      {unseen && unseenPeriod && (
         <InShort
           items={[
             <>
-              {best === "price" ? "Prices alone rank best" : `Adding news tone ranks best`} on {info.name.toLowerCase()}: {f(unseen.price)} for the {P.toLowerCase()} against {f(unseen.news)} for the {S.toLowerCase()} on {unseenPeriod.dates} unseen days.
+              {best === "price" ? "Prices alone rank best" : `The ${MODELS[best ?? "price"].label.toLowerCase()} ranks best`} on {info.name.toLowerCase()}: the {P.toLowerCase()} scores {f(priceUnseen)} on {unseenPeriod.dates} unseen days.
             </>,
-            <>
-              On this measure the {S.toLowerCase()} did better on {pct(unseen.daysBetter, 0)} of unseen days, worse on {pct(unseen.daysWorse, 0)}, and the same on {pct(unseen.daysSame, 0)}
-              {" "}(development: {pct(dev.daysBetter, 0)} better, {pct(dev.daysWorse, 0)} worse).
-            </>,
+            beatPrice.length ? (
+              <>{names(beatPrice)} beat{beatPrice.length === 1 ? "s" : ""} the {P.toLowerCase()} by more than chance on these days.</>
+            ) : (
+              <>
+                No news model beats the {P.toLowerCase()} by more than chance on the unseen days
+                {worseThanPrice.length ? <>; {names(worseThanPrice)} {worseThanPrice.length === 1 ? "is" : "are"} clearly worse</> : null}.
+                {" "}On this data, news does not improve the risk ranking.
+              </>
+            ),
             metric === DEFAULT_METRIC ? (
-              <>{METRICS[DEFAULT_METRIC].label} is the measure fixed in advance to decide between the models. The two LLM models will be scored the same way once the news events are processed.</>
+              <>{METRICS[DEFAULT_METRIC].label} is the measure fixed in advance to decide between the models. A news model is adopted only if its 95% range of the daily gain stays above zero.</>
             ) : (
               <>The decision rule was fixed in advance on {METRICS[DEFAULT_METRIC].label}; {info.label} is shown to check that the answer holds on another measure.</>
             ),
@@ -101,34 +133,104 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         />
       )}
 
+      <Panel
+        id="all-models"
+        title="All four models at a glance"
+        description={`Each news model against the ${P.toLowerCase()}, on the same days and the same ${info.name}. A difference counts only when its 95% range stays on one side of zero.`}
+        provenance={{ kind: "real", note: "Real walk-forward results for all four models, scored the same way on the same days.", sources: ["PostgreSQL: model_runs, predictions"] }}
+      >
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="All four models at a glance">
+          <table className="w-full min-w-[760px] border-collapse text-body">
+            <caption className="sr-only">{`${info.name} of every model on the development and unseen days, with the verdict against the price model`}</caption>
+            <thead className="border-b border-border text-left text-caption text-muted-foreground">
+              <tr>
+                <th scope="col" className="px-3 py-2 font-medium">Model</th>
+                <th scope="col" className="px-3 py-2 font-medium">Learns from</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Development</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Unseen test</th>
+                <th scope="col" className="px-3 py-2 font-medium">Against the {P.toLowerCase()} (unseen)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {MODEL_ORDER.map((k) => {
+                const c = k === "price" ? null : all[k];
+                const d = k === "price" ? dev?.price : scoresOf(c, "development", metric)?.news;
+                const u = k === "price" ? priceUnseen : unseenOf[k]?.news;
+                const v = k === "price" ? null : unseenOf[k];
+                return (
+                  <tr key={k} className="border-b border-border last:border-0">
+                    <th scope="row" className="px-3 py-2.5 text-left font-medium text-foreground">
+                      <span className="inline-flex items-center gap-2"><ModelIcon model={k} />{MODELS[k].label}</span>
+                      <span className="block text-caption font-normal text-muted-foreground">{MODELS[k].question}</span>
+                    </th>
+                    <td className="px-3 py-2.5"><InputChips inputs={MODELS[k].inputs} /></td>
+                    <td className="num px-3 py-2.5 text-right">{f(d)}</td>
+                    <td className="num px-3 py-2.5 text-right font-semibold text-foreground">{f(u)}</td>
+                    <td className="px-3 py-2.5 text-dense">
+                      {k === "price" ? <span className="text-muted-foreground">The reference, in use</span> : v ? (
+                        <>
+                          <span className="font-medium text-foreground">{verdict(v, metric, k).text}</span>
+                          <span className="block text-caption text-muted-foreground">Difference {fmtMetric(metric, v.difference, true)}, 95% range {fmtMetric(metric, v.low, true)} to {fmtMetric(metric, v.high, true)}</span>
+                        </>
+                      ) : <span className="text-muted-foreground">Not loaded</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <section id="compare" aria-labelledby="compare-title" className="grid scroll-mt-20 gap-3">
+        <h2 id="compare-title" className="text-[15px] leading-6 font-semibold text-foreground">Compare the {P.toLowerCase()} with</h2>
+        <Segmented
+          label="Choose the model to compare with the price model"
+          value={vs}
+          className="grid grid-cols-1 sm:w-full sm:grid-cols-3"
+          options={CHALLENGERS.map((k) => ({ value: k, label: MODELS[k].label, hint: MODELS[k].question, href: vsHref(k), icon: <ModelIcon model={k} /> }))}
+        />
+        {unseen && dev && (
+          <p className="text-dense text-text-2">
+            On this measure the {S.toLowerCase()} did better on {pct(unseen.daysBetter, 0)} of unseen days, worse on {pct(unseen.daysWorse, 0)}, and the same on {pct(unseen.daysSame, 0)}
+            {" "}(development: {pct(dev.daysBetter, 0)} better, {pct(dev.daysWorse, 0)} worse).
+          </p>
+        )}
+      </section>
+
       <ChartPanel
         id="overall-score"
         title={`${info.name}, day after day`}
         description="Each point is the model's average over every day so far. Where each line ends is its final result for that period."
-        provenance={compare.provenance}
+        provenance={chosen.provenance}
         table={<DataTable caption={`Daily ${info.name} of both models`} head={["Day", "Period", P, S]} rows={tableRows.map((r) => r.slice(0, 4))} />}
       >
-        <AverageChart daily={series} metric={metric} />
+        <AverageChart daily={series} metric={metric} label={S} />
       </ChartPanel>
 
       <ChartPanel
         id="day-by-day"
         title="Day by day: which model ranked better?"
         description={`Each day, both models ranked the same 15 companies. Here is who did better on ${info.name.toLowerCase()}.${unseen && unseen.daysSame > 0.4 ? " On many days the two orders scored the same and tied." : ""}`}
-        provenance={compare.provenance}
+        provenance={chosen.provenance}
         table={<DataTable caption={`Daily ${info.name} of both models`} head={["Day", "Period", P, S, "Better that day"]} rows={tableRows} />}
       >
-        <ScoreChart daily={series} metric={metric} />
+        <ScoreChart daily={series} metric={metric} label={S} />
       </ChartPanel>
 
       <Panel
         id="head-to-head"
         title="Head to head"
-        description="The model was chosen on the development days; the unseen days were scored once, afterwards. A difference counts only when its 95% range stays on one side of zero."
-        provenance={compare.provenance}
-        footnote={`${S} learns from past prices plus ${features.length} measures of news tone: ${features.join(", ").toLowerCase()}. ${int(dates.length)} days in all. Neither model is a trading signal.`}
+        description="The design was fixed on the development days; the unseen days were scored once, afterwards. A difference counts only when its 95% range stays on one side of zero."
+        provenance={chosen.provenance}
+        footnote={`${S} ${vs === "newsOnly" ? "learns from news only, no prices," : "learns from past prices plus"} ${features.length} news measures: ${features.join(", ").toLowerCase()}. ${int(dates.length)} days in all. No model is a trading signal.`}
       >
-        <CompareScores periods={periods} metric={metric} />
+        <CompareScores periods={periods} metric={metric} challenger={vs} />
+        {devPeriod && unseenPeriod && (
+          <p className="mt-3 text-caption text-muted-foreground">
+            Development {date(devPeriod.first)} to {date(devPeriod.last)}; unseen test {date(unseenPeriod.first)} to {date(unseenPeriod.last)}.
+          </p>
+        )}
       </Panel>
 
       {ranker && (
@@ -143,22 +245,6 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
           </More>
         </Panel>
       )}
-
-      <Panel id="coming" title="Coming next: the LLM models" description="The JAIS news events are loaded. Two more models join this page once they are trained on them; their slots are ready.">
-        <div className="grid gap-4 md:grid-cols-2">
-          {(["analysis", "newsOnly"] as const).map((k) => (
-            <div key={k} className="grid gap-2.5 rounded-lg border border-dashed border-border-strong p-4">
-              <div className="flex items-center gap-2 text-dense font-semibold text-foreground"><Hourglass className="size-4 text-muted-foreground" aria-hidden />{MODELS[k].label}</div>
-              <InputChips inputs={MODELS[k].inputs} />
-              <p className="text-dense text-muted-foreground">{MODELS[k].about}</p>
-              <p className="text-caption text-muted-foreground">{k === "analysis" ? "Answers: do news events add what prices miss?" : "Answers: how much does the news know on its own?"}</p>
-            </div>
-          ))}
-        </div>
-        <Link href="/news-analysis?view=events" className="mt-4 inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">
-          See the events these models will learn from <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
-      </Panel>
     </div>
   );
 }

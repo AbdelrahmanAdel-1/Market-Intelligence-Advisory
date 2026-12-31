@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
 import { PanelSkeleton } from "@/components/data/states";
 import { Segmented } from "@/components/data/segmented";
-import { PendingExplain } from "@/components/explainability/pending-explain";
 import { RiskExplain } from "@/components/explainability/risk-explain";
 import { MetricSelect } from "@/components/data/metric-select";
 import { ModelIcon } from "@/components/models/model-parts";
@@ -52,17 +51,10 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
           hint: MODELS[k].hint,
           href: href(k),
           icon: <ModelIcon model={k} />,
-          badge: MODELS[k].status === "waiting" ? "Soon" : undefined,
         }))}
       />
-      {model === "price" || model === "sentiment" ? (
-        <>
-          <MetricSelect value={metric} />
-          <RiskExplain model={model} date={one(params.date)} ticker={one(params.ticker)} metric={metric} />
-        </>
-      ) : (
-        <PendingExplain model={model} />
-      )}
+      <MetricSelect value={metric} />
+      <RiskExplain model={model} date={one(params.date)} ticker={one(params.ticker)} metric={metric} />
     </div>
   );
 }

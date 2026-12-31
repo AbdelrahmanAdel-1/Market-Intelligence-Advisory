@@ -7,18 +7,18 @@ import { NewsUnavailable } from "@/components/news-analysis/parts";
 import { ResearchPanel } from "@/components/news-analysis/sections";
 import { GLOSSARY, InShort, More, PhaseTabs, Term } from "@/components/news-analysis/ux";
 import { AblationRun, FlagChip, LlmResidualTable, ScreeningTable } from "@/components/news-analysis/value";
-import { getNewsValue } from "@/lib/data";
+import { getModelCompare, getNewsValue } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int, num, pct } from "@/lib/format";
 import { llmIsReal } from "@/lib/llm";
 
-export const metadata: Metadata = { title: "Value beyond prices" };
+export const metadata: Metadata = { title: "News analysis: value beyond prices" };
 
 export default function NewsValuePage() {
   return (
     <>
       <PageHeader
-        title="News analysis"
+        title="News analysis: value beyond prices"
         description="Does the news tell us anything about risk that past prices do not already?"
       />
       <PhaseTabs active={3} />
@@ -30,9 +30,12 @@ export default function NewsValuePage() {
 }
 
 async function ValueBody() {
-  const result = await getNewsValue();
+  const [result, analysis] = await Promise.all([getNewsValue(), getModelCompare("analysis")]);
   if (!result.ok) return <NewsUnavailable problem={result.problem} />;
-  const { research, llmResidual, ablation, screening, blocks } = result.data;
+  const { research, llmResidual, llmResidualSummary: llmSummary, ablation, screening, blocks } = result.data;
+  const unseenAnalysis = analysis.ok ? analysis.data.periods.find((p) => p.key === "final_test") : undefined;
+  const llmNextDay = llmResidual.find((r) => r.sessions === 1 && r.test.startsWith("Event day vs no"));
+  const llmVsNews = llmResidual.find((r) => r.sessions === 1 && r.test.startsWith("Event day vs other"));
   const nextDay = research.horizons.find((h) => h.sessions === 1);
   const adopted = ablation.runs.filter((r) => r.chosen !== "M0");
   const ranker = ablation.runs.find((r) => r.key === "ridge20");
@@ -47,9 +50,15 @@ async function ValueBody() {
     <div className="grid gap-6">
       <InShort
         items={[
-          <>On news days, companies turned out {num(nextDay?.newsVsNoNews.difference, 2, true)} places riskier the next session than the price model said. A consistent hint, not yet proof.</>,
-          <>Adding news sentiment to the ranker did not beat prices alone{adopted.length ? ` (one short-horizon version passed development, then tied on the unseen test)` : ""}.</>,
-          <>So news is most useful beside the ranking: it explains what happened and what is pending.</>,
+          <>On news days, companies turned out {num(nextDay?.newsVsNoNews.difference, 2, true)} places riskier the next session than the price model said{llmNextDay?.difference != null ? <>; on days with an LLM event, {num(llmNextDay.difference, 2, true)}</> : null}. A consistent hint, not yet proof{llmSummary ? <>: no test passes after correcting for the {llmSummary.tests} planned tests</> : null}.</>,
+          <>
+            Adding news to the ranker did not beat prices alone: neither the tone (Laya){adopted.length ? " (one short-horizon version passed development, then tied on the unseen test)" : ""} nor the events (LLM)
+            {unseenAnalysis ? <>, which scored {num(unseenAnalysis.newsScore, 2)} against {num(unseenAnalysis.priceScore, 2)} for prices alone on the unseen days</> : null}.
+          </>,
+          <>
+            {llmVsNews?.difference != null ? <>What the news reports adds nothing beyond the fact that there is news ({num(llmVsNews.difference, 2, true)} places, event days vs other news days). </> : null}
+            So news is most useful beside the ranking: it explains what happened and what is pending.
+          </>,
         ]}
       />
 
@@ -60,11 +69,22 @@ async function ValueBody() {
         title="The same test with LLM events"
         description={<>Do days with certain business events line up with the price model&apos;s <Term define={GLOSSARY.residual}>mistakes</Term>? Measured in places in the ranking of 15, <Term define={GLOSSARY.sameRank}>at the same predicted rank</Term>.</>}
         provenance={blocks.events}
-        footnote={real
-          ? `Real JAIS events, approved articles only. ${llmResidual.length} tests side by side, so about ${num(llmResidual.length * 0.05, 1)} would fall under p = 0.05 by chance alone; ${significant} did. Read a single small p-value as a hint to check, not a finding.`
-          : "Illustrative: computed exactly as it will be on the real LLM output, but the events here are generated, so any pattern is not a result. The Laya version above is real."}
+        footnote={!real
+          ? "Illustrative: computed exactly as it will be on the real LLM output, but the events here are generated, so any pattern is not a result. The Laya version above is real."
+          : llmSummary
+            ? `Real JAIS events from the ${int(llmSummary.approvedArticles)} articles the Evaluation Layer approved (${int(llmSummary.eventDays)} company-days with an event). ${llmSummary.tests} tests were fixed before the run and corrected together: the smallest corrected p-value is ${num(llmSummary.smallestHolmP, 2)}, so none passes. ${significant} of the ${llmResidual.length} shown fall under p = 0.05 before correction; read them as hints to check, not findings.`
+            : `Real JAIS events, approved articles only. ${llmResidual.length} tests side by side, so about ${num(llmResidual.length * 0.05, 1)} would fall under p = 0.05 by chance alone; ${significant} did. Read a single small p-value as a hint to check, not a finding.`}
       >
         <LlmResidualTable rows={llmResidual} />
+        {llmSummary && (
+          <p className="mt-4 text-dense text-text-2">
+            Can the event measures predict the price model&apos;s mistakes on days they were not trained on? No: compared with knowing only the predicted rank, they explain{" "}
+            {llmSummary.beyondRank.map((b, i) => (
+              <span key={b.sessions}>{i ? (i === llmSummary.beyondRank.length - 1 ? " and " : ", ") : ""}<span className="num font-medium text-foreground">{num(b.r2 * 100, 1, true)}%</span> ({b.sessions === 1 ? "next session" : `next ${b.sessions} sessions`})</span>
+            ))}{" "}
+            of what remains. Below zero means worse than not using them.
+          </p>
+        )}
       </Panel>
 
       <Panel

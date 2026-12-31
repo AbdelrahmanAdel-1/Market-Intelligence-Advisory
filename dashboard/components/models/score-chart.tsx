@@ -14,14 +14,14 @@ const PRICE = "var(--series-price)";
 const SENT = "var(--series-news)";
 const SAME = "var(--surface-3)";
 const P = MODELS.price.label;
-const S = MODELS.sentiment.label;
 
+/** "sentiment" stands for whichever tested model is compared with the price model. */
 type Winner = "price" | "sentiment" | "same";
 const winner = (m: MetricId, d: DailyScore): Winner => {
   const c = compareMetric(m, d.price, d.news);
   return c > 0 ? "price" : c < 0 ? "sentiment" : "same";
 };
-const WINNER_TEXT: Record<Winner, string> = { price: `${P.toLowerCase()} better`, sentiment: `${S.toLowerCase()} better`, same: "same score" };
+const winnerText = (S: string): Record<Winner, string> => ({ price: `${P.toLowerCase()} better`, sentiment: `${S.toLowerCase()} better`, same: "same score" });
 
 /** Running lead, win counts and month ticks; a plain function so the render stays pure. */
 function summarise(daily: DailyScore[], metric: MetricId) {
@@ -45,10 +45,12 @@ function summarise(daily: DailyScore[], metric: MetricId) {
 
 /**
  * Which model ranked better on the chosen metric, day by day. The line is a running count: +1 on a
- * day the price model did better, −1 when the price + sentiment model did, unchanged on a tie.
+ * day the price model did better, −1 when the compared model did, unchanged on a tie.
  * One series, one axis; the strip below shows every single day.
  */
-export function ScoreChart({ daily, metric }: { daily: DailyScore[]; metric: MetricId }) {
+export function ScoreChart({ daily, metric, label = MODELS.sentiment.label }: { daily: DailyScore[]; metric: MetricId; label?: string }) {
+  const S = label;
+  const WINNER_TEXT = winnerText(S);
   const { data, wins, ticks } = useMemo(() => summarise(daily, metric), [daily, metric]);
   const splitDay = data.find((d) => d.split)?.date;
   const final = data.at(-1)?.lead ?? 0;
@@ -144,7 +146,8 @@ const PERIOD_NAME = (p: string) => (p === "final_test" ? "Unseen test" : "Develo
  * The overall score as it builds up: each point is the average of every day so far in its period,
  * so the last point of each line is the score reported for that period.
  */
-export function AverageChart({ daily, metric }: { daily: DailyScore[]; metric: MetricId }) {
+export function AverageChart({ daily, metric, label = MODELS.sentiment.label }: { daily: DailyScore[]; metric: MetricId; label?: string }) {
+  const S = label;
   const { rows, ends } = useMemo(() => runningAverage(daily), [daily]);
   const ticks = useMemo(() => {
     const seen = new Set<string>();

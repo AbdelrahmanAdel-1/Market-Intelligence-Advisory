@@ -15,7 +15,7 @@ import { KpiTile } from "@/components/overview/kpi";
 import { RiskOverview } from "@/components/overview/risk-overview";
 import { getModelCompare, getNewsAnalysis, getNewsValue } from "@/lib/data";
 import { date, int, num, pct } from "@/lib/format";
-import { MODEL_ORDER, MODELS } from "@/lib/models";
+import { CHALLENGERS, MODEL_ORDER, MODELS, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -53,22 +53,31 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 }
 
 async function NewsOverview() {
-  const [news, compare, value] = await Promise.all([getNewsAnalysis(), getModelCompare(), getNewsValue()]);
+  const [news, compares, value] = await Promise.all([getNewsAnalysis(), Promise.all(CHALLENGERS.map((k) => getModelCompare(k))), getNewsValue()]);
   if (!news.ok) return <NewsUnavailable problem={news.problem} />;
   const { pulse, blocks } = news.data;
-  const unseen = compare.ok ? compare.data.periods.find((p) => p.key === "final_test") : undefined;
+  const compare = compares[0];
+  const unseenOf = (i: number) => { const c = compares[i]; return c.ok ? c.data.periods.find((p) => p.key === "final_test") : undefined; };
+  const unseen = unseenOf(0);
+  // Unseen NDCG@3 of every model; the price model's score comes with any comparison (same rows).
+  const scores: Record<ModelKey, number | null> = {
+    price: unseen?.priceScore ?? null,
+    ...Object.fromEntries(CHALLENGERS.map((k, i) => [k, unseenOf(i)?.newsScore ?? null])),
+  } as Record<ModelKey, number | null>;
+  const ranked = MODEL_ORDER.filter((k) => scores[k] != null).sort((a, b) => scores[b]! - scores[a]!);
+  const bestModel = ranked[0];
   const nextDay = value.ok ? value.data.research.horizons.find((h) => h.sessions === 1)?.newsVsNoNews.difference : null;
   const negShare = pulse.labelCounts.negative / pulse.articles;
   const recentWeeks = pulse.weeks.slice(-4);
   const recentNeg = recentWeeks.reduce((a, w) => a + w.negative, 0) / Math.max(1, recentWeeks.reduce((a, w) => a + w.positive + w.neutral + w.negative, 0));
-  const priceWins = unseen ? unseen.priceScore >= unseen.newsScore : null;
+  const priceWins = bestModel ? bestModel === "price" : null;
 
   return (
     <div className="grid gap-6">
       <InShort
         items={[
           <>{int(pulse.articles)} articles about the 15 companies; {pct(negShare, 0)} read as negative, {pct(recentNeg, 0)} in the last 4 weeks.</>,
-          unseen ? <>{priceWins ? "Prices alone still rank risk best" : "Adding news tone ranks risk best"}: {num(unseen.priceScore, 2)} for the {MODELS.price.label.toLowerCase()}, {num(unseen.newsScore, 2)} for the {MODELS.sentiment.label.toLowerCase()} (top-3 ranking score, NDCG@3).</> : <>Model scores are not available right now.</>,
+          bestModel ? <>{priceWins ? "Prices alone still rank risk best" : `The ${MODELS[bestModel].label.toLowerCase()} ranks risk best`}: {ranked.map((k) => `${num(scores[k]!, 2)} for the ${MODELS[k].label.toLowerCase()}`).join(", ")} (top-3 ranking score, NDCG@3, on {unseen?.dates ?? ""} unseen days).</> : <>Model scores are not available right now.</>,
           <>News days do hint at next-day risk{nextDay != null ? ` (+${num(nextDay, 2)} places at the same predicted rank)` : ""}, so the news is shown beside every ranking.</>,
         ]}
       />
@@ -76,7 +85,7 @@ async function NewsOverview() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile label="Articles read" provenance={blocks.pulse} value={int(pulse.articles)} sub={`${date(pulse.weeks[0]?.week)} to ${date(pulse.weeks.at(-1)?.week)}`} />
         <KpiTile label="Negative news" provenance={blocks.pulse} value={pct(negShare, 0)} sub={`${pct(recentNeg, 0)} in the last 4 weeks`} />
-        <KpiTile label="Best model so far" provenance={compare.ok ? compare.provenance : blocks.research} value={priceWins == null ? "—" : priceWins ? MODELS.price.label : MODELS.sentiment.label} sub={unseen ? `score ${num(Math.max(unseen.priceScore, unseen.newsScore), 2)} on ${unseen.dates} unseen days` : "not available"} />
+        <KpiTile label="Best model so far" provenance={compare.ok ? compare.provenance : blocks.research} value={bestModel ? MODELS[bestModel].label : "—"} sub={bestModel && unseen ? `score ${num(scores[bestModel]!, 2)} on ${unseen.dates} unseen days` : "not available"} />
         <KpiTile label="News-day risk hint" provenance={blocks.research} value={nextDay == null ? "—" : `+${num(nextDay, 2)}`} sub="places riskier next session than prices said" />
       </div>
 
@@ -111,10 +120,10 @@ async function NewsOverview() {
         </Panel>
       </div>
 
-      <Panel id="models" title="The models" description="Four ways to rank risk. Two are not trained yet: their news events are loaded, the experiment comes next." provenance={compare.ok ? compare.provenance : undefined}>
+      <Panel id="models" title="The models" description="Four ways to rank risk, all trained and tested the same way. Top-3 ranking score (NDCG@3) on the unseen days; a random order scores about 0.35." provenance={compare.ok ? compare.provenance : undefined}>
         <ul className="grid gap-2 sm:grid-cols-2">
           {MODEL_ORDER.map((k) => {
-            const score = k === "price" ? unseen?.priceScore : k === "sentiment" ? unseen?.newsScore : null;
+            const score = scores[k];
             return (
               <li key={k} className="flex items-center gap-3 rounded-md border border-border px-3 py-2.5">
                 <ModelIcon model={k} className="text-muted-foreground" />

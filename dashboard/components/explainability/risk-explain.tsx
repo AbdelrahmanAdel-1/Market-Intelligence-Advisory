@@ -41,7 +41,20 @@ const standing = (place: number | null, total: number) => (place == null ? DASH 
 const INPUTS: Record<ExplainedModel, string> = {
   price: "The model uses prices and trading only, no news.",
   sentiment: "The model uses prices and trading plus six measures of the tone of the news, from Laya.",
+  analysis: "The model uses prices and trading plus six measures of news tone from Laya and four measures of the news events the JAIS LLM found in approved articles.",
+  newsOnly: "The model uses no prices: only six measures of news tone from Laya and four measures of the news events the JAIS LLM found in approved articles.",
 };
+
+/** Why the biggest factor matters, said in one clause after "… carries 40% of the model:". */
+const DRIVER: Record<string, string> = {
+  usual: "companies that have been volatile for months are expected to stay volatile",
+  recent: "the last week's price swings weigh most",
+  month: "the last month's price swings weigh most",
+  trading: "how heavily a company is traded weighs most",
+  news: "the tone of each company's news weighs most",
+  events: "what the news reports, and how much of it, weighs most",
+};
+const isNews = (group: string) => group === "news" || group === "events";
 
 const groupPush = (c: Company, ex: RiskExplanation, group: string) => {
   const ids = new Set(ex.features.filter((f) => f.group === group).map((f) => f.id));
@@ -57,7 +70,7 @@ const directionLegend = (
   />
 );
 
-/** Explains the real price model or price + sentiment model. It is linear, so every push is exact, not estimated. */
+/** Explains any of the four real models. Each is linear, so every push is exact, not estimated. */
 export async function RiskExplain({ model = "price", date, ticker, metric = DEFAULT_METRIC }: { model?: ExplainedModel; date?: string; ticker?: string; metric?: MetricId }) {
   const [summary, card] = await Promise.all([getRiskSummary(model), getRiskScorecard(model)]);
   const scorecard = card.ok ? card.data : null;
@@ -103,7 +116,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         title={`Why ${company.ticker} ranks ${company.rank} of ${ex.companies.length}: the reasons in plain words`}
         description="What the model saw on this day, compared with the other companies, and how much each factor moved the risk score."
         provenance={result.provenance}
-        footnote={`Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale.${model === "sentiment" ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""} This is not investment advice.`}
+        footnote={`${MODELS[model].inputs.includes("prices") ? "Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. " : ""}Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale.${MODELS[model].inputs.includes("tone") ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""}${MODELS[model].inputs.includes("events") ? " News events: events the JAIS LLM found in articles the Evaluation Layer approved, over the last 20 sessions; pending means proposed, announced or approved but not yet done." : ""} This is not investment advice.`}
       >
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
           <RiskLightTag light={company.light} />
@@ -154,7 +167,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         id="drivers"
         className="col-span-12 lg:col-span-5"
         title="What drives the model overall"
-        description={`${top.label} carries ${pct(top.share, 0)} of the model: companies that have been volatile for months are expected to stay volatile.`}
+        description={`${top.label} carries ${pct(top.share, 0)} of the model: ${DRIVER[top.id] ?? "it weighs most"}.`}
         provenance={result.provenance}
         table={
           <DataTable
@@ -173,7 +186,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
                 <span className="num font-semibold text-foreground">{pct(g.share, 0)}</span>
               </div>
               <div className="h-3">
-                <div className="h-full rounded-r-[4px]" style={{ width: `${(g.share / top.share) * 100}%`, background: g.id === "news" ? "var(--series-news)" : "var(--series-price)" }} />
+                <div className="h-full rounded-r-[4px]" style={{ width: `${(g.share / top.share) * 100}%`, background: isNews(g.id) ? "var(--series-news)" : "var(--series-price)" }} />
               </div>
               <p className="mt-1 text-caption text-muted-foreground">{MEANING[g.id]}</p>
             </li>
@@ -200,6 +213,7 @@ const MEANING: Record<string, string> = {
   month: "Daily volatility, downside volatility and the largest one-day move over 10 to 20 sessions",
   trading: "Average daily trading value (EGP) over 20 sessions",
   news: "Tone of the day's articles from Laya: net tone, negative probability, number of articles, disagreement, change and surprise",
+  events: "Events the JAIS LLM found in approved articles over the last 20 sessions: how many, how many still pending, how many strongly negative, and their tone",
 };
 
 /** Bar from a centre line: right = riskier, left = calmer. */

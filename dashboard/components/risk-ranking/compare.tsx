@@ -8,7 +8,7 @@ import { NewsCell } from "./news-cell";
 const th = "px-3 py-2 text-caption font-medium whitespace-nowrap text-muted-foreground text-left";
 const td = "px-3 py-2.5 align-middle";
 
-/** How the price + sentiment model moved a company against the price model. */
+/** How a tested model moved a company against the price model. */
 function Move({ price, news }: { price: number; news: number }) {
   const d = price - news;
   if (d === 0) return <span className="inline-flex items-center gap-1 text-caption text-muted-foreground"><Equal className="size-3.5" aria-hidden />same place</span>;
@@ -23,11 +23,11 @@ function Move({ price, news }: { price: number; news: number }) {
   );
 }
 
-export function CompareTable({ day, names, news }: { day: ModelCompareDay; names: Record<string, string | null>; news: NewsContext["companies"] | null }) {
+export function CompareTable({ day, names, news, label = "Price + sentiment model" }: { day: ModelCompareDay; names: Record<string, string | null>; news: NewsContext["companies"] | null; label?: string }) {
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Price + sentiment model ranking">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${label} ranking`}>
       <table className="w-full min-w-[760px] border-collapse text-body">
-        <caption className="sr-only">Companies ranked by the price + sentiment model, riskiest first, with the change against the price model</caption>
+        <caption className="sr-only">{`Companies ranked by the ${label.toLowerCase()}, riskiest first, with the change against the price model`}</caption>
         <thead className="border-b border-border">
           <tr>
             <th scope="col" className={th}>Rank</th>

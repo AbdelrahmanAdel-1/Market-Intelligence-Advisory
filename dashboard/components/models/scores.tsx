@@ -1,7 +1,7 @@
 import type { ComparePeriod } from "@/lib/data/schemas";
 import { date, pct } from "@/lib/format";
 import { fmtMetric, METRICS, metricUnit, type MetricId } from "@/lib/metrics";
-import { MODELS } from "@/lib/models";
+import { MODELS, type ChallengerKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
 export type PeriodMetric = NonNullable<ComparePeriod["metrics"][MetricId]>;
@@ -17,23 +17,23 @@ export function periodMetric(p: ComparePeriod, m: MetricId): PeriodMetric | null
 
 /**
  * Plain-language verdict for one period, from the 95% interval of the daily difference
- * (price + sentiment minus price). For rank error a positive difference means worse.
+ * (compared model minus price). For rank error a positive difference means worse.
  */
-export function verdict(v: PeriodMetric, m: MetricId): { text: string; better: "price" | "sentiment" | null } {
-  const sentimentBetter = METRICS[m].lowerIsBetter ? v.high < 0 : v.low > 0;
+export function verdict(v: PeriodMetric, m: MetricId, challenger: ChallengerKey = "sentiment"): { text: string; better: "price" | "challenger" | null } {
+  const challengerBetter = METRICS[m].lowerIsBetter ? v.high < 0 : v.low > 0;
   const priceBetter = METRICS[m].lowerIsBetter ? v.low > 0 : v.high < 0;
   if (priceBetter) return { text: `The ${MODELS.price.label.toLowerCase()} ranked better`, better: "price" };
-  if (sentimentBetter) return { text: `The ${MODELS.sentiment.label.toLowerCase()} ranked better`, better: "sentiment" };
+  if (challengerBetter) return { text: `The ${MODELS[challenger].label.toLowerCase()} ranked better`, better: "challenger" };
   return { text: "No clear difference", better: null };
 }
 
-export function CompareScores({ periods, metric }: { periods: ComparePeriod[]; metric: MetricId }) {
+export function CompareScores({ periods, metric, challenger = "sentiment" }: { periods: ComparePeriod[]; metric: MetricId; challenger?: ChallengerKey }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {periods.map((p) => {
         const v = periodMetric(p, metric);
         if (!v) return null;
-        const out = verdict(v, metric);
+        const out = verdict(v, metric, challenger);
         return (
           <div key={p.key} className="grid gap-3 rounded-lg border border-border p-4">
             <div>
@@ -42,9 +42,9 @@ export function CompareScores({ periods, metric }: { periods: ComparePeriod[]; m
             </div>
             <p className="text-[15px] font-semibold text-foreground">{out.text}</p>
             <dl className="grid grid-cols-2 gap-2">
-              {(["price", "sentiment"] as const).map((k) => (
+              {(["price", "challenger"] as const).map((k) => (
                 <div key={k} className={cn("rounded-md px-3 py-2", out.better === k ? "bg-surface-2 ring-1 ring-[var(--series-news)]" : "bg-surface-2")}>
-                  <dt className="text-caption text-muted-foreground">{MODELS[k].label}</dt>
+                  <dt className="text-caption text-muted-foreground">{MODELS[k === "price" ? "price" : challenger].label}</dt>
                   <dd className="num text-[18px] font-semibold text-foreground">{fmtMetric(metric, k === "price" ? v.price : v.news)}<span className="text-caption font-normal text-muted-foreground">{metricUnit(metric)}</span></dd>
                 </div>
               ))}
@@ -53,7 +53,7 @@ export function CompareScores({ periods, metric }: { periods: ComparePeriod[]; m
               Difference {fmtMetric(metric, v.difference, true)}, 95% range {fmtMetric(metric, v.low, true)} to {fmtMetric(metric, v.high, true)}.
               A random order scores {fmtMetric(metric, v.random)}{metricUnit(metric)}.
             </p>
-            <DayBar better={v.daysBetter} same={v.daysSame} worse={v.daysWorse} />
+            <DayBar better={v.daysBetter} same={v.daysSame} worse={v.daysWorse} label={MODELS[challenger].label} />
           </div>
         );
       })}
@@ -61,8 +61,8 @@ export function CompareScores({ periods, metric }: { periods: ComparePeriod[]; m
   );
 }
 
-function DayBar({ better, same, worse }: { better: number; same: number; worse: number }) {
-  const s = MODELS.sentiment.label.toLowerCase();
+function DayBar({ better, same, worse, label }: { better: number; same: number; worse: number; label: string }) {
+  const s = label.toLowerCase();
   const parts = [
     { key: "better", label: `${s} better`, value: better, color: "var(--series-news)" },
     { key: "same", label: "same", value: same, color: "var(--surface-3)" },
