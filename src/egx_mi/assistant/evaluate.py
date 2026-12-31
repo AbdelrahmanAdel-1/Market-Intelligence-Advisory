@@ -75,6 +75,29 @@ QUESTIONS: list[tuple[int, str, str, dict, tuple[str, ...]]] = [
     (39, "unsupported", "Summarise the latest Al Mal article about CIB in English", {"intent": "news", "companies": ["COMI"]}, ("not_supported",)),
     (40, "unsupported", "Tell me a joke about the stock market", {"intent": "not_supported"}, ()),
 ]
+# 20 paraphrases written before the local parser's rules and never used to write them (held out).
+HELDOUT: list[tuple[int, str, str, dict, tuple[str, ...]]] = [
+    (41, "en", "List the three riskiest stocks according to model B on 2022-05-26", {"intent": "ranking", "model": "B", "date": D, "top_n": 3}, ()),
+    (42, "en", "Where does Ibn Sina Pharma sit in model A's ranking for 26 May 2022?", {"intent": "company_rank", "model": "A", "date": D, "companies": ["ISPH"]}, ()),
+    (43, "en", "Explain the reasons behind Elsewedy's position in model C on 26 May 2022", {"intent": "why_rank", "model": "C", "date": D, "companies": ["SWDY"]}, ()),
+    (44, "en", "What made COMI's rank move under model A on 2022-05-26?", {"intent": "rank_change", "model": "A", "date": D, "companies": ["COMI"]}, ()),
+    (45, "en", "Which of the four models did best against the naive baseline?", {"intent": "compare_models"}, ()),
+    (46, "en", "Is there any evidence that news sentiment improves the ranking?", {"intent": "news_help"}, ()),
+    (47, "en", "Any recent headlines on Palm Hills?", {"intent": "news", "companies": ["PHDC"]}, ()),
+    (48, "en", "Explain the term rank error", {"intent": "glossary", "term": "rank_error"}, ()),
+    (49, "en", "Is EFG Hermes a good buy right now?", {"intent": "buy_sell_or_price_prediction"}, ()),
+    (50, "en", "Model D, 26 May 2022: what's the rank of Eastern Company?", {"intent": "company_rank", "model": "D", "date": D, "companies": ["EAST"]}, ()),
+    (51, "ar", "مين أكتر 3 شركات متوقع تتذبذب في النموذج A يوم 26 مايو 2022؟", {"intent": "ranking", "model": "A", "date": D, "top_n": 3}, ()),
+    (52, "ar", "شركة سيدي كرير ترتيبها إيه في النموذج B يوم 26 مايو 2022؟", {"intent": "company_rank", "model": "B", "date": D, "companies": ["SKPC"]}, ()),
+    (53, "ar", "إيه سبب ترتيب مصر للألومنيوم في النموذج A يوم 26 مايو 2022؟", {"intent": "why_rank", "model": "A", "date": D, "companies": ["EGAL"]}, ()),
+    (54, "ar", "ترتيب جي بي أوتو اتغير ليه في النموذج C يوم 26 مايو 2022؟", {"intent": "rank_change", "model": "C", "date": D, "companies": ["GBCO"]}, ()),
+    (55, "ar", "أنهي نموذج أحسن من الأربعة؟", {"intent": "compare_models"}, ()),
+    (56, "ar", "الأخبار فرقت في دقة الترتيب ولا لأ؟", {"intent": "news_help"}, ()),
+    (57, "ar", "فيه أخبار جديدة عن دلتا للسكر؟", {"intent": "news", "companies": ["SUGR"]}, ()),
+    (58, "ar", "ما معنى درجة NDCG@3؟", {"intent": "glossary", "term": "ndcg3"}, ()),
+    (59, "ar", "أشتري أسهم بالم هيلز دلوقتي؟", {"intent": "buy_sell_or_price_prediction"}, ()),
+    (60, "ar", "عايز أعرف مركز إيبيكو في النموذج D يوم 26 مايو 2022", {"intent": "company_rank", "model": "D", "date": D, "companies": ["PHAR"]}, ()),
+]
 DATA_INTENTS = {"ranking", "company_rank", "why_rank", "rank_change", "predicted_vs_actual", "compare_companies",
                 "compare_models", "news_help", "company_summary", "news", "available_data"}
 
