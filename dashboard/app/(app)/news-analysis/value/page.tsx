@@ -43,8 +43,8 @@ async function ValueBody() {
   const ablationProv: Provenance = { kind: "real", note: "Real walk-forward experiments on the 15 POC companies, read from their saved summaries.", sources: ["data/processed/ranking/*/summary.json"] };
   const real = llmIsReal(blocks.events);
   const screenProv: Provenance = real
-    ? { kind: "real", note: "Risk ranks, article counts and negative share are real; pending and strong-positive counts come from JAIS events on approved articles.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
-    : { kind: "mixed", note: "Risk ranks, article counts and negative share are real. Pending and strong-positive counts come from the illustrative LLM event block.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
+    ? { kind: "real", note: "Volatility ranks, article counts and negative share are real; pending and strong-positive counts come from JAIS events on approved articles.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
+    : { kind: "mixed", note: "Volatility ranks, article counts and negative share are real. Pending and strong-positive counts come from the illustrative LLM event block.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
   const significant = llmResidual.filter((r) => r.p != null && r.p < 0.05).length;
 
   return (

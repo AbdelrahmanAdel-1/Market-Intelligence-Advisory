@@ -10,7 +10,8 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 4. Screenshots go to `D:/mia-v2-screenshots` (outside git).
 5. "Why did the rank change?" needs `data/processed/explain/score_parts.json` (gitignored). Build it once with `PYTHONPATH=src .venv/Scripts/python -m egx_mi.models.score_parts` (about a minute; it refuses to write if any rebuilt score differs from the stored one by more than 1e-9).
 6. One command for the production app: `.\scripts\start_app.ps1` (stop with `.\scripts\stop_app.ps1`).
-7. Checks per phase: `npx tsc --noEmit`, `npm run lint`, `npm run build` (stop the dev server first), `PYTHONPATH=src .venv/Scripts/python -m pytest -q -p no:cacheprovider tests/api`.
+7. Browser suite: with the app running, `cd dashboard && npm run test:e2e` (47 tests, about 1.5 minutes).
+8. Checks per phase: `npx tsc --noEmit`, `npm run lint`, `npm run build` (stop the dev server first), `PYTHONPATH=src .venv/Scripts/python -m pytest -q -p no:cacheprovider tests/api`.
 
 ## Rules kept throughout
 
@@ -28,7 +29,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 | 5 Company comparison | done | see git log ("feat(v2): phase 5") |
 | 6 Guided demo | done | see git log ("feat(v2): phase 6") |
 | 7 Whole-app polish | done | see git log ("feat(v2): phase 7") |
-| 8 Final check | not started | |
+| 8 Final check | done | see git log ("feat(v2): phase 8"); full report in `docs/v2-report.md` |
 
 ## Phase 1: what was built
 
@@ -154,4 +155,10 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 
 - Alerts replay over every session of the year: news rules fire on any session, volatility rules only where the selected model has predictions on two consecutive sessions (for B, C and D, not across the gap between the development and unseen periods).
 - The footer stays pinned to the bottom on large screens (as before) but scrolls with the page below 1024 px, to give phones the space.
+
+## Phase 8: what was built
+
+- Browser suite in the repo: `dashboard/playwright.config.ts` and `dashboard/e2e/`, run with `npm run test:e2e` against a running app (`BASE_URL` changes the target). The setup signs in with `E2E_EMAIL` / `E2E_PASSWORD`, or creates a throwaway local account. Tests: `auth.spec.ts` (sign-up, sign-out, sign-in, wrong password, outside redirect), `journeys.spec.ts`, `models.spec.ts` (every model-based feature for A to D), `demo.spec.ts`.
+- Fixes found by the final check: the "moved to the nearest day" notice on Rankings disappeared right after loading (the replay re-fetched the page on first render); search now finds the heatmap page before Rankings; the demo addresses no longer get a doubled hash after Back; the last "risk" wording on Explainability and News > Value; the compare drivers table fits 390 px.
+- Results, the feature x model table, decisions and known problems: `docs/v2-report.md`.
 

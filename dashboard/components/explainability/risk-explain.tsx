@@ -116,7 +116,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         title={`Why ${company.ticker} ranks ${company.rank} of ${ex.companies.length}: the reasons in plain words`}
         description="What the model saw on this day, compared with the other companies, and how much each factor moved the volatility score."
         provenance={result.provenance}
-        footnote={`${MODELS[model].inputs.includes("prices") ? "Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. " : ""}Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale.${MODELS[model].inputs.includes("tone") ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""}${MODELS[model].inputs.includes("events") ? " News events: events the JAIS LLM found in articles the Evaluation Layer approved, over the last 20 sessions; pending means proposed, announced or approved but not yet done." : ""} This is not investment advice.`}
+        footnote={`${MODELS[model].inputs.includes("prices") ? "Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. " : ""}Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the volatility score scale.${MODELS[model].inputs.includes("tone") ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""}${MODELS[model].inputs.includes("events") ? " News events: events the JAIS LLM found in articles the Evaluation Layer approved, over the last 20 sessions; pending means proposed, announced or approved but not yet done." : ""} This is not investment advice.`}
       >
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
           <RiskLightTag light={company.light} />
@@ -296,7 +296,7 @@ function AllCompanies({ ex, selected, view, metric }: { ex: RiskExplanation; sel
           <tr>
             <th scope="col" className={th}>Rank</th>
             <th scope="col" className={th}>Company</th>
-            <th scope="col" className={th}>Risk</th>
+            <th scope="col" className={th}>Volatility group</th>
             {ex.groups.map((g) => <th key={g.id} scope="col" className="px-3 py-2 align-bottom text-caption font-medium text-muted-foreground">{g.label}</th>)}
             <th scope="col" className={`${th} text-right`}>Total</th>
           </tr>

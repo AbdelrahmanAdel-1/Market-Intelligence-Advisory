@@ -34,7 +34,7 @@ export const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
     label: null,
     items: [
       { href: "/", label: "Overview", icon: LayoutDashboard, keywords: "home summary" },
-      { href: "/risk-ranking", label: "Rankings", icon: ListOrdered, keywords: "volatility ranking replay heatmap" },
+      { href: "/risk-ranking", label: "Rankings", icon: ListOrdered, keywords: "volatility ranking replay" },
     ],
   },
   {

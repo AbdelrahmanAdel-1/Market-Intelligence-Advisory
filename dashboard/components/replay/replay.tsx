@@ -95,7 +95,9 @@ export function Replay({ model, series, tickers, names, initialDate, initialView
     if (selected) url.searchParams.set("company", selected);
     else url.searchParams.delete("company");
     const target = `${url.pathname}${url.search}`;
-    if (synced.current === null) synced.current = target === `${window.location.pathname}${window.location.search}` ? target : null;
+    // The server already rendered this first day (snapped to a valid one if needed), so the first state counts as
+    // synced: re-fetching would only drop the "moved to the nearest day" notice.
+    if (synced.current === null) synced.current = target;
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
     if (playing || synced.current === target) return;
     const t = setTimeout(() => {

@@ -325,7 +325,7 @@ function DriverTable({ rows, tickers }: { rows: DriverRow[]; tickers: string[] }
   const max = Math.max(...rows.filter((r) => r.id !== "total").flatMap((r) => r.pushes.map(Math.abs))) || 1;
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Points per factor for each company">
-      <table className="w-full min-w-[340px] border-collapse text-dense">
+      <table className="w-full min-w-[300px] border-collapse text-dense">
         <caption className="sr-only">Points each factor adds for each compared company</caption>
         <thead>
           <tr className="border-b border-border text-left">

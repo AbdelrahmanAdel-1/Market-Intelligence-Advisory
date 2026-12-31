@@ -20,7 +20,6 @@ export type TourStep = {
   /** Page and query the step opens (the tour adds ?tour=N and the date). */
   path: string;
   query?: Record<string, string>;
-  hash?: string;
   /** CSS selector of the block to highlight. */
   target: string;
   title: string;
@@ -43,7 +42,6 @@ export const TOUR: TourStep[] = [
   {
     path: "/explainability",
     query: { company: DEMO_COMPANY },
-    hash: "#change",
     target: "#change",
     title: "Why did the rank change?",
     text: "The models are linear, so a score change splits exactly into changed inputs, new weights after a refit, and the other companies' moves. The summary is written by fixed rules, not by an AI model.",
@@ -56,25 +54,26 @@ export const TOUR: TourStep[] = [
   },
   {
     path: "/",
-    hash: "#does-news-help",
     target: "[data-tour=news]",
     title: "Does news help?",
     text: "Each bar is the difference from model A with its range. The verdict: no evidence of improvement in this test period.",
   },
   {
     path: "/model-comparison",
-    hash: "#limits",
     target: "#limits",
     title: "Limits and next steps",
     text: "One market, one year, 15 companies and 42 unseen days: enough to demonstrate the method, not to prove a result. This block says what would make it firmer.",
   },
 ];
 
-/** The URL of step `n` (1-based). */
+/**
+ * The URL of step `n` (1-based). No #hash: the tour scrolls to the block itself, and a hash on a revisited
+ * address came back doubled ("#change#change") from the router cache.
+ */
 export function tourHref(n: number): string {
   const step = TOUR[n - 1];
   const q = new URLSearchParams({ ...(step.query ?? {}), date: DEMO_DATE, tour: String(n) });
-  return `${step.path}?${q}${step.hash ?? ""}`;
+  return `${step.path}?${q}`;
 }
 
 /** Step number from ?tour=, or null when the tour is not running. */
