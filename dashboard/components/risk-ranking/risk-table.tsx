@@ -12,6 +12,15 @@ const thRight = `${thBase} text-right`; // not cn(): it would drop text-caption 
 const td = "px-3 py-2.5 align-middle";
 
 export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, model = "price" }: { date: string; rows: RiskRow[]; names: Record<string, string | null>; outcomeKnown: boolean; horizon: number; news?: NewsContext["companies"] | null; model?: ModelKey }) {
+  const view = MODEL_PARAM[model];
+  // Compare a company with its neighbour in this ranking (the next place, or the previous one for the last).
+  const sorted = [...rows].sort((a, b) => a.rank - b.rank);
+  const compare = (t: string) => {
+    const i = sorted.findIndex((r) => r.ticker === t);
+    const other = sorted[i + 1] ?? sorted[i - 1];
+    const list = other ? `${t},${other.ticker}` : t;
+    return `/companies/compare?${new URLSearchParams({ ...(view ? { model: view } : {}), date, companies: list, company: t })}`;
+  };
   const explain = (t: string) => `/explainability?${new URLSearchParams({ ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date, company: t })}`;
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Risk ranking table">
@@ -56,6 +65,7 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, mode
                 <span className="flex flex-wrap gap-x-3">
                   <Link href={`${explain(r.ticker)}#why`} className="text-caption font-medium text-link hover:underline" aria-label={`Why ${r.ticker} ranks here`}>Why here?</Link>
                   <Link href={`${explain(r.ticker)}#change`} className="text-caption font-medium text-link hover:underline" aria-label={`Why did the rank of ${r.ticker} change?`}>Why did the rank change?</Link>
+                  <Link href={compare(r.ticker)} className="text-caption font-medium text-link hover:underline" aria-label={`Compare ${r.ticker} with other companies`}>Compare</Link>
                 </span>
               </td>
               <td className={cn(td, "num text-right")}>{r.dailyMove20 == null ? DASH : `±${pct(r.dailyMove20)}`}</td>

@@ -3,6 +3,7 @@ import {
   Building2,
   Database,
   GitCompare,
+  GitCompareArrows,
   LayoutDashboard,
   ListOrdered,
   type LucideIcon,
@@ -55,7 +56,7 @@ export const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
     label: "Companies",
     items: [
       { href: "/companies", label: "All companies", icon: Building2, except: ["/companies/compare"] },
-      // Phase 5 adds /companies/compare here.
+      { href: "/companies/compare", label: "Compare", icon: GitCompareArrows, keywords: "compare companies side by side" },
       { href: "/watchlists", label: "Watchlists", icon: Star },
       { href: "/alerts", label: "Alerts", icon: Bell },
     ],

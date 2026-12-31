@@ -24,7 +24,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 | 2 Ranking replay | done | see git log ("feat(v2): phase 2") |
 | 3 Volatility heatmap | done | see git log ("feat(v2): phase 3") |
 | 4 Why did the rank change? | done | see git log ("feat(v2): phase 4") |
-| 5 Company comparison | not started | |
+| 5 Company comparison | done | see git log ("feat(v2): phase 5") |
 | 6 Guided demo | not started | |
 | 7 Whole-app polish | not started | |
 | 8 Final check | not started | |
@@ -34,7 +34,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 - **API (read-only):** `GET /v1/models` (catalogue: each model's own dates and periods, the 141 shared dates, study window), `GET /v1/models/{model}/history` (every ranking of one model in one response), `GET /v1/market/weekly-volatility` (std of daily returns per company and EGX week), and `?model=` on `GET /v1/risk-ranking/{date}` (any of the four models; default A). Tests: `tests/api/test_models_api.py`.
 - **Shared context:** `lib/model-context.ts` resolves `?model`, `?date`, `?company` the same way on every page. A date that is not a prediction day of the selected model snaps to the nearest valid day and the page says so. `components/context/*`: `ModelSwitch` (the one switch, A–D only, baseline never offered), `DatePicker` (only valid days selectable; prev/next step through valid days), `ContextBar` (switch + date + study/model/period/day count), `ModelTag` / `ModelLetter`.
 - **Model colours:** A orange, B indigo, C teal, D gold (`--model-a..d` in `globals.css`, light and dark). Validated with the dataviz validator on the adjacent pair list (all checks pass in dark; in light, D is below 3:1 contrast, so the letter and label are always shown next to it).
-- **Navigation:** Overview | Rankings | Models (Comparison, Explainability) | News (Insights, Articles, Quality checks) | Companies (All companies, Watchlists, Alerts; Compare added in phase 5) | Data. Settings is in the user menu and the command palette. All old URLs still resolve (same paths).
+- **Navigation:** Overview | Rankings | Models (Comparison, Explainability) | News (Insights, Articles, Quality checks) | Companies (All companies, Compare, Watchlists, Alerts) | Data. Settings is in the user menu and the command palette. All old URLs still resolve (same paths).
 - **Overview:** context bar; dominant block (selected model's top 3 with "what happened next", biggest rank changes against 5 prediction days earlier, link to the full ranking); "How do the models compare?" (A–D, naive baseline, random on the same 42 unseen days); "Does news help?" (B, C, D minus A with 20-day block-bootstrap ranges, development in a collapsed section); actual weekly volatility heatmap preview; up to 4 headlines from the two weeks before the selected day.
 
 ## What moved where (phase 1)
@@ -99,3 +99,18 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 - The score change is split with the earlier weights for the input part and the later inputs for the weight part. Other orderings are equally exact; this one reads as "what the inputs did under the old model, then what the refit did".
 - "Mainly because of the others" compares the number of places moved by its own score (its new score against the others' earlier scores) with the places moved by the others' changes.
 - Known flaky test: `tests/models/test_ranking_report.py::test_lockbox_reads_only_the_configured_execution_directory` failed once in a full run and passed on rerun and alone (unrelated to the dashboard).
+
+## Phase 5: what was built
+
+- `/companies/compare` (Companies > Compare in the navigation and the command palette). 2 or 3 companies in `?companies=AAA,BBB[,CCC]`; unknown or repeated tickers are dropped. The shared context bar (model switch, prediction date, study chips) applies; the companies stay when the model or date changes.
+- With fewer than 2 companies: an empty state with suggestions from the selected model's real ranking on that day (top two, first against last; or, for one company, its neighbours and the other end of the ranking).
+- "The main differences" first: rule-based sentences (`lib/compare.ts`, no LLM) on the place that day, the average place over the model's days (or the share of days one was above the other), actual weekly volatility, price change over the aligned sessions, news coverage and tone, and the factor that differs most in the model's drivers that day.
+- Follow the model switch: place in the volatility ranking over the model's prediction days (gaps stay gaps: lines break where dates jump by more than 10 days, so B, C and D show the gap between their test periods), and what drives the model that day (points per factor, exact). Same for every model: weekly actual volatility, adjusted close indexed to 100, articles per week, average Laya net tone per week (weeks without news are gaps, not neutral). Every chart shares one time axis (the 183 ranked sessions, 27 Oct 2021 to 31 Jul 2022), marks the selected day and has a table view.
+- Compared companies have their own colours (`--co-1..3`: violet, magenta, green; validated as a set in light and dark, none used by a model), plus a line style (solid, dashed, dotted) and an end label, so colour is never the only cue.
+- "Compare" on every ranking row (with its neighbour in that day's ranking, keeping model and date), in the replay's selected-company footer, and as a button on each company page.
+- Data: existing read-only endpoints only (`/v1/models/{model}/history`, `/v1/poc-companies/daily`, `/v1/market/weekly-volatility`, `/v1/risk-ranking/{date}/explanation`).
+
+## Decisions to review (phase 5)
+
+- News coverage and tone are shown per EGX week rather than per session, because daily article counts are too sparse to read; the table view gives the weekly values.
+- The company page's own rank chart still shows models A and B only, with red/green bands: to be brought onto the shared model switch in phase 7.

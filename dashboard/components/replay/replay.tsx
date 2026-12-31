@@ -230,6 +230,7 @@ export function Replay({ model, series, tickers, names, initialDate, initialView
           <span className="num text-text-2">Model {MODELS[model].letter}: rank {ranks[tickers.indexOf(selected)]}{actual[tickers.indexOf(selected)] != null ? `, actually ${actual[tickers.indexOf(selected)]}` : ""}</span>
           <span className="ms-auto flex flex-wrap gap-3">
             <Link href={`/explainability?${new URLSearchParams({ ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date, company: selected })}#change`} className="font-medium text-link hover:underline">Why did the rank change?</Link>
+            <Link href={compareWith(model, date, selected, tickers, ranks)} className="font-medium text-link hover:underline">Compare</Link>
             <Link href={`/companies/${selected}`} className="font-medium text-link hover:underline">Company page</Link>
             <button type="button" onClick={() => setSelected(null)} className="text-muted-foreground hover:text-foreground">Clear</button>
           </span>
@@ -371,4 +372,12 @@ function Outcome({ model, tickers, ranks, actual, selected, onSelect }: { model:
       </div>
     </div>
   );
+}
+
+/** Compare page with the selected company and its neighbour in this day's ranking. */
+function compareWith(model: ModelKey, date: string, ticker: string, tickers: string[], ranks: number[]) {
+  const mine = ranks[tickers.indexOf(ticker)];
+  const next = tickers[ranks.indexOf(mine + 1)] ?? tickers[ranks.indexOf(mine - 1)];
+  const list = next ? `${ticker},${next}` : ticker;
+  return `/companies/compare?${new URLSearchParams({ ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date, companies: list, company: ticker })}`;
 }

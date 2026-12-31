@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, GitCompareArrows } from "lucide-react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { PriceChart, RankHistoryChart, ToneMonthsChart } from "@/components/company/poc-charts";
 import { Change, ToneTag } from "@/components/company/poc-parts";
@@ -74,7 +74,18 @@ async function CompanyBody({ params, searchParams }: { params: Promise<{ ticker:
           </span>
         }
         provenance={REAL}
-        actions={<WatchButton ticker={c.ticker} />}
+        actions={
+          <>
+            <Link
+              href={`/companies/compare?${new URLSearchParams({ companies: c.ticker, company: c.ticker })}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-3 text-[13px] font-medium text-text-2 hover:border-border-strong"
+            >
+              <GitCompareArrows className="size-4" aria-hidden />
+              Compare<span className="sr-only"> {c.ticker} with other companies</span>
+            </Link>
+            <WatchButton ticker={c.ticker} />
+          </>
+        }
       />
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
