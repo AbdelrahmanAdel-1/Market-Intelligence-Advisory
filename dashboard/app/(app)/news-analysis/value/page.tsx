@@ -6,6 +6,7 @@ import { PanelSkeleton } from "@/components/data/states";
 import { NewsUnavailable } from "@/components/news-analysis/parts";
 import { ResearchPanel } from "@/components/news-analysis/sections";
 import { GLOSSARY, InShort, More, PhaseTabs, Term } from "@/components/news-analysis/ux";
+import { UNSEEN_NOTE } from "@/lib/models";
 import { AblationRun, FlagChip, LlmResidualTable, ScreeningTable } from "@/components/news-analysis/value";
 import { getModelCompare, getNewsValue } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
@@ -52,14 +53,15 @@ async function ValueBody() {
         items={[
           <>On news days, companies turned out {num(nextDay?.newsVsNoNews.difference, 2, true)} places riskier the next session than the price model said{llmNextDay?.difference != null ? <>; on days with an LLM event, {num(llmNextDay.difference, 2, true)}</> : null}. A consistent hint, not yet proof{llmSummary ? <>: no test passes after correcting for the {llmSummary.tests} planned tests</> : null}.</>,
           <>
-            Adding news to the ranker did not beat prices alone: neither the tone (Laya){adopted.length ? " (one short-horizon version passed development, then tied on the unseen test)" : ""} nor the events (LLM)
+            Adding news to the ranker: no evidence of improvement in this test period, for the tone (Laya){adopted.length ? " (one short-horizon version passed development, then tied on the unseen test)" : ""} and for the events (LLM)
             {unseenAnalysis ? <>, which scored {num(unseenAnalysis.newsScore, 2)} against {num(unseenAnalysis.priceScore, 2)} for prices alone on the unseen days</> : null}.
           </>,
           <>
-            {llmVsNews?.difference != null ? <>What the news reports adds nothing beyond the fact that there is news ({num(llmVsNews.difference, 2, true)} places, event days vs other news days). </> : null}
+            {llmVsNews?.difference != null ? <>No evidence that what the news reports adds anything beyond the fact that there is news ({num(llmVsNews.difference, 2, true)} places, event days vs other news days). </> : null}
             So news is most useful beside the ranking: it explains what happened and what is pending.
           </>,
         ]}
+        note={UNSEEN_NOTE}
       />
 
       <ResearchPanel research={research} provenance={blocks.research} />
@@ -92,7 +94,7 @@ async function ValueBody() {
         title="Adding news to the ranker (M0 to M6)"
         description={<>M0 ranks on prices only. M1 to M6 each add one more sentiment feature. Scored with <Term define={GLOSSARY.ndcg}>NDCG@3</Term>: does the model put the truly riskiest 3 on top?</>}
         provenance={ablationProv}
-        footnote={`Rule, fixed before testing: ${ablation.rule} The unseen test was looked at only once, after the choice. A random order scores about ${ranker ? num(ranker.randomNdcgAt3, 2) : "0.35"}; ${ranker ? pct(ranker.newsCoverage, 0) : "—"} of company-days had any news.`}
+        footnote={`Rule, fixed before testing: ${ablation.rule} The unseen test was looked at only once, after the choice. ${UNSEEN_NOTE} A random order scores about ${ranker ? num(ranker.randomNdcgAt3, 2) : "0.35"}; ${ranker ? pct(ranker.newsCoverage, 0) : "—"} of company-days had any news.`}
       >
         <div className="grid gap-6">
           {ranker && <AblationRun run={ranker} />}

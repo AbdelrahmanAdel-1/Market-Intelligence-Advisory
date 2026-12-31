@@ -71,4 +71,5 @@ export const httpCompanies = {
   getDataSummary: () => getRisk("/v1/data/summary", S.DataSummary),
   getDataUniverse: () => getRisk("/v1/data/universe", S.DataUniverse),
   getNewsCoverage: () => getRisk("/v1/data/news", S.NewsCoverage),
+  getBaseline: () => getRisk("/v1/baseline", S.Baseline),
 };

@@ -7,6 +7,7 @@ import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { getRiskDay, getRiskExplanation, getRiskSummary } from "@/lib/data";
 import type { RiskDay, RiskLight, RiskRow } from "@/lib/data";
 import { DASH, date, num, pct, session } from "@/lib/format";
+import { UNSEEN_NOTE } from "@/lib/models";
 import { KpiTile, Meter } from "./kpi";
 
 const ORDER: RiskLight[] = ["red", "yellow", "green"];
@@ -74,6 +75,7 @@ export async function RiskOverview({ date: wantedDate }: { date?: string }) {
           sub={`How well the top 3 was ranked on ${finalTest.dates} unseen dates. Random order scores ${num(finalTest.randomNdcgAt3)}; perfect is 1.00.`}
           trend={<Meter value={finalTest.ndcgAt3} label={`Ranking score ${num(finalTest.ndcgAt3)} out of 1.00`} />}
         />
+        <p className="col-span-full text-caption text-muted-foreground">{UNSEEN_NOTE}</p>
       </div>
 
       <Panel
@@ -127,7 +129,7 @@ export async function RiskOverview({ date: wantedDate }: { date?: string }) {
         title="Did the groups mean anything?"
         description={`Share of companies in each group that later fell more than ${pct(largeFall, 0)} from a peak, on dates the model had never seen.`}
         provenance={real}
-        footnote={`${testPeriod}: ${finalTest.dates} dates, about two separate ${horizonSessions}-session periods, in a falling market. The Low group stood out clearly; High and Medium were close.`}
+        footnote={`${testPeriod}: ${UNSEEN_NOTE} The period fell in a falling market. The Low group stood out clearly; High and Medium were close.`}
       >
         <ul className="grid gap-4">
           {ORDER.map((light) => (

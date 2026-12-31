@@ -90,6 +90,11 @@ export async function getNewsCoverage() {
   return httpCompanies.getNewsCoverage();
 }
 
+// Naive baseline and interval sensitivity: a reference rule for the four models, not a model.
+export async function getBaseline() {
+  return httpCompanies.getBaseline();
+}
+
 export type * from "./schemas";
 export type { ChallengerModel, ExplainedModel } from "./adapters/http";
 export type { Envelope } from "./adapters/http";

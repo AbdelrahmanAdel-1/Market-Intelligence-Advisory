@@ -18,7 +18,7 @@ import { getModelCompare, getModelCompareDay, getNewsContext, getRiskDay, getRis
 import type { RiskLight, RiskScorecard, RiskSummary } from "@/lib/data";
 import { fmtMetric, METRICS, metricFromParam, metricParam, metricUnit, type MetricId } from "@/lib/metrics";
 import { date, pct, session } from "@/lib/format";
-import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, type ChallengerKey, type ModelKey } from "@/lib/models";
+import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, UNSEEN_NOTE, type ChallengerKey, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Risk ranking" };
 
@@ -170,7 +170,7 @@ function Reliability({ summary, scorecard, metric }: { summary: RiskSummary; sco
       id="risk-reliability"
       title="How reliable is it?"
       description={`How often companies in each group fell more than ${pct(largeFall, 0)} from a peak within the next ${summary.horizonSessions} sessions.`}
-      footnote={`The unseen test covers only ${finalTest.dates} dates, about two separate 20-session periods, in a falling market. Low risk does not mean safe, and it does not mean a higher return.`}
+      footnote={`${UNSEEN_NOTE} The unseen test fell in a falling market. Low risk does not mean safe, and it does not mean a higher return.`}
     >
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Reliability table">
         <table className="w-full min-w-[620px] border-collapse text-body">

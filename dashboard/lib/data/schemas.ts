@@ -604,3 +604,23 @@ export const NewsCoverage = z.object({
   records: z.object({ sourceRecords: z.number().int(), articles: z.number().int(), withRejectionReasons: z.number().int() }),
 });
 export type NewsCoverage = z.infer<typeof NewsCoverage>;
+
+// ── Naive baseline (/v1/baseline): a reference rule, not a model ────────────
+const BaselineMetric = z.object({
+  baseline: z.number(), price: z.number(), random: z.number(), difference: z.number(), low: z.number(), high: z.number(),
+  daysBetter: z.number(), daysSame: z.number(), daysWorse: z.number(),
+});
+export const Baseline = z.object({
+  rule: z.string(),
+  horizonSessions: z.number().int(),
+  samples: z.number().int(),
+  periods: z.array(z.object({ key: z.string(), label: z.string(), first: IsoDate, last: IsoDate, dates: z.number().int(), metrics: z.record(z.string(), BaselineMetric) })),
+  methods: z.array(z.object({ key: z.string(), label: z.string(), block: z.number().int(), wrap: z.boolean() })),
+  sensitivity: z.array(
+    z.object({
+      comparison: z.string(), label: z.string(), period: z.string(), periodLabel: z.string(), days: z.number().int(), mean: z.number(),
+      intervals: z.record(z.string(), z.tuple([z.number(), z.number()])),
+    }),
+  ),
+});
+export type Baseline = z.infer<typeof Baseline>;

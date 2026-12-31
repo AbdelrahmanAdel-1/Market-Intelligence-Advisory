@@ -15,7 +15,7 @@ import { KpiTile } from "@/components/overview/kpi";
 import { RiskOverview } from "@/components/overview/risk-overview";
 import { getModelCompare, getNewsAnalysis, getNewsValue } from "@/lib/data";
 import { date, int, num, pct } from "@/lib/format";
-import { CHALLENGERS, MODEL_ORDER, MODELS, type ModelKey } from "@/lib/models";
+import { CHALLENGERS, MODEL_ORDER, MODELS, NO_EVIDENCE, UNSEEN_NOTE, type ModelKey } from "@/lib/models";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -77,16 +77,17 @@ async function NewsOverview() {
       <InShort
         items={[
           <>{int(pulse.articles)} articles about the 15 companies; {pct(negShare, 0)} read as negative, {pct(recentNeg, 0)} in the last 4 weeks.</>,
-          bestModel ? <>{priceWins ? "Prices alone still rank risk best" : `The ${MODELS[bestModel].label.toLowerCase()} ranks risk best`}: {ranked.map((k) => `${num(scores[k]!, 2)} for the ${MODELS[k].label.toLowerCase()}`).join(", ")} (top-3 ranking score, NDCG@3, on {unseen?.dates ?? ""} unseen days).</> : <>Model scores are not available right now.</>,
-          <>News days do hint at next-day risk{nextDay != null ? ` (+${num(nextDay, 2)} places at the same predicted rank)` : ""}, so the news is shown beside every ranking.</>,
+          bestModel ? <>{priceWins ? `Adding news: ${NO_EVIDENCE}. Unseen scores` : `The ${MODELS[bestModel].label.toLowerCase()} ranks risk best`}: {ranked.map((k) => `${num(scores[k]!, 2)} for the ${MODELS[k].label.toLowerCase()}`).join(", ")} (top-3 ranking score, NDCG@3, on {unseen?.dates ?? ""} unseen days).</> : <>Model scores are not available right now.</>,
+          <>On news days companies turned out{nextDay != null ? ` ${num(nextDay, 2, true)} places` : ""} riskier the next session than prices said, but no test passes the correction for multiple tests. The news is shown beside every ranking to explain what happened.</>,
         ]}
+        note={UNSEEN_NOTE}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile label="Articles read" provenance={blocks.pulse} value={int(pulse.articles)} sub={`${date(pulse.weeks[0]?.week)} to ${date(pulse.weeks.at(-1)?.week)}`} />
         <KpiTile label="Negative news" provenance={blocks.pulse} value={pct(negShare, 0)} sub={`${pct(recentNeg, 0)} in the last 4 weeks`} />
         <KpiTile label="Best model so far" provenance={compare.ok ? compare.provenance : blocks.research} value={bestModel ? MODELS[bestModel].label : "—"} sub={bestModel && unseen ? `score ${num(scores[bestModel]!, 2)} on ${unseen.dates} unseen days` : "not available"} />
-        <KpiTile label="News-day risk hint" provenance={blocks.research} value={nextDay == null ? "—" : `+${num(nextDay, 2)}`} sub="places riskier next session than prices said" />
+        <KpiTile label="News-day risk hint" provenance={blocks.research} value={nextDay == null ? "—" : `+${num(nextDay, 2)}`} sub="places riskier next session than prices said; not significant after correction" />
       </div>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -120,7 +121,7 @@ async function NewsOverview() {
         </Panel>
       </div>
 
-      <Panel id="models" title="The models" description="Four ways to rank risk, all trained and tested the same way. Top-3 ranking score (NDCG@3) on the unseen days; a random order scores about 0.35." provenance={compare.ok ? compare.provenance : undefined}>
+      <Panel id="models" title="The models" description="Four ways to rank risk, all trained and tested the same way. Top-3 ranking score (NDCG@3) on the unseen days; a random order scores about 0.35." provenance={compare.ok ? compare.provenance : undefined} footnote={UNSEEN_NOTE}>
         <ul className="grid gap-2 sm:grid-cols-2">
           {MODEL_ORDER.map((k) => {
             const score = scores[k];

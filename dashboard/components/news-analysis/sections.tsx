@@ -22,11 +22,11 @@ export function ResearchPanel({ research, provenance }: { research: Research; pr
       footnote={`Diagnostic, not a trading result. ${int(period.scoredDates)} ranked days, ${date(period.first)} to ${date(period.last)}. News and no-news days are compared at the same predicted rank, because the model's riskiest pick can only turn out calmer. 95% intervals resample whole dates. Nine tests were planned; after correcting for testing nine things, the smallest adjusted p-value is ${num(smallestHolmP, 2)}.`}
     >
       <div className="mb-5 grid gap-3 md:grid-cols-3">
-        <Finding tone="neutral" title="Laya’s tone adds nothing">
-          Negative news is not followed by more unexpected risk than other news, at any horizon. A model that learns from Laya&apos;s features predicts the errors worse than a simple baseline.
+        <Finding tone="neutral" title="Laya’s tone: no evidence of improvement">
+          Negative news is not followed by more unexpected risk than other news, at any horizon. A model that learns from Laya&apos;s features does not predict the errors better than a simple baseline.
         </Finding>
-        <Finding tone="signal" title="News days hint at next-day risk">
-          At the same predicted rank, companies with news were {num(nextDay?.newsVsNoNews.difference, 2, true)} places riskier the next session. Same direction in both halves of the year ({num(s.firstHalf, 2, true)}, {num(s.secondHalf, 2, true)}) and with any one company left out ({num(s.leaveOneCompanyOut[0], 2, true)} to {num(s.leaveOneCompanyOut[1], 2, true)}).
+        <Finding tone="neutral" title="News days and next-day risk">
+          At the same predicted rank, companies with news were {num(nextDay?.newsVsNoNews.difference, 2, true)} places riskier the next session. Same direction in both halves of the year ({num(s.firstHalf, 2, true)}, {num(s.secondHalf, 2, true)}) and with any one company left out ({num(s.leaveOneCompanyOut[0], 2, true)} to {num(s.leaveOneCompanyOut[1], 2, true)}), but it does not pass the correction for the nine planned tests.
         </Finding>
         <Finding tone="signal" title="Strongest where the model is calm">
           For companies the model ranked calm (8th to 15th), a news day meant {num(calm.difference, 2, true)} places riskier next session. They ended among the 3 riskiest {pct(calm.riskiest3WithNews, 0)} of the time, against {pct(calm.riskiest3WithoutNews, 0)} without news.

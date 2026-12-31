@@ -67,3 +67,9 @@ export function challengerFromParam(v: string | string[] | undefined): Challenge
   const m = modelFromParam(v);
   return m === "price" ? "sentiment" : m;
 }
+
+/** Shown wherever unseen-test results appear: the unseen period is short. */
+export const UNSEEN_NOTE = "42 test days contain only about 2 independent 20-session windows, so treat these intervals as approximate.";
+
+/** The wording for news models that do not beat the price model. */
+export const NO_EVIDENCE = "no evidence of improvement in this test period";

@@ -5,6 +5,7 @@ import { RiskLightTag } from "@/components/risk-ranking/risk-light";
 import type { RiskDay, RiskExplanation, RiskLight, RiskScorecard } from "@/lib/data";
 import { int, pct } from "@/lib/format";
 import { fmtMetric, METRICS, metricUnit, type MetricId } from "@/lib/metrics";
+import { UNSEEN_NOTE } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
 /** The example position the money figures are worked out on. */
@@ -122,6 +123,7 @@ export function RankingCheck({ ex, rows, scorecard, metric, modelLabel, provenan
             ))}
           </dl>
         )}
+        {periods.some((p) => p.key === "final_test") && <p className="text-caption text-muted-foreground">{UNSEEN_NOTE}</p>}
       </div>
     </Panel>
   );
