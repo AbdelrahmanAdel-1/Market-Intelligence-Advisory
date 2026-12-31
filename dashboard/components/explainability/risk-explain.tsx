@@ -92,14 +92,14 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
   const feature = new Map(ex.features.map((f) => [f.id, f]));
   const view = MODEL_PARAM[model];
   const mp = metricParam(metric);
-  const keep: Record<string, string> = { ...(view ? { view } : {}), ticker: company.ticker, ...mp };
+  const keep: Record<string, string> = { ...(view ? { model: view } : {}), company: company.ticker, ...mp };
   const rankingHref = `/risk-ranking?${new URLSearchParams({ ...(view ? { model: view } : {}), date: current, ...mp })}`;
 
   return (
     <div className="grid grid-cols-12 gap-6">
       <div className="col-span-12 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p className="text-body text-text-2">
-          Explaining the {MODELS[model].label.toLowerCase()}&rsquo;s ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
+          Explaining {MODELS[model].name}&rsquo;s ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
           <Link href={rankingHref} className="font-medium text-link hover:underline">See the full ranking</Link>
         </p>
         <DateControls path="/explainability" dates={dates} index={index} keep={keep} />
@@ -305,7 +305,7 @@ function AllCompanies({ ex, selected, view, metric }: { ex: RiskExplanation; sel
               <td className="num px-3 py-2 font-semibold text-foreground">{c.rank}</td>
               <th scope="row" className="px-3 py-2 text-left">
                 <Link
-                  href={`/explainability?${new URLSearchParams({ ...(view ? { view } : {}), date: ex.date, ticker: c.ticker, ...metricParam(metric) })}#business`}
+                  href={`/explainability?${new URLSearchParams({ ...(view ? { model: view } : {}), date: ex.date, company: c.ticker, ...metricParam(metric) })}#business`}
                   aria-current={c.ticker === selected ? "true" : undefined}
                   className="font-semibold text-link hover:underline"
                 >

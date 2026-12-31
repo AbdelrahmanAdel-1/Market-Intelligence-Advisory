@@ -19,8 +19,21 @@ export async function getRiskScorecard(model: ExplainedModel = "price") {
   return httpRisk.getRiskScorecard(model);
 }
 
-export async function getRiskDay(date: string) {
-  return httpRisk.getRiskDay(date);
+export async function getRiskDay(date: string, model: ExplainedModel = "price") {
+  return httpRisk.getRiskDay(date, model);
+}
+
+// The four models side by side: each model's own dates, its full ranking history, and what happened.
+export async function getModels() {
+  return httpRisk.getModels();
+}
+
+export async function getModelHistory(model: ExplainedModel) {
+  return httpRisk.getModelHistory(model);
+}
+
+export async function getWeeklyVolatility() {
+  return httpRisk.getWeeklyVolatility();
 }
 
 export async function getRiskExplanation(date: string, model: ExplainedModel = "price") {

@@ -93,7 +93,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
     return [date(d.date), d.period === "final_test" ? "Unseen test" : "Development", fmtMetric(metric, d.price), fmtMetric(metric, d.news), c > 0 ? P : c < 0 ? S : "Same"];
   });
   const names = (ks: ChallengerKey[]) => {
-    const n = ks.map((k) => `the ${MODELS[k].label.toLowerCase()}`);
+    const n = ks.map((k) => `${MODELS[k].name}`);
     return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : (n[0] ?? "");
   };
 
@@ -117,7 +117,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         <InShort
           items={[
             <>
-              {best === "price" ? "Prices alone rank best" : `The ${MODELS[best ?? "price"].label.toLowerCase()} ranks best`} on {info.name.toLowerCase()}: the {P.toLowerCase()} scores {f(priceUnseen)} on {unseenPeriod.dates} unseen days.
+              {best === "price" ? "Prices alone rank best" : `Model ${MODELS[best ?? "price"].letter} (${MODELS[best ?? "price"].label.toLowerCase()}) ranks best`} on {info.name.toLowerCase()}: the {P.toLowerCase()} scores {f(priceUnseen)} on {unseenPeriod.dates} unseen days.
             </>,
             beatPrice.length ? (
               <>{names(beatPrice)} beat{beatPrice.length === 1 ? "s" : ""} the {P.toLowerCase()} by more than chance on these days.</>
@@ -275,7 +275,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         <Panel
           id="versions"
           title="Lighter versions we also tried"
-          description={`Instead of all six tone measures at once, adding them one by one, scored on ${METRICS[DEFAULT_METRIC].label}. None beat the ${MODELS.price.label.toLowerCase()} by the rule fixed in advance.`}
+          description={`Instead of all six tone measures at once, adding them one by one, scored on ${METRICS[DEFAULT_METRIC].label}. None beat ${MODELS.price.name} by the rule fixed in advance.`}
           provenance={{ kind: "real", note: "Real walk-forward experiments, read from their saved summaries.", sources: ["data/processed/ranking/*/summary.json"] }}
         >
           <More label="Show the versions, M0 to M6">

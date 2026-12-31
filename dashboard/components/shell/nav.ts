@@ -2,9 +2,9 @@ import {
   Bell,
   Building2,
   Database,
-  Gauge,
   GitCompare,
   LayoutDashboard,
+  ListOrdered,
   type LucideIcon,
   Microscope,
   Newspaper,
@@ -18,41 +18,60 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** Paths under this one that belong to another item (so "All companies" is not lit on Compare). */
+  except?: string[];
+  /** Words the command palette also matches. */
+  keywords?: string;
 }
 
-export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+/**
+ * Overview | Rankings | Models (Comparison, Explainability) | News (Insights, Articles, Quality checks) |
+ * Companies (All, Compare, Watchlists, Alerts) | Data. Settings lives in the user menu.
+ */
+export const NAV_GROUPS: { label: string | null; items: NavItem[] }[] = [
   {
-    label: "Research",
+    label: null,
     items: [
-      { href: "/", label: "Overview", icon: LayoutDashboard },
-      { href: "/risk-ranking", label: "Risk ranking", icon: Gauge },
-      { href: "/news-analysis", label: "News analysis", icon: Radar },
-      { href: "/model-comparison", label: "Model comparison", icon: GitCompare },
-      { href: "/explainability", label: "Explainability", icon: Microscope },
+      { href: "/", label: "Overview", icon: LayoutDashboard, keywords: "home summary" },
+      { href: "/risk-ranking", label: "Rankings", icon: ListOrdered, keywords: "volatility ranking replay heatmap" },
     ],
   },
   {
-    label: "Signals",
+    label: "Models",
     items: [
-      { href: "/news", label: "News", icon: Newspaper },
-      { href: "/companies", label: "Companies", icon: Building2 },
+      { href: "/model-comparison", label: "Comparison", icon: GitCompare, keywords: "models baseline does news help" },
+      { href: "/explainability", label: "Explainability", icon: Microscope, keywords: "why rank change drivers" },
     ],
   },
   {
-    label: "Trust",
+    label: "News",
     items: [
-      { href: "/nlp-quality", label: "NLP quality", icon: ShieldCheck },
-      { href: "/data-universe", label: "Data & universe", icon: Database },
+      { href: "/news-analysis", label: "Insights", icon: Radar, keywords: "news analysis tone events" },
+      { href: "/news", label: "Articles", icon: Newspaper, keywords: "headlines feed" },
+      { href: "/nlp-quality", label: "Quality checks", icon: ShieldCheck, keywords: "nlp guardrails" },
     ],
+  },
+  {
+    label: "Companies",
+    items: [
+      { href: "/companies", label: "All companies", icon: Building2, except: ["/companies/compare"] },
+      // Phase 5 adds /companies/compare here.
+      { href: "/watchlists", label: "Watchlists", icon: Star },
+      { href: "/alerts", label: "Alerts", icon: Bell },
+    ],
+  },
+  {
+    label: null,
+    items: [{ href: "/data-universe", label: "Data", icon: Database, keywords: "universe coverage index" }],
   },
 ];
 
-export const WORKSPACE_NAV: NavItem[] = [
-  { href: "/watchlists", label: "Watchlists", icon: Star },
-  { href: "/alerts", label: "Alerts", icon: Bell },
-  { href: "/settings", label: "Settings", icon: Settings },
-];
+/** Reached from the user menu, listed in the command palette too. */
+export const ACCOUNT_NAV: NavItem[] = [{ href: "/settings", label: "Settings", icon: Settings, keywords: "profile theme account" }];
 
-export function isActive(pathname: string, href: string) {
+export function isActive(pathname: string, item: NavItem | string) {
+  const href = typeof item === "string" ? item : item.href;
+  const except = typeof item === "string" ? [] : (item.except ?? []);
+  if (except.some((e) => pathname === e || pathname.startsWith(`${e}/`))) return false;
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }

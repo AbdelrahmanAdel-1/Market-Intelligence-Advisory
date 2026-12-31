@@ -22,8 +22,8 @@ export function periodMetric(p: ComparePeriod, m: MetricId): PeriodMetric | null
 export function verdict(v: PeriodMetric, m: MetricId, challenger: ChallengerKey = "sentiment"): { text: string; better: "price" | "challenger" | null } {
   const challengerBetter = METRICS[m].lowerIsBetter ? v.high < 0 : v.low > 0;
   const priceBetter = METRICS[m].lowerIsBetter ? v.low > 0 : v.high < 0;
-  if (priceBetter) return { text: `The ${MODELS.price.label.toLowerCase()} ranked better`, better: "price" };
-  if (challengerBetter) return { text: `The ${MODELS[challenger].label.toLowerCase()} ranked better`, better: "challenger" };
+  if (priceBetter) return { text: `Model ${MODELS.price.letter} (${MODELS.price.label.toLowerCase()}) ranked better`, better: "price" };
+  if (challengerBetter) return { text: `Model ${MODELS[challenger].letter} (${MODELS[challenger].label.toLowerCase()}) ranked better`, better: "challenger" };
   return { text: "No clear difference", better: null };
 }
 

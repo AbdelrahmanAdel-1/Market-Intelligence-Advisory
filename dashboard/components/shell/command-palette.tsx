@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Search, Star } from "lucide-react";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { toggleTicker, useWatchlists } from "@/lib/local-store";
-import { NAV_GROUPS, WORKSPACE_NAV } from "./nav";
+import { ACCOUNT_NAV, NAV_GROUPS } from "./nav";
 
 export interface PaletteCompany {
   ticker: string;
@@ -96,10 +96,10 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
               </CommandGroup>
             )}
             <CommandGroup heading="Pages">
-              {[...NAV_GROUPS.flatMap((g) => g.items), ...WORKSPACE_NAV].map((item) => (
-                <CommandItem key={item.href} value={`page ${item.label}`} onSelect={() => go(item.href)}>
+              {NAV_GROUPS.flatMap((g) => g.items.map((item) => ({ ...item, group: g.label }))).concat(ACCOUNT_NAV.map((item) => ({ ...item, group: null }))).map((item) => (
+                <CommandItem key={item.href} value={`page ${item.group ?? ""} ${item.label} ${item.keywords ?? ""}`} onSelect={() => go(item.href)}>
                   <item.icon className="size-4 text-subtle" />
-                  {item.label}
+                  {item.group ? <span><span className="text-muted-foreground">{item.group} · </span>{item.label}</span> : item.label}
                 </CommandItem>
               ))}
             </CommandGroup>

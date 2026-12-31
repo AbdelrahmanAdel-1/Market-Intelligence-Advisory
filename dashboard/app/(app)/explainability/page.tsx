@@ -28,15 +28,16 @@ export default function ExplainabilityPage({ searchParams }: { searchParams: Pro
 async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   // `sample` was the old name of the news view; keep its links working.
-  const model: ModelKey = one(params.view) === "sample" ? "sentiment" : modelFromParam(params.view);
+  const model: ModelKey = one(params.view) === "sample" ? "sentiment" : modelFromParam(params.model ?? params.view);
   // Keep the day and the company when switching model, so the same case can be compared.
   const keep: Record<string, string> = {};
   for (const k of ["date", "ticker"] as const) if (typeof params[k] === "string") keep[k] = params[k] as string;
+  if (typeof params.company === "string" && !keep.ticker) keep.ticker = params.company;
   const metric = metricFromParam(params.metric);
   Object.assign(keep, metricParam(metric));
   const href = (m: ModelKey) => {
     const p = MODEL_PARAM[m];
-    const q = new URLSearchParams(p ? { view: p, ...keep } : keep).toString();
+    const q = new URLSearchParams(p ? { model: p, ...keep } : keep).toString();
     return q ? `/explainability?${q}` : "/explainability";
   };
   return (
@@ -54,7 +55,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
         }))}
       />
       <MetricSelect value={metric} />
-      <RiskExplain model={model} date={one(params.date)} ticker={one(params.ticker)} metric={metric} />
+      <RiskExplain model={model} date={one(params.date)} ticker={one(params.ticker) ?? one(params.company)} metric={metric} />
     </div>
   );
 }

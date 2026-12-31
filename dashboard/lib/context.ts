@@ -1,31 +1,52 @@
 /**
  * URL params that travel between pages, so a shared link keeps the same view:
- *   ?model=…  and the ranking metric (lib/metrics.ts).
+ *   ?model=…  (sentiment, analysis, news-only; none = model A)
+ *   ?date=…   (YYYY-MM-DD, snapped to the model's nearest prediction day)
+ *   ?company=… (ticker)
+ *   ?metric=… (the ranking measure, lib/metrics.ts)
  */
-export const CONTEXT_KEYS = ["asof", "model", "k", "period"] as const;
+export const CONTEXT_KEYS = ["model", "date", "company", "metric"] as const;
 
-/** Carry the context params over to another route. */
+/** Carry the context params over to another route (an explicit value in `href` wins). */
 export function withContext(href: string, params: URLSearchParams | null): string {
   if (!params) return href;
-  const keep = new URLSearchParams();
-  // The ranking metric (lib/metrics.ts) travels too, so the same measure is used on every page.
-  for (const key of [...CONTEXT_KEYS, "metric"]) {
+  const [path, query = ""] = href.split("?");
+  const keep = new URLSearchParams(query);
+  for (const key of CONTEXT_KEYS) {
     const v = params.get(key);
-    if (v) keep.set(key, v);
+    if (v && !keep.has(key)) keep.set(key, v);
   }
   const qs = keep.toString();
-  if (!qs) return href;
-  return href.includes("?") ? `${href}&${qs}` : `${href}?${qs}`;
+  return qs ? `${path}?${qs}` : path;
 }
 
-/** Same page, with some URL params replaced (used by in-page selectors rendered as links). */
+/** Same page, with some URL params replaced; an empty override removes the param. */
 export function hrefWith(pathname: string, params: Record<string, string | string[] | undefined>, overrides: Record<string, string>): string {
   const next = new URLSearchParams();
   for (const [key, v] of Object.entries(params)) {
     const value = Array.isArray(v) ? v[0] : v;
     if (value != null) next.set(key, value);
   }
-  for (const [key, value] of Object.entries(overrides)) next.set(key, value);
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === "") next.delete(key);
+    else next.set(key, value);
+  }
   const qs = next.toString();
   return qs ? `${pathname}?${qs}` : pathname;
+}
+
+/** First value of a search param. */
+export const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The valid date nearest to `wanted` (ties go to the earlier one); the latest date when none is asked for. */
+export function nearestDate(wanted: string | undefined, dates: string[]): { date: string; moved: boolean } {
+  if (!dates.length) return { date: wanted ?? "", moved: false };
+  if (!wanted || !ISO.test(wanted)) return { date: dates[dates.length - 1], moved: false };
+  if (dates.includes(wanted)) return { date: wanted, moved: false };
+  const t = Date.parse(wanted);
+  let best = dates[0];
+  for (const d of dates) if (Math.abs(Date.parse(d) - t) < Math.abs(Date.parse(best) - t)) best = d;
+  return { date: best, moved: true };
 }

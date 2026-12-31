@@ -42,7 +42,11 @@ export type ChallengerModel = Exclude<ExplainedModel, "price">;
 export const httpRisk = {
   getRiskSummary: (model: ExplainedModel = "price") => getRisk("/v1/risk-ranking", S.RiskSummary, { model: model === "price" ? undefined : model }),
   getRiskScorecard: (model: ExplainedModel = "price") => getRisk("/v1/risk-ranking/scorecard", S.RiskScorecard, { model: model === "price" ? undefined : model }),
-  getRiskDay: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}`, S.RiskDay),
+  getRiskDay: (date: string, model: ExplainedModel = "price") =>
+    getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}`, S.RiskDay, { model: model === "price" ? undefined : model }),
+  getModels: () => getRisk("/v1/models", S.ModelCatalogue),
+  getModelHistory: (model: ExplainedModel) => getRisk(`/v1/models/${model}/history`, S.ModelHistory),
+  getWeeklyVolatility: () => getRisk("/v1/market/weekly-volatility", S.WeeklyVolatility),
   getRiskExplanation: (date: string, model: ExplainedModel = "price") =>
     getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}/explanation`, S.RiskExplanation, { model: model === "price" ? undefined : model }),
 };

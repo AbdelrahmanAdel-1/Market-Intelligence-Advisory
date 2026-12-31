@@ -11,7 +11,7 @@ export function baselineVerdict(m: BaselineMetric, metric: MetricId): string {
   const lower = METRICS[metric].lowerIsBetter;
   const priceBetter = lower ? m.high < 0 : m.low > 0;
   const baselineBetter = lower ? m.low > 0 : m.high < 0;
-  if (priceBetter) return `The ${MODELS.price.label.toLowerCase()} ranked better`;
+  if (priceBetter) return `Model ${MODELS.price.letter} (${MODELS.price.label.toLowerCase()}) ranked better`;
   if (baselineBetter) return "The baseline ranked better";
   return "No clear difference";
 }

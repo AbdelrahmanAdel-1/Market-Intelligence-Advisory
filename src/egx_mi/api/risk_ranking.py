@@ -87,6 +87,7 @@ class RiskRow(BaseModel):
     dailyMove20: float | None
     actualRank: int | None
     largestFall: float | None
+    score: float | None = None
 
 
 class RiskDay(BaseModel):
@@ -269,23 +270,25 @@ def scorecard(conn: Connection, model: ModelKey = "price") -> ScorecardEnvelope:
 
 
 @router.get("/{date}")
-def day(date: dt.date, conn: Connection) -> DayEnvelope:
+def day(date: dt.date, conn: Connection, model: ModelKey = "price") -> DayEnvelope:
+    """One day's ranking by any of the four models (the price model when none is named)."""
     rows = conn.execute(
         """
         WITH run AS (SELECT run_id, config->'days'->%(key)s AS details FROM model_runs
                      WHERE model_label = %(label)s ORDER BY run_id DESC LIMIT 1)
-        SELECT p.rank, c.name_en, c.name_ar, run.details->p.company_id AS d
+        SELECT p.rank, p.score, c.name_en, c.name_ar, run.details->p.company_id AS d
         FROM run JOIN predictions p USING (run_id) JOIN companies c USING (company_id)
         WHERE p.trade_date = %(date)s ORDER BY p.rank
-        """, {"key": date.isoformat(), "label": MODEL_LABEL, "date": date}).fetchall()
+        """, {"key": date.isoformat(), "label": LABELS[model], "date": date}).fetchall()
     if not rows:
         raise HTTPException(status_code=404, detail=f"No risk ranking for {date}.")
-    return DayEnvelope(provenance=Provenance(), data=RiskDay(date=date, rows=[
+    return DayEnvelope(provenance=provenance(model), data=RiskDay(date=date, rows=[
         RiskRow(rank=r["rank"], light=light_for(r["rank"], len(rows)), ticker=r["d"]["ticker"],
                 nameEn=r["name_en"], nameAr=r["name_ar"], reason=r["d"]["reason"],
                 evidence=r["d"]["evidence"],
                 dailyMove20=r["d"]["daily_move_20"], actualRank=r["d"]["actual_rank"],
-                largestFall=r["d"]["largest_fall"]) for r in rows]))
+                largestFall=r["d"]["largest_fall"],
+                score=None if r.get("score") is None else float(r["score"])) for r in rows]))
 
 
 @router.get("/{date}/explanation")
@@ -317,6 +320,8 @@ def create_app(dsn: str | None = None) -> FastAPI:
     from egx_mi.api.baseline import router as baseline_router
     from egx_mi.api.companies import router as companies_router
     from egx_mi.api.data_summary import router as data_router
+    from egx_mi.api.models_api import market as market_router
+    from egx_mi.api.models_api import router as models_router
     from egx_mi.api.news_analysis import router as news_router
 
     app = FastAPI(title="EGX risk ranking API", version="1")
@@ -326,6 +331,8 @@ def create_app(dsn: str | None = None) -> FastAPI:
     app.include_router(companies_router)
     app.include_router(data_router)
     app.include_router(baseline_router)
+    app.include_router(models_router)
+    app.include_router(market_router)
 
     @app.exception_handler(psycopg.OperationalError)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:

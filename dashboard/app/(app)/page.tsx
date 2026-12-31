@@ -1,32 +1,34 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowRight, ArrowUpRight, Gauge, Newspaper } from "lucide-react";
-import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
+import { ArrowRight } from "lucide-react";
+import { ContextBar } from "@/components/context/context-bar";
 import { PageHeader } from "@/components/data/page-header";
-import { Panel } from "@/components/data/panel";
-import { Segmented } from "@/components/data/segmented";
 import { PanelSkeleton } from "@/components/data/states";
-import { ModelIcon, StatusBadge } from "@/components/models/model-parts";
-import { PulseChart } from "@/components/news-analysis/charts";
-import { NewsUnavailable, PolarityTag } from "@/components/news-analysis/parts";
-import { InShort } from "@/components/news-analysis/ux";
-import { KpiTile } from "@/components/overview/kpi";
-import { RiskOverview } from "@/components/overview/risk-overview";
-import { getModelCompare, getNewsAnalysis, getNewsValue } from "@/lib/data";
-import { date, int, num, pct } from "@/lib/format";
-import { CHALLENGERS, MODEL_ORDER, MODELS, NO_EVIDENCE, UNSEEN_NOTE, type ModelKey } from "@/lib/models";
+import { Heatmap } from "@/components/heatmap/heatmap";
+import { Headlines, ModelScores, NewsVerdict, TopThree, type Move, type ScoreRow } from "@/components/overview/blocks";
+import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
+import { getBaseline, getModelHistory, getNewsFeed, getRiskDay, getRiskScorecard, getWeeklyVolatility, listPocCompanies } from "@/lib/data";
+import { hrefWith, one } from "@/lib/context";
+import { actualGrid, steps } from "@/lib/heatmap";
+import { MODEL_ORDER, MODEL_PARAM, MODELS, STUDY_LABEL } from "@/lib/models";
+import { resolveContext, type SearchParams } from "@/lib/model-context";
 
 export const metadata: Metadata = { title: "Overview" };
 
-type SearchParams = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+/** "What changed" compares with the ranking 5 prediction days earlier. */
+const STEP_BACK = 5;
+const DAY = 86_400_000;
 
-export default function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Overview" description="The 15 companies at a glance: where the price risk is, and what the news says." />
-      <Suspense fallback={<PanelSkeleton height={620} />}>
+      <PageHeader
+        title="Overview"
+        description={`${STUDY_LABEL}: four models rank 15 EGX companies by how much their prices are expected to move over the next 20 sessions. Choose a model and a day.`}
+      />
+      <Suspense fallback={<OverviewSkeleton />}>
         <View searchParams={searchParams} />
       </Suspense>
     </>
@@ -35,112 +37,103 @@ export default function OverviewPage({ searchParams }: { searchParams: Promise<S
 
 async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const view = one(params.view) === "news" || one(params.view) === "sample" ? "news" : "risk";
+  // The old news view of this page: its content now lives in "Does news help?" below and on the News pages.
+  if (one(params.view) === "news" || one(params.view) === "sample") redirect("/#does-news-help");
+  const ctx = await resolveContext(params);
+  if (!ctx.ok) return <RiskUnavailable problem={ctx.problem} />;
+  const { model, date } = ctx;
+  const from = new Date(Date.parse(`${date}T00:00:00Z`) - 13 * DAY).toISOString().slice(0, 10);
+
+  const [day, history, cards, baseline, weekly, feed, companies] = await Promise.all([
+    getRiskDay(date, model),
+    getModelHistory(model),
+    Promise.all(MODEL_ORDER.map((k) => getRiskScorecard(k))),
+    getBaseline(),
+    getWeeklyVolatility(),
+    getNewsFeed({ from, to: date, pageSize: 4 }),
+    listPocCompanies(),
+  ]);
+  const names: Record<string, string> = companies.ok ? Object.fromEntries(companies.data.map((c) => [c.ticker, c.nameEn])) : {};
+  if (!day.ok) return <RiskUnavailable problem={day.problem} />;
+
+  // Biggest moves against 5 prediction days earlier, from the model's own history.
+  let moves: Move[] = [];
+  let before: string | null = null;
+  if (history.ok) {
+    const days = history.data.days;
+    const i = days.findIndex((d) => d.date === date);
+    if (i >= STEP_BACK) {
+      const then = days[i - STEP_BACK];
+      const now = days[i];
+      before = then.date;
+      moves = history.data.tickers
+        .map((t, j) => ({ ticker: t, name: names[t] ?? null, from: then.ranks[j], to: now.ranks[j] }))
+        .filter((m) => m.from !== m.to)
+        .sort((a, b) => Math.abs(b.to - b.from) - Math.abs(a.to - a.from) || a.to - b.to)
+        .slice(0, 4);
+    }
+  }
+
+  // Unseen-test top-3 score of the four models, the naive baseline and random order, on the same 42 days.
+  const unseen = cards.map((c) => (c.ok ? c.data.periods.find((p) => p.key === "final_test") : undefined));
+  const first = unseen.find(Boolean);
+  const basePeriod = baseline.ok ? baseline.data.periods.find((p) => p.key === "final_test") : undefined;
+  const scoreRows: ScoreRow[] = [
+    ...MODEL_ORDER.map((k, i) => ({ key: k, label: MODELS[k].label, value: unseen[i]?.scores.ndcg_3 ?? null })),
+    { key: "baseline" as const, label: "Naive baseline", value: basePeriod?.metrics.ndcg_3?.baseline ?? null },
+    { key: "random" as const, label: "Random order", value: first?.random.ndcg_3 ?? null },
+  ];
+
+  const rankingHref = hrefWith("/risk-ranking", {}, { ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date });
+  const grid = weekly.ok ? actualGrid(weekly.data) : null;
+
   return (
-    <div className="grid gap-6">
-      <Segmented
-        label="Overview of"
-        value={view}
-        className="justify-self-start"
-        options={[
-          { value: "risk", label: "Risk", hint: "Which companies may move most", href: "/", icon: <Gauge className="size-4 shrink-0" aria-hidden /> },
-          { value: "news", label: "News and models", hint: "What the news says, which model works", href: "/?view=news", icon: <Newspaper className="size-4 shrink-0" aria-hidden /> },
-        ]}
-      />
-      {view === "news" ? <NewsOverview /> : <RiskOverview date={one(params.date)} />}
-    </div>
+    <>
+      <ContextBar ctx={ctx} path="/" params={params} />
+      <div className="grid grid-cols-12 gap-5">
+        <div className="col-span-12 xl:col-span-8">
+          <TopThree names={names} model={model} date={date} rows={day.data.rows} moves={moves} before={before} horizon={ctx.catalogue.horizonSessions} rankingHref={rankingHref} />
+        </div>
+        <div className="col-span-12 xl:col-span-4">
+          {first ? <ModelScores rows={scoreRows} days={first.dates} first={first.first} last={first.last} /> : <RiskUnavailable problem="empty" />}
+        </div>
+        <div className="col-span-12">{baseline.ok ? <NewsVerdict baseline={baseline.data} /> : <RiskUnavailable problem={baseline.problem} />}</div>
+        <section aria-labelledby="heat-title" className="col-span-12 rounded-xl border border-border bg-surface-1 p-5 lg:col-span-7">
+          <header className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="heat-title" className="text-[15px] leading-6 font-semibold text-foreground">How volatile each company actually was, week by week</h2>
+            <Link href="/risk-ranking" className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">Rankings <ArrowRight className="size-3.5" aria-hidden /></Link>
+          </header>
+          <p className="mt-0.5 mb-3 text-dense text-muted-foreground">Stronger colour means larger daily price moves that week. This is what happened, so it is the same for every model.</p>
+          {grid ? (
+            <Heatmap
+              grid={grid}
+              edges={steps(grid.values)}
+              unit="pct"
+              valueLabel="daily volatility"
+              compact
+              caption="Actual weekly volatility, 15 companies by week"
+              links={grid.tickers.map((t) => grid.weeks.map(() => ({ href: `/companies/${t}`, label: "Open the company page" })))}
+            />
+          ) : (
+            <p className="text-dense text-muted-foreground">Weekly volatility is not available right now.</p>
+          )}
+          <p className="mt-2 text-caption text-muted-foreground">Each cell: the standard deviation of the company&rsquo;s daily returns in that EGX week (Sunday to Thursday). Weeks with fewer than 3 returns are hatched.</p>
+        </section>
+        <div className="col-span-12 lg:col-span-5">
+          {feed.ok ? <Headlines items={feed.data.items} from={from} to={date} /> : <Headlines items={[]} from={from} to={date} />}
+        </div>
+      </div>
+    </>
   );
 }
 
-async function NewsOverview() {
-  const [news, compares, value] = await Promise.all([getNewsAnalysis(), Promise.all(CHALLENGERS.map((k) => getModelCompare(k))), getNewsValue()]);
-  if (!news.ok) return <NewsUnavailable problem={news.problem} />;
-  const { pulse, blocks } = news.data;
-  const compare = compares[0];
-  const unseenOf = (i: number) => { const c = compares[i]; return c.ok ? c.data.periods.find((p) => p.key === "final_test") : undefined; };
-  const unseen = unseenOf(0);
-  // Unseen NDCG@3 of every model; the price model's score comes with any comparison (same rows).
-  const scores: Record<ModelKey, number | null> = {
-    price: unseen?.priceScore ?? null,
-    ...Object.fromEntries(CHALLENGERS.map((k, i) => [k, unseenOf(i)?.newsScore ?? null])),
-  } as Record<ModelKey, number | null>;
-  const ranked = MODEL_ORDER.filter((k) => scores[k] != null).sort((a, b) => scores[b]! - scores[a]!);
-  const bestModel = ranked[0];
-  const nextDay = value.ok ? value.data.research.horizons.find((h) => h.sessions === 1)?.newsVsNoNews.difference : null;
-  const negShare = pulse.labelCounts.negative / pulse.articles;
-  const recentWeeks = pulse.weeks.slice(-4);
-  const recentNeg = recentWeeks.reduce((a, w) => a + w.negative, 0) / Math.max(1, recentWeeks.reduce((a, w) => a + w.positive + w.neutral + w.negative, 0));
-  const priceWins = bestModel ? bestModel === "price" : null;
-
+function OverviewSkeleton() {
   return (
-    <div className="grid gap-6">
-      <InShort
-        items={[
-          <>{int(pulse.articles)} articles about the 15 companies; {pct(negShare, 0)} read as negative, {pct(recentNeg, 0)} in the last 4 weeks.</>,
-          bestModel ? <>{priceWins ? `Adding news: ${NO_EVIDENCE}. Unseen scores` : `The ${MODELS[bestModel].label.toLowerCase()} ranks risk best`}: {ranked.map((k) => `${num(scores[k]!, 2)} for the ${MODELS[k].label.toLowerCase()}`).join(", ")} (top-3 ranking score, NDCG@3, on {unseen?.dates ?? ""} unseen days).</> : <>Model scores are not available right now.</>,
-          <>On news days companies turned out{nextDay != null ? ` ${num(nextDay, 2, true)} places` : ""} riskier the next session than prices said, but no test passes the correction for multiple tests. The news is shown beside every ranking to explain what happened.</>,
-        ]}
-        note={UNSEEN_NOTE}
-      />
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Articles read" provenance={blocks.pulse} value={int(pulse.articles)} sub={`${date(pulse.weeks[0]?.week)} to ${date(pulse.weeks.at(-1)?.week)}`} />
-        <KpiTile label="Negative news" provenance={blocks.pulse} value={pct(negShare, 0)} sub={`${pct(recentNeg, 0)} in the last 4 weeks`} />
-        <KpiTile label="Best model so far" provenance={compare.ok ? compare.provenance : blocks.research} value={bestModel ? MODELS[bestModel].label : "—"} sub={bestModel && unseen ? `score ${num(scores[bestModel]!, 2)} on ${unseen.dates} unseen days` : "not available"} />
-        <KpiTile label="News-day risk hint" provenance={blocks.research} value={nextDay == null ? "—" : `+${num(nextDay, 2)}`} sub="places riskier next session than prices said; not significant after correction" />
-      </div>
-
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <ChartPanel
-          id="tone"
-          title="News tone, week by week"
-          description="Positive articles above the line, negative below."
-          provenance={blocks.pulse}
-          table={<DataTable caption="Weekly articles by Laya label" head={["Week", "Positive", "Neutral", "Negative"]} rows={pulse.weeks.map((w) => [date(w.week), int(w.positive), int(w.neutral), int(w.negative)])} />}
-          footnote={<Link href="/news-analysis" className="font-medium text-link hover:underline">Open News analysis</Link>}
-        >
-          <PulseChart weeks={pulse.weeks} />
-        </ChartPanel>
-
-        <Panel id="latest" title="Latest headlines" description="The newest articles, with how Laya read them." provenance={blocks.pulse}>
-          <ul className="divide-y divide-border">
-            {pulse.latest.slice(0, 5).map((h, i) => (
-              <li key={`${h.url}-${h.ticker}-${i}`} className="grid gap-1 py-2.5 first:pt-0">
-                <div className="flex items-center gap-2 text-caption text-muted-foreground">
-                  <Link href={`/news-analysis/${h.ticker}`} className="num font-semibold text-link hover:underline">{h.ticker}</Link>
-                  <span>{date(h.date)}</span>
-                  <PolarityTag polarity={h.label} className="ms-auto" />
-                </div>
-                <a href={h.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar line-clamp-2 text-right text-dense text-foreground hover:text-link">
-                  {h.title}
-                  <ArrowUpRight className="ms-1 inline size-3 text-muted-foreground" aria-hidden />
-                </a>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </div>
-
-      <Panel id="models" title="The models" description="Four ways to rank risk, all trained and tested the same way. Top-3 ranking score (NDCG@3) on the unseen days; a random order scores about 0.35." provenance={compare.ok ? compare.provenance : undefined} footnote={UNSEEN_NOTE}>
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {MODEL_ORDER.map((k) => {
-            const score = scores[k];
-            return (
-              <li key={k} className="flex items-center gap-3 rounded-md border border-border px-3 py-2.5">
-                <ModelIcon model={k} className="text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-dense font-medium text-foreground">{MODELS[k].label}</span>
-                  <span className="block text-caption text-muted-foreground">{MODELS[k].hint}</span>
-                </span>
-                {score != null ? <span className="num text-[15px] font-semibold text-foreground">{num(score, 2)}</span> : <StatusBadge status={MODELS[k].status} />}
-              </li>
-            );
-          })}
-        </ul>
-        <Link href="/model-comparison" className="mt-3 inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">
-          Compare the models <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
-      </Panel>
+    <div className="grid grid-cols-12 gap-5" aria-busy="true" aria-label="Loading the overview">
+      <PanelSkeleton className="col-span-12" height={60} />
+      <PanelSkeleton className="col-span-12 xl:col-span-8" height={360} />
+      <PanelSkeleton className="col-span-12 xl:col-span-4" height={360} />
+      <PanelSkeleton className="col-span-12" height={180} />
     </div>
   );
 }

@@ -127,6 +127,7 @@ export const RiskRow = z.object({
   /** Known only once the horizon has passed; null before that. */
   actualRank: z.number().int().nullable(),
   largestFall: z.number().nullable(),
+  score: z.number().nullable().optional(),
 });
 export type RiskRow = z.infer<typeof RiskRow>;
 
@@ -624,3 +625,42 @@ export const Baseline = z.object({
   ),
 });
 export type Baseline = z.infer<typeof Baseline>;
+
+// ── four models: catalogue, ranking history, weekly actual volatility ────────
+export const ModelKeySchema = z.enum(["price", "sentiment", "analysis", "newsOnly"]);
+export const PeriodKey = z.enum(["development", "final_test"]);
+export type PeriodKey = z.infer<typeof PeriodKey>;
+export const ModelEntry = z.object({
+  key: ModelKeySchema,
+  runLabel: z.string(),
+  dates: z.array(IsoDate),
+  periods: z.array(z.object({ key: PeriodKey, first: IsoDate, last: IsoDate, dates: z.number().int() })),
+});
+export type ModelEntry = z.infer<typeof ModelEntry>;
+export const ModelCatalogue = z.object({
+  studyStart: IsoDate,
+  studyEnd: IsoDate,
+  horizonSessions: z.number().int(),
+  models: z.array(ModelEntry),
+  sharedDates: z.array(IsoDate),
+});
+export type ModelCatalogue = z.infer<typeof ModelCatalogue>;
+export const ModelHistory = z.object({
+  model: ModelKeySchema,
+  tickers: z.array(Ticker),
+  days: z.array(z.object({
+    date: IsoDate,
+    period: PeriodKey.nullable(),
+    ranks: z.array(z.number().int()),
+    scores: z.array(z.number()),
+    actual: z.array(z.number().int().nullable()),
+  })),
+});
+export type ModelHistory = z.infer<typeof ModelHistory>;
+export const WeeklyVolatility = z.object({
+  tickers: z.array(Ticker),
+  weeks: z.array(z.object({ start: IsoDate, end: IsoDate, sessions: z.number().int() })),
+  values: z.array(z.array(z.number().nullable())),
+  minReturns: z.number().int(),
+});
+export type WeeklyVolatility = z.infer<typeof WeeklyVolatility>;
