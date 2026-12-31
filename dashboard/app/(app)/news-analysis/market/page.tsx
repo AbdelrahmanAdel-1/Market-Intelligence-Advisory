@@ -13,7 +13,7 @@ import type { Provenance } from "@/lib/data/schemas";
 import { date, int, num, pct } from "@/lib/format";
 import { llmIsReal } from "@/lib/llm";
 
-export const metadata: Metadata = { title: "News and the market" };
+export const metadata: Metadata = { title: "News analysis: how the market reacts" };
 
 const TONE: Record<string, React.ReactNode> = {
   negative: <span className="inline-flex items-center gap-1"><PolarityTag polarity="negative" className="text-dense" /> news</span>,
@@ -25,7 +25,7 @@ export default function NewsMarketPage() {
   return (
     <>
       <PageHeader
-        title="News analysis"
+        title="News analysis: how the market reacts"
         description="Does the market behave differently when there is news?"
       />
       <PhaseTabs active={2} />

@@ -43,7 +43,7 @@ export function PhaseTabs({ active }: { active: 1 | 2 | 3 }) {
 export function Findings({ children }: { children: React.ReactNode }) {
   return (
     <section aria-label="What we found" className="grid gap-3">
-      <h2 className="text-caption font-semibold tracking-wide text-muted-foreground uppercase">What we found</h2>
+      <h2 className="text-[15px] leading-6 font-semibold text-foreground">What we found</h2>
       <div className="grid gap-3 md:grid-cols-3">{children}</div>
     </section>
   );
@@ -138,7 +138,7 @@ export function HeatTable({ caption, columns, rows, columnLabel, rowLabel }: {
 export function InShort({ items, note }: { items: React.ReactNode[]; note?: React.ReactNode }) {
   return (
     <section aria-label="In short" className="rounded-lg border border-border bg-surface-1 px-4 py-3.5">
-      <h2 className="text-caption font-semibold tracking-wide text-muted-foreground uppercase">In short</h2>
+      <h2 className="text-[15px] leading-6 font-semibold text-foreground">In short</h2>
       <ul className="mt-2 grid gap-1.5">
         {items.map((item, i) => (
           <li key={i} className="flex gap-2.5 text-dense text-foreground">
