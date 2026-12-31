@@ -15,7 +15,7 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 |---|---|---|
 | 0 Prepare | done | see git log ("dalil: phase 0") |
 | 1 Allowed questions | done | see git log ("dalil: phase 1") |
-| 2 Answers | not started | |
+| 2 Answers | done | see git log ("dalil: phase 2") |
 | 3 Security and limits | not started | |
 | 4 Mascot | not started | |
 | 5 Interface | not started | |
@@ -47,3 +47,17 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
   - Unavailable date: buttons for the nearest day before and after; never a silent switch.
   - Rank change with one date: compared with 5 prediction days earlier (shown in the answer).
 - Tests: `tests/assistant/test_understanding.py` (59, no database, no Gemini).
+
+## Phase 2
+
+- Code: `data.py` (typed read-only functions that call the existing API handlers: `day`, `explanation`, `_change`, `scorecard`, `baseline`, `company`, `feed`, `catalogue`, `data_summary`), `templates.py` (one English and one Arabic template per intent, fixed messages, number formatting copied from `dashboard/lib/format.ts`, source links built in code, 2 follow-up buttons), `engine.py` (validate, resolve, read, fill, check).
+- Decisions:
+  - "Predicted volatility": the models predict a rank, not a number. Answers give the rank and group, and the "Daily volatility" (last 20 sessions) exactly as the Risk ranking table shows it, named as such.
+  - "Why" answers use the Explainability numbers only (factor and measure effects in points); the stored English "reason" sentences are not reused, so English and Arabic say the same thing.
+  - Rank change uses the same `_change` arithmetic as the Explainability page; the answer ends with "These figures describe the model's arithmetic, not real-world causes."
+  - The check step proves each number shown came from a formatter (or a fixed sentence), and that each link points to one of our pages. A failure gives the fixed "not found" message.
+  - Arabic: numbers keep the dashboard format (Western digits, real minus sign) inside invisible left-to-right marks; dates use Arabic month names; headlines are shown as stored.
+  - Glossary question with no clear term: ask with 6 term buttons.
+  - Arabic company names with a joined proclitic (والسويدي, لابن سينا, للتجاري) are matched.
+- Tests: `tests/assistant/test_answers.py` with fake data functions (`tests/assistant/fakes.py`): every data intent x 4 models x 2 languages, model-free intents, rounding, missing data, missing template values, refusals, buttons, cache, the check.
+- Live check against the real database with the fake provider: 300 questions (25 questions x 4 models x 3 dates); every one answered or correctly asked back (first-day rank change says there is no earlier day).

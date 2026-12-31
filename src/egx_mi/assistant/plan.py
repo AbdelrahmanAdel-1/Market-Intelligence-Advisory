@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
+from egx_mi.assistant.glossary import TERMS
 from egx_mi.assistant.resolve import (
     KEY_TO_LETTER,
     LETTER_TO_KEY,
@@ -23,6 +24,7 @@ NEEDS_MODEL = {"ranking", "company_rank", "why_rank", "rank_change", "predicted_
 NEEDS_DATE = NEEDS_MODEL
 ONE_COMPANY = {"company_rank", "why_rank", "rank_change", "company_summary"}
 OPTIONAL_COMPANY = {"predicted_vs_actual", "news"}
+COMMON_TERMS = ("volatility_ranking", "volatility_group", "ndcg3", "naive_baseline", "unseen_test", "early_research")
 CHANGE_GAP = 5  # prediction sessions between the two dates, as on the Explainability page
 
 
@@ -99,6 +101,10 @@ def plan(u: Understood, ctx: PageContext, cal: Calendar, companies: Companies, q
                     "news_help", "available_data", "clarification_needed"):
         if u.intent == "clarification_needed":
             return Clarify(lang, "intent")
+        if u.intent == "glossary" and u.term is None:   # which term? ask, never guess
+            return Clarify(lang, "term", tuple(
+                Option(TERMS[k][0], TERMS[k][1], {"intent": "glossary", "language": lang, "term": k})
+                for k in COMMON_TERMS))
         return Query(u.intent, lang, term=u.term, period=u.period, unsupported_part=u.unsupported_part)
 
     used: set[str] = set()

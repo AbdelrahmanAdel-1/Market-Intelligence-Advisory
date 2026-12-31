@@ -148,12 +148,14 @@ _RULES: list[tuple[str, str]] = [
     (r"\bcompare\b|\bvs\b|قارن|مقارنة", "compare_companies"),
     (r"\bnews\b|\bheadlines?\b|أخبار|اخبار", "news"),
     (r"\bsummary\b|\boverview of\b|ملخص", "company_summary"),
-    (r"\bavailable\b|\bwhich dates\b|\bhow many articles\b|البيانات المتاحة|كام مقال", "available_data"),
+    (r"\bavailable\b|\bwhich dates\b|\bhow many articles\b|\bwhat data\b|البيانات المتاحة|كام مقال|بيانات ايه", "available_data"),
     (r"\btop \d+\b|\branking\b|\bmost volatile\b|ترتيب|الأكثر تذبذب|اعلى", "ranking"),
     (r"\brank\b|\bplace\b|مركز", "company_rank"),
 ]
 _TERM_WORDS = {"ndcg": "ndcg3", "baseline": "naive_baseline", "volatility group": "volatility_group",
-               "net tone": "net_tone", "walk-forward": "walk_forward", "unseen": "unseen_test"}
+               "net tone": "net_tone", "walk-forward": "walk_forward", "unseen": "unseen_test",
+               "خط الاساس": "naive_baseline", "خط الأساس": "naive_baseline", "مجموعة التذبذب": "volatility_group",
+               "صافي النبرة": "net_tone", "غير المرئي": "unseen_test", "التذبذب": "volatility_ranking"}
 
 
 @dataclass

@@ -83,6 +83,10 @@ class Companies:
         m = normalise(mention)
         if not m:
             return CompanyMatch(None)
+        if not any(n == m for n, _ in self._names):
+            spelled = self.scan(mention)   # "والسويدي" -> SWDY: a joined proclitic, written word for word
+            if len(spelled) == 1:
+                return CompanyMatch(spelled[0])
         exact = {t for n, t in self._names if n == m}
         if len(exact) == 1:
             return CompanyMatch(self.refs[exact.pop()])
@@ -104,13 +108,27 @@ class Companies:
         for n, t in self._names:
             if len(n) < 3:
                 continue
-            for hit in re.finditer(rf"(?<!\w){re.escape(n)}(?!\w)", q):
+            for hit in re.finditer(_with_proclitic(n), q):
                 span = (hit.start(), hit.end())
                 if any(s < span[1] and span[0] < e for s, e in taken):
                     continue
                 taken.append(span)
                 found.setdefault(t, span[0])
         return [self.refs[t] for t, _ in sorted(found.items(), key=lambda p: p[1])]
+
+
+_PROCLITIC = "(?:و|ف|ب|ل|وب|ول|فب|فل)?"   # Arabic "and", "so", "with", "for" written joined to the next word
+
+
+def _with_proclitic(name: str) -> str:
+    """A name as a whole word, also when an Arabic proclitic is joined to it (والسويدي, لابن سينا, للتجاري)."""
+    plain = re.escape(name)
+    if not re.match(r"[\u0600-\u06FF]", name):
+        return rf"(?<!\w){plain}(?!\w)"
+    alts = [rf"{_PROCLITIC}{plain}"]
+    if name.startswith("ال"):
+        alts.append(rf"(?:و|ف)?لل{re.escape(name[2:])}")
+    return rf"(?<!\w)(?:{'|'.join(alts)})(?!\w)"
 
 
 def _word_in(needle: str, hay: str) -> bool:
