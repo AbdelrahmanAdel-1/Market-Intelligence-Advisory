@@ -42,7 +42,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </a>
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:px-6">
+        <header data-app-header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:px-6">
           <MobileNav />
           <div className="min-w-0 flex-1">
             <Suspense fallback={<CommandPalette companies={[]} />}>
@@ -50,14 +50,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </Suspense>
           </div>
           <div className="flex items-center gap-1">
+            {/* Phones and tablets: Dalil's launcher sits here, in the header, so it never covers the page. */}
+            <div id="dalil-slot" className="flex lg:hidden" />
             <ThemeToggle />
             <Suspense fallback={<span className="size-8 rounded-full bg-surface-3" aria-hidden />}>
               <Account />
             </Suspense>
           </div>
         </header>
-        {/* Bottom space, and a right gutter on large screens, keep Dalil's launcher off the data. */}
-        <main id="main" className="flex-1 px-4 pt-6 pb-24 lg:pr-24 lg:pl-6">
+        {/* Large screens: a right gutter keeps Dalil's floating launcher off the data. Phones: it is in the header. */}
+        <main id="main" className="flex-1 px-4 pt-6 pb-8 lg:pr-24 lg:pl-6">
+          {/* Phones and tablets: Dalil's first-visit note, in the page flow (it pushes content, never covers it). */}
+          <div id="dalil-note" className="lg:hidden" />
           <Suspense fallback={<PanelSkeleton height={420} />}>
             <Signedin>{children}</Signedin>
           </Suspense>

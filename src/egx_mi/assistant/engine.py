@@ -1,28 +1,40 @@
-"""Dalil's flow: understand (Gemini, or a button's structured action) > validate > resolve > read data > template > check.
+"""Dalil's flow: understand > validate > resolve > read data > template > check.
 
+Understanding comes from one of three paths, all ending in the same validated `Understood` and the same plan,
+data functions and templates:
+- button: a structured action from one of our own buttons (no reading at all);
+- local: our deterministic English / Arabic reader (local.py), only for clear questions;
+- gemini: the language model, for everything else.
 Gemini's reply is parsed into `Understood` and never shown: the only text the user sees comes from templates.py,
 filled with values from data.py. Any failure ends in a fixed message.
+
+The answer cache is kept in memory and, when a file is given, on disk (hashed keys and our own answers only: no
+question text, no user). It is emptied when the data version or the assistant code (templates included) changes.
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from pathlib import Path
 
 from pydantic import ValidationError
 
 from egx_mi.assistant import data as D
+from egx_mi.assistant import local as L
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.glossary import TERMS
 from egx_mi.assistant.plan import Clarify, PageContext, Query, plan
 from egx_mi.assistant.provider import Provider, ProviderUnavailable, build_payload
-from egx_mi.assistant.resolve import LETTER_TO_KEY
+from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY
 from egx_mi.assistant.schema import (
     InvalidUnderstanding,
     Understood,
@@ -37,6 +49,18 @@ PARAM_TO_KEY = {"sentiment": "sentiment", "news": "sentiment", "b": "sentiment",
                 "news-only": "newsOnly", "newsonly": "newsOnly", "d": "newsOnly", "price": "price", "a": "price"}
 ACTION_KEYS = {"intent", "language", "model", "date", "date_from", "companies", "top_n", "term", "period"}
 REFERENCE_TTL_S = 300.0
+# A local reading may end in these questions back: they state facts about the data, not doubts about the question.
+LOCAL_CLARIFY_OK = ("date_unavailable", "no_earlier")
+_CODE_FILES = ("data.py", "engine.py", "glossary.py", "local.py", "plan.py", "resolve.py", "schema.py", "templates.py")
+
+
+def code_version() -> str:
+    """A hash of the code that shapes answers (templates included): a change empties the saved cache."""
+    h = hashlib.sha256()
+    here = Path(__file__).parent
+    for name in _CODE_FILES:
+        h.update((here / name).read_bytes())
+    return h.hexdigest()[:16]
 
 
 class BadRequest(Exception):
@@ -47,8 +71,13 @@ class BadRequest(Exception):
 class Result:
     answer: T.Answer
     query: dict | None        # the validated query, sent back by the client as "previous" for a follow-up question
-    used_model: bool          # whether Gemini was called
+    used_model: bool          # whether Gemini was asked (a request may or may not have been sent; see gemini_requests)
     cached: bool = False
+    path: str = "none"        # button | local | gemini | cache | none
+    gemini_requests: int = 0  # requests actually sent to Gemini for this answer
+
+
+Step = Callable[[str, dict], None]
 
 
 def page_context(raw: dict | None, companies: set[str]) -> PageContext:
@@ -95,13 +124,55 @@ def understood_from_action(action: dict, language: str | None = None) -> Underst
 
 class Engine:
     def __init__(self, provider: Provider | None, connect: Callable[[], AbstractContextManager],
-                 cache_size: int = 256):
+                 cache_size: int = 256, *, cache_file: Path | None = None, use_local: bool = True,
+                 gemini_gate: Callable[[], bool] | None = None):
         self.provider = provider
         self.connect = connect
+        self.use_local = use_local
+        self.gemini_gate = gemini_gate     # False: Gemini is not asked (the app's daily budget is used up)
         self._ref: tuple[float, D.Reference] | None = None
         self._cache: OrderedDict[str, tuple[T.Answer, dict | None]] = OrderedDict()
         self._cache_size = cache_size
+        self._cache_file = cache_file
+        self._code = code_version()
+        self._data_version: str | None = None
         self._lock = threading.Lock()
+        self._load_cache()
+
+    # ── saved cache ──
+    def _load_cache(self) -> None:
+        if not self._cache_file or not self._cache_file.exists():
+            return
+        try:
+            saved = json.loads(self._cache_file.read_text(encoding="utf-8"))
+            if saved.get("code") != self._code:
+                return   # templates or code changed: start empty
+            self._data_version = saved.get("data")
+            for key, answer, query in saved.get("entries", [])[-self._cache_size:]:
+                self._cache[key] = (T.Answer.from_dict(answer), query)
+        except Exception:   # noqa: BLE001 - a damaged file is ignored and overwritten
+            log.warning("dalil cache file ignored")
+            self._cache.clear()
+
+    def _save_cache(self) -> None:
+        if not self._cache_file:
+            return
+        try:
+            self._cache_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._cache_file.with_suffix(".tmp")
+            entries = [[k, a.to_dict(), q] for k, (a, q) in self._cache.items()]
+            tmp.write_text(json.dumps({"code": self._code, "data": self._data_version, "entries": entries},
+                                      ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self._cache_file)
+        except OSError:
+            log.warning("dalil cache file not saved")
+
+    def _check_data_version(self, version: str) -> None:
+        with self._lock:
+            if self._data_version != version:
+                self._cache.clear()
+                self._data_version = version
+                self._save_cache()
 
     # ── reference data (companies, prediction days), refreshed every few minutes ──
     def reference(self, conn) -> D.Reference:
@@ -111,59 +182,108 @@ class Engine:
         return self._ref[1]
 
     def ask(self, *, question: str | None = None, action: dict | None = None, context: dict | None = None,
-            previous: dict | None = None) -> Result:
+            previous: dict | None = None, on_step: Step | None = None) -> Result:
+        """Answer one question or button. `on_step(name, detail)` is called as each real step starts:
+        understand (via button / local / gemini), check, data, verify; or cache."""
         lang = detect_language(question) if question else (action or {}).get("language", "en")
         if lang not in ("en", "ar"):
             raise BadRequest("language")
+
+        def step(name: str, **detail) -> None:
+            if on_step:
+                on_step(name, detail)
+
+        path, sent = "none", 0
         try:
             with self.connect() as conn:
                 ref = self.reference(conn)
+                self._check_data_version(ref.version)
                 ctx = page_context(context, set(ref.companies.refs))
                 prev = understood_from_action(previous, lang).model_dump(mode="json") if previous else None
-                key = json.dumps([question, action, ctx.__dict__, prev, ref.version], default=str, ensure_ascii=False)
+                reader = f"{getattr(self.provider, 'name', 'none')}:{getattr(self.provider, 'model', '')}:{self.use_local}"
+                raw_key = json.dumps([question, action, ctx.__dict__, prev, ref.version, reader], default=str,
+                                     ensure_ascii=False)   # a fake or another model never shares answers
+                key = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()   # the saved cache holds no question text
                 with self._lock:
                     hit = self._cache.get(key)
                     if hit:
                         self._cache.move_to_end(key)
-                        return Result(hit[0], hit[1], False, cached=True)
+                        step("cache")
+                        return Result(hit[0], hit[1], False, cached=True, path="cache")
                 used_model = False
+                planned: Query | Clarify | None = None
                 if action is not None:
+                    path = "button"
+                    step("understand", via="button")
                     u = understood_from_action(action, lang)
                 else:
-                    if self.provider is None:
-                        return Result(T.unavailable(lang), None, False)
-                    payload = build_payload(question or "", companies=[(c.ticker, c.name_en, c.name_ar)
-                                                                       for c in ref.companies.refs.values()],
-                                            first=ref.calendar.study_start.isoformat(),
-                                            last=ref.calendar.study_end.isoformat(), context=_ctx_for_model(ctx),
-                                            previous=prev)
-                    used_model = True
-                    try:
-                        raw = self.provider.understand(payload)
-                    except ProviderUnavailable as e:
-                        log.warning("dalil provider unavailable: %s", e)
-                        return Result(T.unavailable(lang), None, True)
-                    try:
-                        u = parse_understood(raw, question or "")
-                    except InvalidUnderstanding:
-                        u = Understood(intent="clarification_needed", language=lang)
-                answer, query = self._answer(conn, u, ctx, ref, question or "")
+                    reading = self._local(question or "", ctx, ref)
+                    if reading is not None:
+                        path = "local"
+                        u, planned = reading
+                        step("understand", via="local")
+                    else:
+                        path = "gemini"
+                        if self.provider is None or (self.gemini_gate is not None and not self.gemini_gate()):
+                            return Result(self._unavailable(lang, ctx, ref), None, False, path=path)
+                        payload = build_payload(question or "", companies=[(c.ticker, c.name_en, c.name_ar)
+                                                                           for c in ref.companies.refs.values()],
+                                                first=ref.calendar.study_start.isoformat(),
+                                                last=ref.calendar.study_end.isoformat(), context=_ctx_for_model(ctx),
+                                                previous=prev)
+                        used_model = True
+                        step("understand", via="gemini")
+                        before = getattr(self.provider, "requests", 0)
+                        try:
+                            raw = self.provider.understand(payload)
+                        except ProviderUnavailable as e:
+                            sent = getattr(self.provider, "requests", 0) - before
+                            log.warning("dalil provider unavailable: %s", e)
+                            return Result(self._unavailable(lang, ctx, ref), None, True, path=path, gemini_requests=sent)
+                        sent = getattr(self.provider, "requests", 0) - before
+                        try:
+                            u = parse_understood(raw, question or "")
+                        except InvalidUnderstanding:
+                            u = Understood(intent="clarification_needed", language=lang)
+                answer, query = self._answer(conn, u, ctx, ref, question or "", planned=planned, step=step)
         except BadRequest:
             raise
         except Exception:   # database down, unexpected error: the fixed message, never details
             log.exception("dalil failed")
-            return Result(T.unavailable(lang), None, False)
+            return Result(T.unavailable(lang), None, False, path=path, gemini_requests=sent)
         if answer.status in ("answer", "refused", "clarify", "not_found"):
             with self._lock:
                 self._cache[key] = (answer, query)
                 while len(self._cache) > self._cache_size:
                     self._cache.popitem(last=False)
-        return Result(answer, query, used_model)
+                self._save_cache()
+        return Result(answer, query, used_model, path=path, gemini_requests=sent)
 
-    def _answer(self, conn, u: Understood, ctx: PageContext, ref: D.Reference, question: str
+    def _local(self, question: str, ctx: PageContext, ref: D.Reference) -> tuple[Understood, Query | Clarify] | None:
+        """The local reading, kept only if planning it needs no question back (other than a stated fact)."""
+        if not self.use_local or not question:
+            return None
+        reading = L.read(question, ref.companies, page_company=ctx.company)
+        if reading.understood is None:
+            return None
+        planned = plan(reading.understood, ctx, ref.calendar, ref.companies, question)
+        if isinstance(planned, Clarify) and planned.reason not in LOCAL_CLARIFY_OK:
+            return None
+        return reading.understood, planned
+
+    def _unavailable(self, lang: str, ctx: PageContext, ref: D.Reference) -> T.Answer:
+        """The fixed message, with buttons that work without Gemini."""
+        model = ctx.model if ctx.model in ref.calendar.dates else "price"
+        day = ctx.date if ctx.date in ref.calendar.dates[model] else ref.calendar.dates[model][-1]
+        return T.unavailable(lang, T.fallback_buttons(lang, KEY_TO_LETTER[model], day))
+
+    def _answer(self, conn, u: Understood, ctx: PageContext, ref: D.Reference, question: str,
+                planned: Query | Clarify | None = None, step: Callable[..., None] = lambda *_a, **_k: None
                 ) -> tuple[T.Answer, dict | None]:
         f = T.Fmt(u.language)
-        planned = plan(u, ctx, ref.calendar, ref.companies, question)
+        step("check")
+        if planned is None:
+            planned = plan(u, ctx, ref.calendar, ref.companies, question)
         study = (ref.calendar.study_start, ref.calendar.study_end)
         if isinstance(planned, Clarify):
             return T.check(T.clarify(planned, f, study), f), None
@@ -175,7 +295,9 @@ class Engine:
                 q = Query(**{**q.__dict__, "date_from": span.first, "date": span.last})
         latest = ref.calendar.dates["price"][-1]
         try:
+            step("data")
             a = self._render(conn, q, f, ref, latest)
+            step("verify")
             allowed = T.FIXED_TEXT + ([TERMS[q.term][2], TERMS[q.term][3]] if q.intent == "glossary" and q.term else [])
             return T.check(a, f, tuple(allowed)), q.action()
         except (D.NotFound, T.Missing):

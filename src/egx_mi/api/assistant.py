@@ -5,23 +5,28 @@
 - Next.js checks the session first and sends an opaque user key (a hash, never an email or name).
 - Limits (in memory, per API process; reset on restart): question length, requests per user per minute,
   questions per user per day, and a daily budget of Gemini requests for the whole app.
-- Logs hold only time, intent, status, duration (and whether the answer was cached). No question, no answer, no user.
+- Logs hold only time, path (button / local / gemini / cache), intent, status, duration and Gemini requests sent.
+  No question, no answer, no user.
+- With "stream": true the reply is NDJSON: one {"step": ...} line as each real step starts, then {"result": ...}.
 """
 from __future__ import annotations
 
 import contextlib
 import hmac
+import json
 import logging
 import os
+import queue
 import threading
 import time
 from collections import defaultdict, deque
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import psycopg
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,6 +34,7 @@ from egx_mi.assistant import templates as T
 from egx_mi.assistant.engine import BadRequest, Engine
 from egx_mi.assistant.provider import ProviderUnavailable, provider_from_env
 from egx_mi.assistant.schema import detect_language
+from egx_mi.config import ROOT
 
 log = logging.getLogger("egx_mi.dalil")
 if not log.handlers:   # time, intent, status, duration only (see _log)
@@ -104,9 +110,9 @@ class Meter:
         with self._lock:
             return self._gemini[self._today()] < self.limits.gemini_per_day
 
-    def gemini_used(self) -> None:
+    def gemini_used(self, n: int = 1) -> None:
         with self._lock:
-            self._gemini[self._today()] += 1
+            self._gemini[self._today()] += n
 
 
 class AskBody(BaseModel):
@@ -117,6 +123,7 @@ class AskBody(BaseModel):
     action: dict | None = None
     context: dict | None = None
     previous: dict | None = None
+    stream: bool = False
 
 
 def _secret_ok(given: str | None) -> bool:
@@ -145,7 +152,10 @@ def state(request: Request) -> tuple[Engine, Meter]:
             finally:
                 conn.close()
 
-        app.state.dalil = (Engine(provider, connect), Meter(Limits.from_env()))
+        meter = Meter(Limits.from_env())
+        cache = os.environ.get("DALIL_CACHE_FILE") or str(ROOT / ".run" / "dalil-cache.json")   # "off": none
+        app.state.dalil = (Engine(provider, connect, cache_file=None if cache == "off" else Path(cache),
+                                  gemini_gate=meter.gemini_allowed), meter)
     return app.state.dalil
 
 
@@ -174,18 +184,53 @@ def ask(body: AskBody, request: Request, x_dalil_secret: str | None = Header(def
     broken = meter.admit(body.user, question is not None)
     if broken:
         return _log(_limited(broken, lang, meter), "none", broken, started)
-    if question and not meter.gemini_allowed():
-        return _log(_limited("budget", lang, meter), "none", "budget", started)
+    # The app's daily Gemini budget is checked inside the engine, only when a question needs Gemini: clear
+    # questions (local reading) and buttons keep working when it is used up.
+    kwargs = {"question": question, "action": body.action, "context": body.context, "previous": body.previous}
+    if body.stream:
+        return _stream(engine, meter, kwargs, started)
     try:
-        result = engine.ask(question=question, action=body.action, context=body.context, previous=body.previous)
+        result = engine.ask(**kwargs)
     except BadRequest:
         raise HTTPException(status_code=422, detail="Invalid action or context.") from None
-    if result.used_model:
-        meter.gemini_used()
-    payload = {"answer": result.answer.to_dict(), "query": result.query, "cached": result.cached}
-    return _log(JSONResponse(content=payload), result.answer.intent, result.answer.status, started, result.cached)
+    return _log(JSONResponse(content=_payload(result, meter)), result.answer.intent, result.answer.status, started,
+                result.cached, result.path, result.gemini_requests)
 
 
-def _log(resp: JSONResponse, intent: str, status: str, started: float, cached: bool = False) -> JSONResponse:
-    log.info("dalil intent=%s status=%s ms=%d cached=%s", intent, status, (time.perf_counter() - started) * 1000, cached)
+def _payload(result, meter: Meter) -> dict:
+    if result.gemini_requests:
+        meter.gemini_used(result.gemini_requests)
+    return {"answer": result.answer.to_dict(), "query": result.query, "cached": result.cached, "path": result.path}
+
+
+def _stream(engine: Engine, meter: Meter, kwargs: dict, started: float) -> StreamingResponse:
+    """NDJSON: a line per real step as it starts, then the result. Steps carry only their name and path."""
+    events: queue.Queue = queue.Queue()
+
+    def work() -> None:
+        try:
+            result = engine.ask(**kwargs, on_step=lambda name, detail: events.put({"step": name, **detail}))
+            events.put({"result": _payload(result, meter)})
+            _log(None, result.answer.intent, result.answer.status, started, result.cached, result.path,
+                 result.gemini_requests)
+        except BadRequest:
+            events.put({"error": "invalid"})
+        except Exception:   # never details
+            log.exception("dalil stream failed")
+            events.put({"error": "unavailable"})
+        events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def lines() -> Iterator[bytes]:
+        while (item := events.get()) is not None:
+            yield (json.dumps(item, ensure_ascii=False) + "\n").encode("utf-8")
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"cache-control": "no-store"})
+
+
+def _log(resp, intent: str, status: str, started: float, cached: bool = False, path: str = "none",
+         sent: int = 0):
+    log.info("dalil path=%s intent=%s status=%s ms=%d cached=%s gemini_requests=%d", path, intent, status,
+             (time.perf_counter() - started) * 1000, cached, sent)
     return resp

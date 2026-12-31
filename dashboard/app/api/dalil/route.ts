@@ -3,6 +3,7 @@
  *
  * The browser never sees the secret or the API. The user is sent as an opaque key (an HMAC of the user id),
  * never an email or a name. Anything unexpected becomes the fixed "unavailable" message.
+ * With "stream": true the API answers in NDJSON (a line per real step, then the result); it is passed through.
  */
 import { createHmac } from "node:crypto";
 import { headers } from "next/headers";
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   const raw = await request.text();
   if (raw.length > MAX_BODY) return NextResponse.json({ detail: "Too large." }, { status: 413 });
-  let body: { question?: unknown; action?: unknown; context?: unknown; previous?: unknown };
+  let body: { question?: unknown; action?: unknown; context?: unknown; previous?: unknown; stream?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -59,13 +60,14 @@ export async function POST(request: NextRequest) {
   try {
     res = await fetch(new URL("/v1/assistant/ask", BASE), {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json", "x-dalil-secret": secret },
+      headers: { "content-type": "application/json", accept: "application/json, application/x-ndjson", "x-dalil-secret": secret },
       body: JSON.stringify({
         user,
         question,
         action: typeof body.action === "object" ? body.action : undefined,
         context: typeof body.context === "object" ? body.context : undefined,
         previous: typeof body.previous === "object" ? body.previous : undefined,
+        stream: body.stream === true,
       }),
       cache: "no-store",
       // Stops when the user presses Stop (the browser aborts its request) or after the time limit.
@@ -73,6 +75,12 @@ export async function POST(request: NextRequest) {
     });
   } catch {
     return unavailable(lang);
+  }
+  if (res.status === 200 && res.body && (res.headers.get("content-type") ?? "").includes("ndjson")) {
+    return new Response(res.body, {
+      status: 200,
+      headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" },
+    });
   }
   if (res.status === 200 || res.status === 400 || res.status === 429) {
     try {

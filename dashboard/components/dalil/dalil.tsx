@@ -3,11 +3,18 @@
 /**
  * Dalil (دليل): the launcher and the panel. Every answer text comes from our server templates; this file
  * only lays them out. Never opens by itself. Hidden during the guided demo.
+ *
+ * Where the launcher sits, so it never covers data or controls:
+ * - large screens: floating bottom-right inside the page's right gutter (main and footer keep it empty);
+ * - phones and tablets: a compact button in the header (#dalil-slot), and the first-visit note in the page flow
+ *   (#dalil-note), where it pushes content down instead of covering it.
+ * Progress shows only the steps the server reports as they really start (streamed), nothing invented.
  */
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Copy, ExternalLink, Eraser, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, Copy, ExternalLink, Eraser, Loader2, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DalilMascot, type MascotState } from "./mascot";
 import { suggestionsFor } from "./suggestions";
@@ -26,14 +33,57 @@ const MODELS = [
   { value: "analysis", label: "C · + news analysis" },
   { value: "news-only", label: "D · News only" },
 ];
-const NOTICE_EN = "Dalil answers only from this app's data. It may misunderstand a question, so check what it understood. Questions are processed by Google Gemini. Do not enter personal information.";
-const NOTICE_AR = "يجيب دليل فقط من بيانات هذا التطبيق. قد يسيء فهم السؤال، لذا تحقق مما فهمه. تُعالج الأسئلة بواسطة Google Gemini. لا تُدخل معلومات شخصية.";
+const NOTICE_EN = "Dalil answers only from this app's data. It may misunderstand a question, so check what it understood. Clear questions are read on our server; other questions are processed by Google Gemini. Do not enter personal information.";
+const NOTICE_AR = "يجيب دليل فقط من بيانات هذا التطبيق. قد يسيء فهم السؤال، لذا تحقق مما فهمه. تُقرأ الأسئلة الواضحة على خادمنا، وتُعالج الأسئلة الأخرى بواسطة Google Gemini. لا تُدخل معلومات شخصية.";
 const UNAVAILABLE: DalilAnswer = {
   status: "unavailable", language: "en", intent: "none", text: "Dalil is unavailable right now. The rest of the dashboard still works.",
   understood: [], points: [], table: null, stories: [], notes: [], sources: [], buttons: [], mascot: "error",
 };
 const SEEN_BUBBLE = "dalil:bubble-dismissed";
 const HOPPED = "dalil:hopped";
+
+type Step = { step: string; via?: string };
+/** The server's real steps, in the question's language. "send" is the request on its way, before any step. */
+const STEP_LABEL: Record<string, { en: string; ar: string }> = {
+  send: { en: "Sending your question", ar: "أرسل سؤالك" },
+  "understand:local": { en: "Read your question on our server (no Gemini needed)", ar: "قرأتُ سؤالك على خادمنا (دون الحاجة إلى Gemini)" },
+  "understand:gemini": { en: "Asking Google Gemini to read the question", ar: "أطلب من Google Gemini قراءة السؤال" },
+  "understand:button": { en: "Using the question you picked", ar: "أستخدم السؤال الذي اخترته" },
+  check: { en: "Checking what I understood against our data", ar: "أتحقق مما فهمته مقابل بياناتنا" },
+  data: { en: "Reading our data", ar: "أقرأ بياناتنا" },
+  verify: { en: "Checking every number and link", ar: "أتحقق من كل رقم ورابط" },
+  cache: { en: "Found this question answered earlier", ar: "وجدتُ إجابة هذا السؤال من قبل" },
+};
+const stepKey = (s: Step) => (s.via ? `${s.step}:${s.via}` : s.step);
+
+/** Reads the NDJSON stream: a line per real step, then the result. */
+async function readStream(body: ReadableStream<Uint8Array>, onStep: (s: Step) => void): Promise<DalilReply | null> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: DalilReply | null = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let i: number;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, i).trim();
+      buffer = buffer.slice(i + 1);
+      if (!line) continue;
+      let event: { step?: string; via?: string; result?: DalilReply; error?: string };
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event.step && STEP_LABEL[stepKey({ step: event.step, via: event.via })]) onStep({ step: event.step, via: event.via });
+      else if (event.result?.answer) result = event.result;
+      else if (event.error) result = null;
+    }
+  }
+  return result;
+}
 
 function pageContext(pathname: string, params: URLSearchParams | null): DalilContext {
   const fromPath = pathname.startsWith("/companies/") && pathname !== "/companies/compare" ? pathname.split("/")[2]?.toUpperCase() : null;
@@ -62,15 +112,19 @@ export function Dalil({ companies }: { companies: Company[] }) {
   const [bubble, setBubble] = useState(false);
   const [hop, setHop] = useState(0);
   const [announce, setAnnounce] = useState("");
-  const [scrolling, setScrolling] = useState(false);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [stepLang, setStepLang] = useState<"en" | "ar">("en");
   const abort = useRef<AbortController | null>(null);
-  const launcher = useRef<HTMLButtonElement>(null);
+  const launcherDesk = useRef<HTMLButtonElement>(null);
+  const launcherMob = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const lastHop = useRef(0);
   const nextId = useRef(1);
   const panelId = useId();
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
+  const headerSlot = useSyncExternalStore(noop, () => document.getElementById("dalil-slot"), () => null);
+  const noteSlot = useSyncExternalStore(noop, () => document.getElementById("dalil-note"), () => null);
 
   // The context chip follows the page until the user edits it on this page.
   const ctx = edited && edited.key === urlKey ? edited.ctx : urlCtx;
@@ -90,22 +144,6 @@ export function Dalil({ companies }: { companies: Company[] }) {
     return () => window.clearTimeout(t);
   }, [touring]);
 
-  // Phones and tablets: the launcher steps aside while the page scrolls, so it never sits on data being read.
-  useEffect(() => {
-    let t = 0;
-    const onScroll = () => {
-      if (window.innerWidth >= 1024) return;
-      setScrolling(true);
-      window.clearTimeout(t);
-      t = window.setTimeout(() => setScrolling(false), 900);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.clearTimeout(t);
-    };
-  }, []);
-
   const hopOnHover = () => {
     if (Date.now() - lastHop.current < 3000) return;
     lastHop.current = Date.now();
@@ -124,7 +162,8 @@ export function Dalil({ companies }: { companies: Company[] }) {
   const close = useCallback(() => {
     setOpen(false);
     abort.current?.abort();
-    window.setTimeout(() => launcher.current?.focus(), 30);
+    // Focus returns to whichever launcher is shown at this screen size.
+    window.setTimeout(() => [launcherDesk.current, launcherMob.current].find((el) => el && el.getClientRects().length > 0)?.focus(), 30);
   }, []);
 
   useEffect(() => {
@@ -150,6 +189,8 @@ export function Dalil({ companies }: { companies: Company[] }) {
     setLastRequest(req);
     setFailed(false);
     setBusy(true);
+    setSteps([]);
+    setStepLang(ARABIC.test(req.shown) ? "ar" : "en");
     setMascot("thinking");
     setAnnounce("Dalil is looking up the answer.");
     const controller = new AbortController();
@@ -159,11 +200,16 @@ export function Dalil({ companies }: { companies: Company[] }) {
       const res = await fetch("/api/dalil", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question: req.question, action: req.action, context: ctx, previous }),
+        body: JSON.stringify({ question: req.question, action: req.action, context: ctx, previous, stream: true }),
         signal: controller.signal,
       });
       if (res.status === 401) {
         reply = { answer: { ...UNAVAILABLE, status: "unavailable", text: "Your session has ended. Sign in again to use Dalil.", mascot: "idle" }, query: null };
+      } else if ((res.headers.get("content-type") ?? "").includes("ndjson") && res.body) {
+        reply = (await readStream(res.body, (st) => {
+          setSteps((x) => [...x, st]);
+          if (st.step === "understand" && st.via === "gemini") setAnnounce("Asking Google Gemini to read the question.");
+        })) ?? { answer: UNAVAILABLE, query: null };
       } else {
         const body = (await res.json()) as Partial<DalilReply>;
         reply = body.answer ? (body as DalilReply) : { answer: UNAVAILABLE, query: null };
@@ -217,20 +263,20 @@ export function Dalil({ companies }: { companies: Company[] }) {
     <>
       <p className="sr-only" aria-live="polite" role="status">{announce}</p>
 
-      {/* Launcher: bottom-right, above the sticky footer on large screens; hidden while the panel is open. */}
+      {/* Large screens: bottom-right inside the right gutter (main and footer keep it empty). Hidden while open. */}
       {!open && (
-        <div className={cn("fixed right-4 bottom-4 z-40 flex flex-col items-end gap-2 transition-opacity duration-200 lg:right-5 lg:bottom-16", scrolling && "pointer-events-none opacity-0")}>
+        <div data-dalil-launcher className="fixed right-4 bottom-5 z-40 hidden w-16 flex-col items-center gap-2 lg:flex">
           {bubble && (
-            <div role="note" className="relative max-w-[15rem] rounded-xl border border-border bg-surface-1 py-2.5 pr-9 pl-3 text-dense text-foreground shadow-lg">
-              Hi, I&rsquo;m Dalil. Ask me about the rankings.
-              <button type="button" onClick={dismissBubble} aria-label="Dismiss" className="absolute top-0.5 right-0.5 inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-                <X className="size-4" aria-hidden />
+            <div role="note" data-dalil-bubble className="w-[4.75rem] rounded-xl border border-border bg-surface-1 p-1.5 text-center text-[12px] leading-4 text-foreground shadow-lg">
+              <p className="px-0.5 pt-0.5">Hi, I&rsquo;m Dalil. Ask me about the rankings.</p>
+              <button type="button" onClick={dismissBubble} className="mt-1 inline-flex min-h-11 w-full items-center justify-center rounded-md text-[12px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                Got it
               </button>
             </div>
           )}
           <span className="group relative">
             <button
-              ref={launcher}
+              ref={launcherDesk}
               type="button"
               onClick={openPanel}
               onMouseEnter={hopOnHover}
@@ -238,7 +284,7 @@ export function Dalil({ companies }: { companies: Company[] }) {
               aria-label="Open Dalil"
               aria-haspopup="dialog"
               aria-controls={panelId}
-              className="flex size-14 items-center justify-center rounded-full border border-border bg-surface-1 shadow-lg transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none lg:size-16"
+              className="flex size-16 items-center justify-center rounded-full border border-border bg-surface-1 shadow-lg transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none"
             >
               <DalilMascot state="idle" size={34} hop={hop} />
             </button>
@@ -247,6 +293,38 @@ export function Dalil({ companies }: { companies: Company[] }) {
             </span>
           </span>
         </div>
+      )}
+
+      {/* Phones and tablets: a compact button in the header. */}
+      {headerSlot && !open && createPortal(
+        <button
+          ref={launcherMob}
+          type="button"
+          onClick={openPanel}
+          aria-label="Open Dalil"
+          aria-haspopup="dialog"
+          aria-controls={panelId}
+          title="Open Dalil"
+          data-dalil-launcher
+          className="inline-flex size-11 items-center justify-center rounded-full border border-border bg-surface-1 transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none"
+        >
+          <DalilMascot state="idle" size={28} hop={hop} />
+        </button>,
+        headerSlot,
+      )}
+
+      {/* Phones and tablets: the first-visit note sits in the page flow and pushes content down. */}
+      {noteSlot && bubble && !open && createPortal(
+        <div role="note" data-dalil-bubble className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-surface-1 py-1 ps-3 pe-1 text-dense text-foreground">
+          <p className="min-w-0 flex-1">Hi, I&rsquo;m Dalil. Ask me about the rankings.</p>
+          <button type="button" onClick={openPanel} className="inline-flex min-h-11 items-center rounded-md px-3 font-medium text-link hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            Ask Dalil
+          </button>
+          <button type="button" onClick={dismissBubble} aria-label="Dismiss" className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>,
+        noteSlot,
       )}
 
       {open && (
@@ -308,16 +386,7 @@ export function Dalil({ companies }: { companies: Company[] }) {
                 </li>
               ))}
             </ol>
-            {busy && (
-              <p className="mt-3 flex items-center gap-2 text-dense text-muted-foreground" aria-hidden>
-                <span className="inline-flex gap-1">
-                  <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-                  <span className="size-1.5 animate-pulse rounded-full bg-primary [animation-delay:150ms]" />
-                  <span className="size-1.5 animate-pulse rounded-full bg-primary [animation-delay:300ms]" />
-                </span>
-                Looking up the answer in our data…
-              </p>
-            )}
+            {busy && <ProgressSteps steps={steps} lang={stepLang} />}
             {failed && lastRequest && !busy && (
               <button type="button" onClick={() => { setInput(""); setMessages((m) => m.slice(0, -2)); void send(lastRequest); }} className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-3 text-dense font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
                 <RotateCcw className="size-4" aria-hidden /> Retry
@@ -367,6 +436,24 @@ export function Dalil({ companies }: { companies: Company[] }) {
         </section>
       )}
     </>
+  );
+}
+
+/** The steps the server has reported, as they really started. The last one is in progress. */
+function ProgressSteps({ steps, lang }: { steps: Step[]; lang: "en" | "ar" }) {
+  const all: Step[] = [{ step: "send" }, ...steps];
+  return (
+    <ol data-dalil-steps aria-hidden dir={lang === "ar" ? "rtl" : "ltr"} lang={lang} className={cn("mt-3 grid gap-1 text-[12.5px] text-muted-foreground", lang === "ar" && "font-arabic")}>
+      {all.map((s, i) => {
+        const current = i === all.length - 1;
+        return (
+          <li key={`${stepKey(s)}-${i}`} className={cn("flex items-center gap-2", current && "text-foreground")}>
+            {current ? <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden /> : <Check className="size-3.5 shrink-0 text-pos" aria-hidden />}
+            {STEP_LABEL[stepKey(s)][lang]}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

@@ -29,6 +29,7 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 | Phase 6 debugging | 2 | two direct calls to find the MINIMAL-thinking error (400) |
 | Phase 6 evaluation, run "first" | 19 | 8 questions answered; the rest failed with 503 "high demand" (counted, 2 requests each with the retry), then 429 quota exceeded; stopped cleanly |
 | **Total** | **22** | |
+| Reliability round | 0 | no real Gemini request: tests use a fake SDK client and the fake provider |
 | Phase 6 plan | at most 160 | evaluation: at most 80 per run (40 questions x 1 request + at most 1 retry), first run and final run; stops cleanly at the free limit |
 
 ## Phase 0
@@ -108,3 +109,23 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 - Run "first": 8 of 40 answered, all 8 with the right intent and exactly the expected answer, 0 invented values, 8 of 8 links valid, median 3.0 s, max 17.8 s. Not run yet: questions 9 to 40, including all Arabic and unsupported questions. No "final" run, because there was nothing to fix and no quota left.
 - To finish: after the quota resets, `PYTHONPATH=src .venv/Scripts/python -m egx_mi.assistant.evaluate --run first` (resumes at question 9), then `--report first`.
 - Docs: `docs/dalil.md`, `docs/dalil-evaluation.md`, `docs/dalil-arabic-review.md` (rendered Arabic answers for every intent plus every Arabic string with file and line).
+
+## Reliability round (after phase 6)
+
+Branch `feat/dalil`. No real Gemini request was sent in this round.
+
+- Local reader first (`src/egx_mi/assistant/local.py`): deterministic English and Arabic (with Egyptian phrasing) for ranking, company rank, why, rank change, model comparison, does news help, one company's news, glossary and buy/sell advice. It takes a question only when every word is known, there is no negation and exactly one intent, and companies, model letters and full dates are written exactly; otherwise Gemini. Same validation, plan, data functions, templates and check as the Gemini path; logs say `path=local|gemini|button|cache`.
+- Held-out set: 20 paraphrases (10 English, 10 Arabic) were committed before the reader's rules (commit "20 held-out paraphrased questions, written before the local parser").
+- Local-only evaluation (`--local`, `docs/dalil-local-evaluation.md`):
+  - development 40: 24 read locally, 24 right, 0 wrong;
+  - held out 20, first run: 16 read locally, 0 wrong answers. One of them (Q48, glossary "rank error") was scored right only because the expected answer failed in the same way: the glossary links to `/risk-ranking/heatmap` and `/nlp-quality` were missing from the allowed pages (a phase 2 bug). Fixed for every term, with a test; the scoring now never counts an "unavailable" answer as right.
+  - held out 20, final run: 17 read locally, 17 right, 0 wrong. The one change after seeing the held-out set was general: time words such as "دلوقتي" were never added to the known words, so Arabic advice questions with them went to Gemini (Q59). The 3 others still go to Gemini ("explain the reasons behind", "evidence ... sentiment", "ولا لأ").
+  - Found by the tests while writing the reader, before any evaluation: a joined "و" hid the advice word in "...وأشتريه؟" (the buy request would have been dropped); fixed by looking for cues in words without their joined prefix.
+- Why 8 questions used 19 requests (run "first"): 8 answers at 1 request each; 4 attempts (2 at question 1, 2 at question 9) got 503 twice, a request and its retry each (8 requests); 2 requests sent by my retry loop after the quota was used up (429, not retried); and 1 single request at question 1 that failed without a retry, most likely the 400 that refused MINIMAL thinking (the state file counts requests, not their errors).
+- Requests now: 503 is retried once after 3 s; timeouts and other errors are not retried; a 429 is never retried and pauses Gemini for that model until the quota resets (midnight Pacific for a daily limit, the given delay for a per-minute one; daily when the error doesn't say). The pause is saved in `.run/dalil-gemini-quota.json`. The app's daily budget counts requests actually sent and no longer blocks clear questions.
+- Cache: saved in `.run/dalil-cache.json` (hashed keys and our answers only), survives restarts, emptied when the data version or the answer-shaping code changes; keyed by reader (provider and model), so fake or other-model answers are never reused.
+- Gemini unavailable: clear questions still work; others get the fixed message with 4 buttons that work without Gemini. `DALIL_PROVIDER=off` runs without Gemini.
+- Lighter model: `gemini-3.5-flash-lite` (stable; free of charge on the free tier, structured outputs supported, per Google's model page). Selectable with `GEMINI_MODEL`; the default is still `gemini-3.8-flash`. Its thinking level is left to the model's default (the docs name no levels), or `DALIL_GEMINI_THINKING`.
+- Interface: large screens keep the launcher and the first-visit bubble inside the right gutter (main and footer both reserve it); phones and tablets have a compact 44 px header button and the first-visit note in the page flow. A browser test checks 15 pages at 1440 and 390 px, top, middle and bottom: nothing visible under the launcher or bubble, and no sideways overflow. The panel shows the server's real steps as they start (streamed NDJSON), not a fixed line. The notice now says clear questions are read on our server and other questions by Google Gemini.
+- Real-Gemini run prepared, not run (waiting for the model and its daily limit): `--plan` gives 60 questions, 19 needing Gemini, at most 38 requests; Arabic and unsupported first; one model per run name.
+- Checks: Python suite, ruff on changed files, tsc, lint, production build, all 60 Playwright tests (including the guided demo).

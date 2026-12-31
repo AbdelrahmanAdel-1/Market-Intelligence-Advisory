@@ -1,10 +1,82 @@
-import { expect, request as pwRequest, test } from "@playwright/test";
+import { expect, request as pwRequest, test, type Page } from "@playwright/test";
 
 /**
  * Dalil in the real interface. Suggestions and buttons send structured actions, so these tests spend no
  * Gemini requests; outages are simulated by intercepting the dashboard's own /api/dalil route.
  */
 const PAGE = "/risk-ranking?model=analysis&date=2022-05-26";
+
+const PAGES = ["/", "/risk-ranking", "/risk-ranking/heatmap", "/model-comparison", "/explainability", "/news-analysis", "/news",
+  "/nlp-quality", "/companies", "/companies/ABUK", "/companies/compare", "/watchlists", "/alerts", "/data-universe", "/settings"];
+
+/** Visible page elements (data, controls, text) that Dalil's launcher or first-visit bubble overlaps. */
+async function overlaps(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const visible = (el: Element): DOMRect | null => {
+      let r = el.getBoundingClientRect();
+      if (r.width <= 2 || r.height <= 2) return null;
+      for (let a = el.parentElement; a; a = a.parentElement) {   // clipped by a scroll container: only the visible part
+        const st = getComputedStyle(a);
+        if (st.overflowX !== "visible" || st.overflowY !== "visible") {
+          const c = a.getBoundingClientRect();
+          const left = Math.max(r.left, c.left), right = Math.min(r.right, c.right), top = Math.max(r.top, c.top), bottom = Math.min(r.bottom, c.bottom);
+          if (right <= left || bottom <= top) return null;
+          r = new DOMRect(left, top, right - left, bottom - top);
+        }
+      }
+      return r;
+    };
+    // A launcher in the sticky header is compared with the header's own controls only: page content scrolling
+    // under the header is covered by the header itself, not by Dalil.
+    const mine = [...document.querySelectorAll("[data-dalil-launcher], [data-dalil-bubble]")]
+      .map((el) => ({ r: visible(el), inHeader: !!el.closest("[data-app-header]") }))
+      .filter((m): m is { r: DOMRect; inHeader: boolean } => !!m.r);
+    const sel = "main a, main button, main input, main select, main textarea, main th, main td, main [role=tab], main svg, main canvas, main img, main p, main h1, main h2, main h3, main li, main label, footer a, footer p, footer img, footer button, [data-app-header] a, [data-app-header] button, [data-app-header] input";
+    const hits: string[] = [];
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.closest("[data-dalil-launcher], [data-dalil-bubble], #dalil-slot, #dalil-note")) continue;
+      const st = getComputedStyle(el);
+      if (st.visibility === "hidden" || st.opacity === "0") continue;
+      const r = visible(el);
+      if (!r) continue;
+      for (const { r: b, inHeader } of mine) {
+        if (inHeader && !el.closest("[data-app-header]")) continue;
+        if (r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom) hits.push(`${el.tagName} "${(el.textContent ?? "").trim().slice(0, 30)}" at ${[r.left, r.top, r.right, r.bottom].map(Math.round)} under ${[b.left, b.top, b.right, b.bottom].map(Math.round)}`);
+      }
+    }
+    return hits;
+  });
+}
+
+test.describe("Dalil never covers the page", () => {
+  for (const width of [1440, 390]) {
+    test(`launcher and first-visit bubble at ${width} px, every page, top, middle and bottom`, async ({ browser }) => {
+      test.setTimeout(240_000);
+      const context = await browser.newContext({ storageState: "e2e/.auth/user.json", viewport: { width, height: width > 600 ? 900 : 844 } });
+      await context.addInitScript(() => localStorage.removeItem("dalil:bubble-dismissed"));
+      const page = await context.newPage();
+      const problems: string[] = [];
+      for (const path of PAGES) {
+        await page.goto(path);
+        await expect(page.locator("[data-dalil-bubble]:visible")).toHaveCount(1);
+        await expect(page.getByRole("button", { name: "Open Dalil" })).toBeVisible();
+        await page.waitForTimeout(400);
+        for (const at of ["top", "middle", "bottom"] as const) {
+          await page.evaluate((where) => {
+            const max = document.documentElement.scrollHeight - innerHeight;
+            scrollTo(0, where === "top" ? 0 : where === "middle" ? max / 2 : max);
+          }, at);
+          await page.waitForTimeout(150);
+          for (const h of await overlaps(page)) problems.push(`${path} (${at}): ${h}`);
+        }
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (overflow > 1) problems.push(`${path}: page wider than the screen by ${overflow}px`);
+      }
+      expect(problems).toEqual([]);
+      await context.close();
+    });
+  }
+});
 
 test.describe("Dalil", () => {
   test("opens from the launcher, answers a suggestion with evidence, and closes with Esc", async ({ page }) => {
@@ -17,7 +89,7 @@ test.describe("Dalil", () => {
     await expect(launcher).toBeHidden();
     await expect(panel).toContainText("Every answer comes with its evidence.");
     await expect(panel).toContainText("كل إجابة ومعها دليلها.");
-    await expect(panel).toContainText("Questions are processed by Google Gemini");
+    await expect(panel).toContainText("other questions are processed by Google Gemini");
 
     await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
     const answer = panel.locator("article").first();
@@ -99,6 +171,67 @@ test.describe("Dalil", () => {
     await page.goto("/risk-ranking?tour=1&date=2022-05-26");
     await expect(page.getByRole("heading", { name: "The volatility ranking" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open Dalil" })).toHaveCount(0);
+  });
+
+  test("a clear typed question is read on our server and answered with evidence", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByLabel("Ask Dalil about the data in this app").fill("Why is ABUK ranked here?");
+    await page.keyboard.press("Enter");
+    const answer = panel.locator("article").first();
+    await expect(answer).toContainText("This explains why the model gave this rank, not why the real stock moved.");
+    await expect(answer.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /model=analysis&date=2022-05-26&company=ABUK/);
+  });
+
+  test("real steps are shown while a question is read, then the answer", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    // Not clear enough for the local reader, so it goes to the language model (the fake one in tests, which waits).
+    await panel.getByLabel("Ask Dalil about the data in this app").fill(`what can you do, run ${Date.now()}`);
+    await page.keyboard.press("Enter");
+    const steps = panel.locator("[data-dalil-steps]");
+    await expect(steps).toContainText("Sending your question");
+    await expect(steps).toContainText("Asking Google Gemini to read the question");
+    await expect(panel.locator("article").first()).toContainText("I answer only from this app's data and results");
+    await expect(steps).toHaveCount(0);
+  });
+
+  test("when the language model is unavailable, the fixed message offers questions that still work", async ({ page }) => {
+    let first = true;
+    await page.route("**/api/dalil", async (route) => {
+      if (!first) return route.continue();
+      first = false;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ answer: { status: "unavailable", language: "en", intent: "none", text: "Dalil is unavailable right now. The rest of the dashboard still works.", understood: [], points: [], table: null, stories: [], notes: [], sources: [], buttons: [{ label: "Compare the models", action: { intent: "compare_models", language: "en" } }], mascot: "error" }, query: null }) });
+    });
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByLabel("Ask Dalil about the data in this app").fill("something unclear");
+    await page.keyboard.press("Enter");
+    await panel.locator("article").first().getByRole("button", { name: "Compare the models" }).click();
+    await expect(panel.locator("article").nth(1)).toContainText("NDCG@3");
+  });
+
+  test("phones: the launcher is a compact button in the header and the first-visit note is in the page", async ({ browser }) => {
+    const context = await browser.newContext({ storageState: "e2e/.auth/user.json", viewport: { width: 390, height: 844 } });
+    await context.addInitScript(() => localStorage.removeItem("dalil:bubble-dismissed"));
+    const page = await context.newPage();
+    await page.goto(PAGE);
+    const launcher = page.getByRole("button", { name: "Open Dalil" });
+    await expect(launcher).toBeVisible();
+    expect(await launcher.evaluate((el) => !!el.closest("[data-app-header]"))).toBe(true);
+    const box = await launcher.boundingBox();
+    expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+    const note = page.getByRole("note");
+    await expect(note).toContainText("Hi, I’m Dalil. Ask me about the rankings.");
+    expect(await note.evaluate((el) => !!el.closest("main"))).toBe(true);
+    await note.getByRole("button", { name: "Ask Dalil" }).click();
+    await expect(page.getByRole("dialog", { name: /Dalil/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(launcher).toBeFocused();
+    await context.close();
   });
 
   test("the assistant cannot be called without a session or without the server secret", async ({ baseURL }) => {

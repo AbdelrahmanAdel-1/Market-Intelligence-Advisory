@@ -1,6 +1,6 @@
 # Dalil (دليل): the dashboard's assistant, version 1
 
-Dalil means both "guide" and "evidence". It answers questions about the data and results already in this app, and every answer shows its evidence. It is the controlled semester 1 version: Gemini only reads the question; our code writes every word the user sees.
+Dalil means both "guide" and "evidence". It answers questions about the data and results already in this app, and every answer shows its evidence. It is the controlled semester 1 version: a question is read by our own local reader when it is clear, and by Gemini otherwise; either way our code writes every word the user sees.
 
 ## The main rule: no invented answers
 
@@ -17,7 +17,9 @@ flowchart LR
   U[Browser: Dalil panel] -->|POST /api/dalil| N[Next.js route<br/>same origin + session check]
   N -->|X-Dalil-Secret, opaque user id| F[FastAPI /v1/assistant/ask<br/>secret, limits, cache]
   F -->|button action| V
-  F -->|typed question| G[Gemini<br/>JSON schema only]
+  F -->|typed question| L[Local reader<br/>English / Arabic rules]
+  L -->|clear| V
+  L -->|not clear| G[Gemini<br/>JSON schema only]
   G -->|intent JSON| V[Validate<br/>strict schema + allowlists]
   V --> R[Resolve<br/>companies, model, date, page context]
   R -->|unclear| C[Clarify with buttons]
@@ -35,18 +37,40 @@ flowchart LR
 | Server route (session check, secret) | `dashboard/app/api/dalil/route.ts` |
 | Endpoint, limits, logs | `src/egx_mi/api/assistant.py` |
 | Intents and strict schema | `src/egx_mi/assistant/schema.py` |
-| Gemini and fake provider | `src/egx_mi/assistant/provider.py` |
+| Local reader (clear questions, no Gemini) | `src/egx_mi/assistant/local.py` |
+| Gemini and fake provider, quota pause | `src/egx_mi/assistant/provider.py` |
 | Company, model and date resolution | `src/egx_mi/assistant/resolve.py`, `plan.py` |
 | Read-only data functions | `src/egx_mi/assistant/data.py` |
 | Templates, formatting, the check | `src/egx_mi/assistant/templates.py`, glossary in `glossary.py` |
-| Orchestration, cache | `src/egx_mi/assistant/engine.py` |
-| Evaluation with real Gemini | `src/egx_mi/assistant/evaluate.py` |
+| Orchestration, the three paths, cache, steps | `src/egx_mi/assistant/engine.py` |
+| Evaluation (local reader, real Gemini) | `src/egx_mi/assistant/evaluate.py` |
+
+### Three ways a question is understood
+
+Each ends in the same validated reading, then the same plan, data functions, templates and check. The log line says which path was used (`path=button|local|gemini|cache`).
+
+1. **Button**: a suggestion or follow-up button sends a structured action. Nothing is read.
+2. **Local reader** (`local.py`): deterministic rules for English and Arabic, including common Egyptian phrasing (ليه، كام، إيه، عايز، هات، اتغير، أنهي، بتساعد، اشتري ولا أبيع). It takes only these intents: ranking, company rank, why, rank change, model comparison, does news help, one company's news, glossary, buy/sell advice. It takes a question only when all of this holds; otherwise the question goes to Gemini:
+   - every word is on its allowlist (an unknown company, an unread date or an extra request means Gemini);
+   - no negation (not, don't, without, مش، لا، بدون، غير …);
+   - exactly one intent (a multi-part question goes to Gemini, which can name the unsupported part; advice together with anything else always goes to Gemini);
+   - companies written word for word, at most one for company questions; a model only as its letter ("model B", "النموذج B"); dates only in full (2022-05-26, 26 May 2022, ٢٦ مايو ٢٠٢٢);
+   - model and date may come from the page context through the same plan step, which shows them in "What I understood"; the company only from an explicit "this company" / "الشركة دي";
+   - planning the reading needs no question back, except two stated facts: "no ranking on that day" (with the nearest days as buttons) and "no earlier day".
+3. **Gemini**: everything else, as before.
 
 ### What Gemini receives
 
-Only: the question, the list of allowed intents, the valid company tickers and names, the models, the date range, the page context (page, model, date, company) and the previous validated intent. Never user details, answers, results or database rows. One request per question, with at most one retry (server errors only).
+Only: the question, the list of allowed intents, the valid company tickers and names, the models, the date range, the page context (page, model, date, company) and the previous validated intent. Never user details, answers, results or database rows.
 
-Settings: `google-genai` SDK, `response_mime_type="application/json"` with a strict `response_json_schema`, temperature 0, thinking level LOW (this model refuses MINIMAL), 2,048 output tokens, 25 s timeout.
+Settings: `google-genai` SDK, `response_mime_type="application/json"` with a strict `response_json_schema`, temperature 0, 2,048 output tokens, 25 s timeout. Thinking level: LOW for `gemini-3.8-flash` (it refuses MINIMAL); for other models the model's default, unless `DALIL_GEMINI_THINKING` sets one.
+
+Requests:
+- One request per question. A 503 ("busy") is retried once after a 3 s wait. Timeouts and other errors are not retried.
+- A 429 ("quota") is never retried. Gemini is paused for that model until the quota resets: until midnight Pacific time for a daily limit (and when the error doesn't say which), or for the delay the error gives for a per-minute limit. The pause is saved in `.run/dalil-gemini-quota.json`, so a restart doesn't spend requests on a used-up quota. Delete the file to lift it early.
+- While Gemini is paused or down, clear questions still work through the local reader, and buttons always work. Other questions get the fixed "unavailable" message with 4 buttons that work without Gemini (the page model's top 5, compare the models, does news help, what Dalil can do).
+
+Models (`GEMINI_MODEL`): `gemini-3.8-flash` (default) and `gemini-3.5-flash-lite`. Google's model pages list both as free of charge on the free tier with structured outputs supported (checked 1 Jan 2027). The docs don't publish their free-tier request limits; see the AI Studio rate-limit page for the project.
 
 ## Intents
 
@@ -76,7 +100,7 @@ Rules applied in code:
 - A date the model has no prediction for → "not available" with the nearest valid dates as buttons. Never switched silently.
 - `rank_change` with one date compares with 5 prediction days earlier, shown in the answer.
 - A question with an unsupported part: the supported part is answered and the other part named.
-- Suggested questions and follow-up buttons send a structured action, so they cost no Gemini request.
+- Suggested questions and follow-up buttons send a structured action, so they cost no Gemini request. Clear typed questions cost none either (local reader).
 
 ## Templates
 
@@ -98,11 +122,18 @@ Fixed messages: not found, not supported, advice, unavailable (exact text in `te
 | `DALIL_PER_MINUTE` | 6 | Typed questions per user per minute |
 | `DALIL_ACTIONS_PER_MINUTE` | 30 | Button clicks per user per minute |
 | `DALIL_PER_DAY` | 60 | Typed questions per user per day |
-| `DALIL_GEMINI_DAILY_BUDGET` | 400 | Gemini requests per day for the whole app |
+| `DALIL_GEMINI_DAILY_BUDGET` | 400 | Gemini requests per day for the whole app (counted per request sent; when used up, clear questions and buttons still work) |
 | `DALIL_GEMINI_TIMEOUT_S` | 25 | Per request |
 
-- Cache: same question, page context, previous intent and data version → the stored answer, no Gemini call (256 entries, in memory).
-- Logs: one line per request with time, intent, status, duration and whether it was cached. No question, answer or user. Nothing is stored in the database.
+- Cache: same question, page context, previous intent, data version and reader (provider and model) → the stored answer, no Gemini call. 256 entries, in memory and saved in `.run/dalil-cache.json` (git-ignored), so it survives API restarts. The file holds hashed keys and our own answers only: no question text, no user. It is emptied when the data version changes or when the assistant code that shapes answers (templates, glossary, plan, local reader, data functions) changes. `DALIL_CACHE_FILE=off` keeps it in memory only.
+- Logs: one line per request with time, path, intent, status, duration, whether it was cached and how many Gemini requests were sent. No question, answer or user. Nothing is stored in the database.
+
+## Interface placement and progress
+
+- Large screens: the launcher floats bottom-right inside the page's right gutter. The main area and the footer both keep that gutter empty, so it never covers data, controls or the footer. The first-visit bubble is sized to fit the same gutter.
+- Phones and tablets: the launcher is a compact 44 px button in the header. The first-visit note sits at the top of the page, in the flow, where it pushes content down instead of covering it.
+- A browser test checks 15 pages at 1440 and 390 px, at the top, middle and bottom of each page: no visible data, control or text under the launcher or the bubble, and no sideways overflow.
+- Progress: the server streams each step as it really starts (understand via local / Gemini / button, check, read data, check numbers and links, or found in cache). The panel shows those steps and nothing else; before the first one it shows "Sending your question".
 
 ## Setup
 
@@ -110,21 +141,30 @@ Fixed messages: not found, not supported, advice, unavailable (exact text in `te
 2. `dashboard/.env.local`: the same `DALIL_API_SECRET`.
 3. Start the app as usual (`scripts/start_app.ps1`). Without a key or secret, Dalil shows "Dalil is unavailable right now" and the rest of the dashboard works.
 4. Tests use the fake provider (`DALIL_PROVIDER=fake`), never the free Gemini quota: `PYTHONPATH=src python -m pytest tests/assistant` and `npm run test:e2e` in `dashboard/`.
-5. Evaluation with real Gemini: `PYTHONPATH=src python -m egx_mi.assistant.evaluate --run <name>`, then `--score <name>`. It resumes where it stopped and spends at most 80 requests per run.
+5. Evaluation: `--local` runs all 60 questions through the local reader only (no Gemini). `--plan` prints the run order and the maximum requests. A real run needs one model and its daily limit: `--run <name> --model <id> --daily-limit <n>`. It asks Arabic and unsupported questions first, stops before the daily limit, at a 429 or when Gemini is down, resumes where it stopped, and refuses to mix two models in one run. Then `--score <name>` and `--report <name>`.
+6. `DALIL_PROVIDER=off` runs Dalil without Gemini: clear questions and buttons only.
+
+## Demo questions
+
+Each passed in the real app (typed into the panel, answered with its evidence link), checked 1 Jan 2027. All five are read by the local reader, so they need no Gemini request and work while Gemini is busy or out of quota.
+
+- Which 5 companies does model A expect to be most volatile on 26 May 2022?
+- Why is ABUK ranked where it is by model B on 26 May 2022?
+- Does adding news improve the rankings?
+- ترتيب التجاري الدولي في النموذج C يوم 26 مايو 2022 كام؟
+- هل الأخبار بتساعد في الترتيب؟
 
 ## Known problems
 
-- Gemini 3.8 Flash on the free tier is often slow (several seconds, sometimes 15+) and returns 503 "high demand" at busy times. Dalil then shows the fixed "unavailable" message; suggestions and buttons keep working because they don't use Gemini.
-- Limits and cache live in memory in one process. Several API workers would each have their own.
-- There is no streaming, so the panel shows one honest "looking up" line instead of step-by-step progress.
-- The first-visit bubble overlaps one table column on desktop until it is dismissed (shown once).
-- On phones the launcher sits over the bottom-right of the content until the page scrolls, when it steps aside.
+- Gemini 3.8 Flash on the free tier is often slow (several seconds, sometimes 15+) and returns 503 "high demand" at busy times. Dalil then shows the fixed "unavailable" message with buttons; clear questions, suggestions and buttons keep working because they don't use Gemini.
+- The local reader is deliberately narrow: paraphrases with words outside its allowlist (for example "explain the reasons behind", "evidence", "ولا لأ") go to Gemini. That is by design: a wrong local answer is worse than a Gemini request.
+- Limits live in memory in one process; the cache and the quota pause are files on one machine. Several API workers would each have their own limits.
+- Google's docs don't describe how a 429 says "daily" or "per minute". Dalil reads the error's quota id and retry delay when present, and otherwise assumes a daily limit (the safe reading for the free tier).
 - Dalil reads one question at a time with only the previous intent as memory, so long follow-up chains are not understood.
 
 ## Ideas for semester 2
 
 - A shared store (Redis or the database) for limits and cache, so several workers agree.
-- Streaming progress steps from the server.
 - A larger, team-reviewed evaluation set, run in CI against recorded Gemini answers.
 - More intents: sector views, the heatmap, portfolio-level questions.
 - Feedback buttons on answers to collect misunderstood questions (without storing the conversation).

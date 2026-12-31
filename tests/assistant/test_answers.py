@@ -157,9 +157,9 @@ def test_page_context_is_used_and_shown(engine):
 
 def test_cache_hits_skip_the_model(engine):
     ctx = {"page": "/risk-ranking", "date": DATE}
-    engine.ask(question="does news help?", context=ctx)
-    r = engine.ask(question="does news help?", context=ctx)
-    assert r.cached and engine.provider.requests == 1
+    engine.ask(question="what can you do?", context=ctx)
+    r = engine.ask(question="what can you do?", context=ctx)
+    assert r.cached and r.path == "cache" and engine.provider.requests == 1
 
 
 def test_check_rejects_an_unsourced_number_and_a_foreign_link():

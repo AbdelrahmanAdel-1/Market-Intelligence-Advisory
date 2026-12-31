@@ -1,23 +1,36 @@
 """Language-model providers. A provider only turns a question into intent JSON; its text is never shown.
 
-- GeminiProvider: Google Gen AI SDK, structured JSON output, temperature 0, minimal thinking, one request plus at
-  most one retry. Sends only the question, the allowed intents, companies, models and date range, the page
-  context and the previous validated intent. No user details, results or database rows.
+- GeminiProvider: Google Gen AI SDK, structured JSON output, temperature 0. One request; one retry only after a
+  503 (busy), after a short wait. A 429 (quota) is never retried: Gemini is paused, per model, until the quota
+  resets (daily: midnight Pacific time; per minute: the delay the error gives), and the pause is saved to a file so a
+  restart does not spend requests against an exhausted quota. Sends only the question, the allowed intents,
+  companies, models and date range, the page context and the previous validated intent. No user details, results
+  or database rows.
 - FakeProvider: deterministic keyword rules, used by automated tests and when DALIL_PROVIDER=fake.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from egx_mi.assistant.glossary import TERMS
 from egx_mi.assistant.schema import INTENTS, json_schema
 
 DEFAULT_MODEL = "gemini-3.8-flash"
+# Free-tier models with structured output, from Google's model pages (checked 1 Jan 2027). GEMINI_MODEL picks one;
+# the default is not switched without a decision.
+FREE_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
+# Thinking level per model. gemini-3.8-flash refuses MINIMAL (400). For the others the docs name no levels, so the
+# model's own default is used unless DALIL_GEMINI_THINKING sets one (minimal, low, medium, high).
+THINKING = {"gemini-3.8-flash": "low"}
+PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
 class ProviderUnavailable(RuntimeError):
@@ -85,39 +98,107 @@ def build_payload(question: str, *, companies: list[tuple[str, str, str | None]]
     }
 
 
+def next_quota_reset(now: float) -> float:
+    """The next midnight Pacific time, when daily (RPD) quotas reset."""
+    local = dt.datetime.fromtimestamp(now, PACIFIC)
+    midnight = dt.datetime.combine(local.date() + dt.timedelta(days=1), dt.time(0, 0), PACIFIC)
+    return midnight.timestamp()
+
+
+def quota_pause(error_text: str, now: float) -> tuple[float, str]:
+    """How long to stop calling after a 429. Daily when the error says so; per minute when it gives a short retry
+    delay; daily when it says neither (the safe reading for a free daily quota). Google's docs do not document the
+    error's fields, so this reads them defensively."""
+    if re.search(r"PerDay|per[ _-]?day|daily", error_text, re.IGNORECASE):
+        return next_quota_reset(now), "daily"
+    m = re.search(r"retry[_ ]?delay\W*(\d+(?:\.\d+)?)s", error_text, re.IGNORECASE) or re.search(r"retry in (\d+(?:\.\d+)?)\s*s", error_text, re.IGNORECASE)
+    if m and float(m.group(1)) <= 3600:
+        return now + float(m.group(1)) + 1, "per minute"
+    return next_quota_reset(now), "daily (assumed: the error did not say)"
+
+
+class QuotaState:
+    """Per-model pause after a 429, saved to a small file (no key, no question)."""
+
+    def __init__(self, path: Path | None):
+        self.path = path
+        self._mem: dict[str, dict] = {}
+
+    def _read(self) -> dict[str, dict]:
+        if self.path and self.path.exists():
+            try:
+                return json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return {}
+        return dict(self._mem)
+
+    def paused(self, model: str, now: float) -> dict | None:
+        entry = self._read().get(model)
+        return entry if entry and entry.get("until", 0) > now else None
+
+    def pause(self, model: str, until: float, reason: str) -> None:
+        data = self._read()
+        data[model] = {"until": until, "reason": reason,
+                       "until_utc": dt.datetime.fromtimestamp(until, dt.timezone.utc).isoformat(timespec="minutes")}
+        self._mem = data
+        if self.path:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+            except OSError:
+                pass
+
+
 @dataclass
 class GeminiProvider:
     api_key: str
     model: str = DEFAULT_MODEL
     timeout_s: float = 25.0
-    retries: int = 1
+    retry_wait_s: float = 3.0
+    thinking: str | None = None          # None: THINKING[model] or the model's default
+    quota: QuotaState = field(default_factory=lambda: QuotaState(None))
     name: str = "gemini"
-    requests: int = 0  # requests sent by this process (for the evaluation budget)
+    requests: int = 0  # requests actually sent by this process (for budgets and the evaluation)
+    clock: object = time.time
+    sleep: object = time.sleep
 
     @classmethod
     def from_env(cls) -> GeminiProvider:
         key = os.environ.get("GEMINI_API_KEY", "")
         if not key:
             raise ProviderUnavailable("GEMINI_API_KEY is not set")
+        from egx_mi.config import ROOT
+        quota_file = os.environ.get("DALIL_QUOTA_FILE") or str(ROOT / ".run" / "dalil-gemini-quota.json")  # "off": memory only
         return cls(api_key=key, model=os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL,
-                   timeout_s=float(os.environ.get("DALIL_GEMINI_TIMEOUT_S", "25")))
+                   timeout_s=float(os.environ.get("DALIL_GEMINI_TIMEOUT_S") or "25"),
+                   thinking=(os.environ.get("DALIL_GEMINI_THINKING") or None),
+                   quota=QuotaState(None if quota_file == "off" else Path(quota_file)))
+
+    def _config(self, types):
+        level = (self.thinking or THINKING.get(self.model) or "").lower()
+        extra = {}
+        if level and level != "default":
+            extra["thinking_config"] = types.ThinkingConfig(thinking_level=getattr(types.ThinkingLevel, level.upper()))
+        return types.GenerateContentConfig(
+            system_instruction=SYSTEM,
+            response_mime_type="application/json",
+            response_json_schema=json_schema(),
+            temperature=0,
+            max_output_tokens=2048,  # thinking tokens count toward this limit
+            **extra,
+        )
 
     def understand(self, payload: dict) -> str:
         from google import genai
         from google.genai import errors, types
 
+        paused = self.quota.paused(self.model, self.clock())
+        if paused:   # no request at all until the quota resets
+            raise ProviderUnavailable(f"quota paused ({paused['reason']}) until {paused['until_utc']} UTC")
         client = genai.Client(api_key=self.api_key,
                               http_options=types.HttpOptions(timeout=int(self.timeout_s * 1000)))
-        config = types.GenerateContentConfig(
-            system_instruction=SYSTEM,
-            response_mime_type="application/json",
-            response_json_schema=json_schema(),
-            temperature=0,
-            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),  # MINIMAL is refused by this model (400)
-            max_output_tokens=2048,  # thinking tokens count toward this limit
-        )
-        last: Exception | None = None
-        for attempt in range(1 + self.retries):
+        config = self._config(types)
+        for attempt in range(2):
             self.requests += 1
             try:
                 r = client.models.generate_content(model=self.model, contents=json.dumps(payload, ensure_ascii=False),
@@ -125,13 +206,24 @@ class GeminiProvider:
                 if not r.text:
                     raise ProviderUnavailable("empty response")
                 return r.text
-            except errors.ClientError as e:  # 4xx: quota (429), bad key, bad request: do not retry
-                raise ProviderUnavailable(f"client error {getattr(e, 'code', '')}") from None
-            except Exception as e:  # noqa: BLE001 - timeout, 5xx, network: one retry, never re-raised with detail
-                last = e
-                if attempt < self.retries:
-                    time.sleep(3.0)
-        raise ProviderUnavailable(f"failed after retry: {type(last).__name__}") from None
+            except errors.ClientError as e:  # 4xx: never retried
+                code = getattr(e, "code", "")
+                if code == 429:
+                    text = json.dumps(getattr(e, "details", None), default=str) + " " + str(getattr(e, "message", ""))
+                    until, reason = quota_pause(text, self.clock())
+                    self.quota.pause(self.model, until, reason)
+                    raise ProviderUnavailable(f"quota exceeded ({reason}); paused") from None
+                raise ProviderUnavailable(f"client error {code}") from None
+            except errors.ServerError as e:  # 5xx: one retry after a short wait, only when Gemini is busy (503)
+                if getattr(e, "code", None) == 503 and attempt == 0:
+                    self.sleep(self.retry_wait_s)
+                    continue
+                raise ProviderUnavailable(f"server error {getattr(e, 'code', '')}") from None
+            except ProviderUnavailable:
+                raise
+            except Exception as e:  # noqa: BLE001 - timeout or network: not retried (a retry doubles the wait)
+                raise ProviderUnavailable(f"request failed: {type(e).__name__}") from None
+        raise ProviderUnavailable("busy after retry")  # pragma: no cover - the loop always returns or raises
 
 
 # ── fake provider ─────────────────────────────────────────────────────────────────────────────────────────
@@ -166,9 +258,12 @@ class FakeProvider:
     fail: bool = False
     name: str = "fake"
     requests: int = 0
+    delay_s: float = 0.0   # DALIL_FAKE_DELAY_S: lets the interface's steps and Stop button be tested
 
     def understand(self, payload: dict) -> str:
         self.requests += 1
+        if self.delay_s:
+            time.sleep(self.delay_s)
         if self.fail:
             raise ProviderUnavailable("fake outage")
         if self.scripted:
@@ -190,7 +285,11 @@ class FakeProvider:
         })
 
 
-def provider_from_env() -> Provider:
-    if os.environ.get("DALIL_PROVIDER", "gemini").lower() == "fake":
-        return FakeProvider()
+def provider_from_env() -> Provider | None:
+    """DALIL_PROVIDER: gemini (default), fake (tests), or off (no model: clear questions and buttons only)."""
+    kind = os.environ.get("DALIL_PROVIDER", "gemini").lower()
+    if kind == "fake":
+        return FakeProvider(delay_s=float(os.environ.get("DALIL_FAKE_DELAY_S") or 0))
+    if kind == "off":
+        return None
     return GeminiProvider.from_env()

@@ -26,8 +26,9 @@ def make(monkeypatch, calendar, companies):
         app = FastAPI()
         app.state.dsn = "unused"
         app.include_router(api.router)
-        app.state.dalil = (Engine(provider if provider is not None else FakeProvider(), no_db),
-                           api.Meter(limits or api.Limits()))
+        meter = api.Meter(limits or api.Limits())
+        app.state.dalil = (Engine(provider if provider is not None else FakeProvider(), no_db,
+                                  gemini_gate=meter.gemini_allowed), meter)
         return TestClient(app), app
     return build
 
@@ -89,12 +90,16 @@ def test_minute_window_slides():
     assert m.admit("u", True) is None
 
 
-def test_daily_gemini_budget_stops_questions_cleanly(make):
+def test_daily_gemini_budget_stops_gemini_but_not_clear_questions(make):
     provider = FakeProvider()
     client, _ = make(provider, limits=api.Limits(gemini_per_day=1))
-    assert post(client, question="does news help?").status_code == 200
-    r = post(client, question="what can you do")
-    assert r.status_code == 429 and r.json()["answer"]["text"] == T.UNAVAILABLE["en"] and provider.requests == 1
+    assert post(client, question="what can you do").status_code == 200          # needs Gemini: 1 request
+    r = post(client, question="what data is available?")                       # needs Gemini: budget used up
+    a = r.json()["answer"]
+    assert r.status_code == 200 and a["text"] == T.UNAVAILABLE["en"] and provider.requests == 1
+    assert a["status"] == "unavailable" and len(a["buttons"]) == 4 and all(b["action"]["intent"] for b in a["buttons"])
+    clear = post(client, question="does news help?").json()                    # read locally: still answered
+    assert clear["answer"]["status"] == "answer" and clear["path"] == "local" and provider.requests == 1
 
 
 @pytest.mark.parametrize("lang,question", [("en", "top 3"), ("ar", "ترتيب أعلى 3")])
@@ -169,10 +174,10 @@ def test_identical_questions_are_cached(make):
     provider = FakeProvider()
     client, _ = make(provider)
     ctx = {"page": "/risk-ranking", "model": "sentiment", "date": "2022-05-26"}
-    a = post(client, question="top 3", context=ctx).json()
-    b = post(client, question="top 3", context=ctx).json()
+    a = post(client, question="what can you do", context=ctx).json()
+    b = post(client, question="what can you do", context=ctx).json()
     assert b["cached"] and a["answer"] == b["answer"] and provider.requests == 1
-    post(client, question="top 3", context={**ctx, "model": "analysis"})
+    post(client, question="what can you do", context={**ctx, "model": "analysis"})
     assert provider.requests == 2   # a different context is a different question
 
 
@@ -182,7 +187,11 @@ def test_logs_hold_no_question_or_user(make, caplog):
         post(client, question="why is ABUK ranked here? my name is Sara", context={"page": "/risk-ranking"})
     lines = [r.getMessage() for r in caplog.records]
     assert lines and all("Sara" not in m and USER not in m and "ABUK" not in m for m in lines)
-    assert any(m.startswith("dalil intent=") for m in lines)
+    assert any(m.startswith("dalil path=gemini intent=") for m in lines)
+    caplog.clear()
+    with caplog.at_level("INFO", logger="egx_mi.dalil"):
+        post(client, question="does news help?")
+    assert any(m.startswith("dalil path=local intent=news_help") for m in [r.getMessage() for r in caplog.records])
 
 
 def test_answer_time_is_short_with_the_fake_provider(make):
@@ -190,3 +199,23 @@ def test_answer_time_is_short_with_the_fake_provider(make):
     t0 = time.perf_counter()
     post(client, question="does news help?")
     assert time.perf_counter() - t0 < 2
+
+
+def test_stream_sends_real_steps_then_the_result(make):
+    client, _ = make()
+    r = post(client, question="does news help?", stream=True)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    lines = [json.loads(x) for x in r.text.splitlines() if x]
+    assert [x.get("step") for x in lines[:-1]] == ["understand", "check", "data", "verify"]
+    assert lines[0]["via"] == "local" and lines[-1]["result"]["answer"]["status"] == "answer"
+    assert lines[-1]["result"]["path"] == "local"
+    g = [json.loads(x) for x in post(client, question="what can you do", stream=True).text.splitlines() if x]
+    assert g[0] == {"step": "understand", "via": "gemini"}
+    assert all(set(x) <= {"step", "via", "result"} for x in g)       # steps carry nothing else
+
+
+def test_stream_still_applies_the_limits_first(make):
+    client, _ = make(limits=api.Limits(per_minute=1))
+    assert post(client, question="does news help?", stream=True).status_code == 200
+    r = post(client, question="does news help?", stream=True)
+    assert r.status_code == 429 and r.json()["limit"] == "minute"

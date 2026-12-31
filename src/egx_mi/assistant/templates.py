@@ -80,8 +80,8 @@ MINUS, DASH = "\u2212", "—"
 LRI, PDI, RLM = "\u2066", "\u2069", "\u200f"   # keep a number left-to-right inside Arabic text
 
 # Pages a source link may point to. Every link is built here from typed values, never from model text.
-PAGES = ("/", "/risk-ranking", "/explainability", "/model-comparison", "/companies", "/companies/compare", "/news",
-         "/data-universe", "/news-analysis")
+PAGES = ("/", "/risk-ranking", "/risk-ranking/heatmap", "/explainability", "/model-comparison", "/companies",
+         "/companies/compare", "/news", "/data-universe", "/news-analysis", "/nlp-quality")
 DEFAULT_TOP = 5
 
 
@@ -130,6 +130,13 @@ class Answer:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Answer:
+        """An answer this code produced earlier (the saved cache), rebuilt with its typed parts."""
+        return cls(**{**d, "stories": [Story(**x) for x in d.get("stories", [])],
+                      "sources": [Source(**x) for x in d.get("sources", [])],
+                      "buttons": [Button(**x) for x in d.get("buttons", [])]})
 
 
 # ── formatting (mirrors dashboard/lib/format.ts) ──────────────────────────────────────────────────────────
@@ -741,8 +748,20 @@ def not_found(lang: str, intent: str, understood: list[str] | None = None) -> An
                                   {"intent": "capabilities", "language": lang})])
 
 
-def unavailable(lang: str) -> Answer:
-    return Answer("unavailable", lang, "none", UNAVAILABLE[lang], mascot="error")
+def unavailable(lang: str, buttons: list[Button] | None = None) -> Answer:
+    return Answer("unavailable", lang, "none", UNAVAILABLE[lang], buttons=buttons or [], mascot="error")
+
+
+def fallback_buttons(lang: str, model: str, day: dt.date) -> list[Button]:
+    """Questions that work without Gemini (structured actions), offered with the "unavailable" message."""
+    when = Fmt(lang).date(day)
+    return [
+        Button(t(lang, f"Model {model}: top 5 on {when}", f"النموذج {model}: أعلى 5 شركات يوم {when}"),
+               {"intent": "ranking", "language": lang, "model": model, "date": day.isoformat(), "top_n": 5}),
+        Button(t(lang, "Compare the models", "قارن بين النماذج"), {"intent": "compare_models", "language": lang}),
+        Button(t(lang, "Does news help?", "هل تساعد الأخبار؟"), {"intent": "news_help", "language": lang}),
+        Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"), {"intent": "capabilities", "language": lang}),
+    ]
 
 
 # ── clarifying questions ──────────────────────────────────────────────────────────────────────────────────

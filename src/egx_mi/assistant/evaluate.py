@@ -1,18 +1,23 @@
-"""Dalil's evaluation: 40 questions with real Gemini, against expected answers computed from our own data.
+"""Dalil's evaluation: 60 questions (40 + 20 held-out paraphrases) against expected answers from our own data.
 
-    PYTHONPATH=src python -m egx_mi.assistant.evaluate --run first      # resumable; stops cleanly at the free limit
-    PYTHONPATH=src python -m egx_mi.assistant.evaluate --score first    # scores a run against the expected answers
-    PYTHONPATH=src python -m egx_mi.assistant.evaluate --report first final --session dashboard/e2e/.auth/user.json
+    PYTHONPATH=src python -m egx_mi.assistant.evaluate --local                    # local reader only, no Gemini
+    PYTHONPATH=src python -m egx_mi.assistant.evaluate --plan                     # run order and request budget
+    PYTHONPATH=src python -m egx_mi.assistant.evaluate --run R --model M --daily-limit N   # real Gemini, ONE model
+    PYTHONPATH=src python -m egx_mi.assistant.evaluate --score R                  # score a run
+    PYTHONPATH=src python -m egx_mi.assistant.evaluate --report R [R2] --session dashboard/e2e/.auth/user.json
         # opens every source link through the running dashboard, then writes docs/dalil-evaluation.md
 
 Expected answers: each question's correct reading as a structured action, answered by the same engine with no Gemini.
-A real run sends each question once (plus at most one retry inside the provider). Maximum Gemini requests per run:
-40 x 2 = 80. State is kept in .run/dalil-eval-<name>.json, so an interrupted run resumes where it stopped.
+A run follows the app: the local reader first, Gemini for the rest (--gemini-only skips the local reader). Arabic and
+unsupported questions go first. Each question sends at most 2 requests (1, plus 1 retry only after a 503); the run
+stops before the daily limit, at a 429, or when Gemini is unavailable, and resumes from .run/dalil-eval-<name>.json.
+A run name is tied to one model: results from two models are never mixed.
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime as dt
 import json
 import re
 import sys
@@ -24,12 +29,11 @@ from psycopg.rows import dict_row
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.engine import Engine
 from egx_mi.assistant.plan import Clarify
-from egx_mi.assistant.provider import GeminiProvider, ProviderUnavailable
+from egx_mi.assistant.provider import PACIFIC, GeminiProvider
 from egx_mi.config import ROOT, pg_dsn
 
 CTX = {"page": "/risk-ranking"}   # model A, its latest day, unless the question says otherwise
 D = "2022-05-26"
-MAX_PER_RUN = 80
 PAUSE_S = 7.0   # stay under 10 requests per minute
 
 # (id, group, question, expected action, accepted intents)
@@ -117,11 +121,16 @@ def _lang(q: str) -> str:
     return "ar" if re.search(r"[\u0600-\u06FF]", q) else "en"
 
 
-def expected() -> dict[int, dict]:
+ALL = QUESTIONS + HELDOUT
+# The real-Gemini run asks Arabic and unsupported questions first, then English.
+RUN_ORDER = ("ar", "unsupported", "en")
+
+
+def expected(questions=None) -> dict[int, dict]:
     """Each question's expected answer, from its correct reading (structured action), with no Gemini."""
     engine = Engine(None, connect)
     out = {}
-    for qid, _, question, action, _ in QUESTIONS:
+    for qid, _, question, action, _ in questions or ALL:
         act = {**action, "language": _lang(question)}
         if act.get("companies") == ["Apple"]:
             ans = T.clarify(Clarify(_lang(question), "company_unknown"), T.Fmt(_lang(question)), (None, None))
@@ -132,43 +141,104 @@ def expected() -> dict[int, dict]:
     return out
 
 
-def run(name: str) -> None:
+def local_only() -> dict:
+    """Every question through the local reader only (Gemini switched off). A question the reader takes must give
+    exactly the expected answer; one it leaves would go to Gemini. Writes docs/dalil-local-evaluation.md."""
+    exp = expected()
+    engine = Engine(None, connect)   # no provider: anything not read locally comes back "unavailable", path gemini
+    rows = []
+    for qid, group, question, action, accepted in ALL:
+        t0 = time.perf_counter()
+        r = engine.ask(question=question, context=CTX)
+        ms = (time.perf_counter() - t0) * 1000
+        handled = r.path == "local"
+        e = exp[qid]
+        right = handled and r.answer.status != "unavailable" and r.answer.to_dict() == e["answer"]
+        rows.append({"id": qid, "group": group, "question": question, "handled": handled, "right": right,
+                     "expected": e["intent"], "got": (r.query or {}).get("intent", r.answer.intent) if handled else None,
+                     "status": r.answer.status, "ms": round(ms, 1), "heldout": qid > 40})
+    def summary(sel):
+        h = [r for r in sel if r["handled"]]
+        return {"questions": len(sel), "handled": len(h), "right": sum(r["right"] for r in h),
+                "wrong": [r["id"] for r in h if not r["right"]]}
+    out = {"development (the 40 used to write the rules)": summary([r for r in rows if not r["heldout"]]),
+           "held out (20 paraphrases, not used for the rules)": summary([r for r in rows if r["heldout"]])}
+    lines = ["# Dalil: local reader evaluation", "",
+             ("Every question through the local reader only, with Gemini switched off and the page context "
+             "`/risk-ranking` (model A, its latest day). **Handled** = read locally; the rest would go to Gemini. "
+             "**Right** = the local answer is exactly the expected answer (the same text, values, sources and "
+             "buttons as the correct structured reading). A wrong local answer is worse than passing the question to "
+             "Gemini, so the reader leaves anything unclear. Generated by "
+             "`python -m egx_mi.assistant.evaluate --local`."), "",
+             "| Set | Questions | Handled locally | Right | Wrong |", "|---|---|---|---|---|"]
+    for name, sm in out.items():
+        lines.append(f"| {name} | {sm['questions']} | {sm['handled']} | {sm['right']} | "
+                     f"{len(sm['wrong'])}{' (' + ', '.join(f'Q{i}' for i in sm['wrong']) + ')' if sm['wrong'] else ''} |")
+    lines += ["", "| # | Set | Group | Question | Expected | Local reading | Result |", "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        res = ("right" if r["right"] else "WRONG") if r["handled"] else "to Gemini"
+        lines.append(f"| {r['id']} | {'held out' if r['heldout'] else 'dev'} | {r['group']} | {_cell(r['question'])} | "
+                     f"`{r['expected']}` | {('`' + r['got'] + '`') if r['got'] else '—'} | {res} |")
+    (ROOT / "docs" / "dalil-local-evaluation.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(json.dumps(out, indent=1, ensure_ascii=False))
+    return out
+
+
+def _needs_gemini(question: str, gemini_only: bool) -> bool:
+    if gemini_only:
+        return True
+    return Engine(None, connect).ask(question=question, context=CTX).path == "gemini"
+
+
+def plan_run(gemini_only: bool = False) -> list[tuple]:
+    """The questions in run order, and how many need Gemini. Sends nothing."""
+    order = sorted(ALL, key=lambda q: (RUN_ORDER.index(q[1]), q[0]))
+    need = [q for q in order if _needs_gemini(q[2], gemini_only)]
+    print(f"{len(order)} questions; {len(need)} need Gemini (the rest are read locally). "
+          f"Maximum Gemini requests: {2 * len(need)} (1 each, plus 1 retry only after a 503).")
+    return order
+
+
+def run(name: str, model: str, daily_limit: int, gemini_only: bool = False) -> None:
+    """A resumable run with ONE model. Stops before the daily limit, at a 429, or when Gemini is unavailable."""
     state_path = ROOT / ".run" / f"dalil-eval-{name}.json"
-    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {"results": {}, "requests": 0}
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else \
+        {"results": {}, "requests": 0, "model": model, "gemini_only": gemini_only, "days": {}}
+    if state.get("model", model) != model or state.get("gemini_only", gemini_only) != gemini_only:
+        raise SystemExit(f"Run '{name}' used {state.get('model')} (gemini_only={state.get('gemini_only')}). "
+                         "Results from two models or modes are never mixed: start a new run name.")
     provider = GeminiProvider.from_env()
-    print(f"Model: {provider.model}. Maximum Gemini requests for this run: {MAX_PER_RUN} "
-          f"(40 questions x 1 request + at most 1 retry). Already spent in this run: {state['requests']}.")
-    for qid, group, question, _, _ in QUESTIONS:
+    provider.model = model
+    order = plan_run(gemini_only)
+    print(f"Model: {model}. Daily limit: {daily_limit}. Spent so far in this run: {state['requests']}.")
+    for qid, group, question, _, _ in order:
         if str(qid) in state["results"]:
             continue
-        if state["requests"] >= MAX_PER_RUN:
-            print("Stopping: this run's request budget is used up.")
+        day = dt.datetime.now(PACIFIC).date().isoformat()   # the quota day
+        today = state.setdefault("days", {}).get(day, 0)
+        if today + 2 > daily_limit:
+            print(f"Stopping before question {qid}: the next question could pass today's limit ({today} of {daily_limit}).")
             break
-        engine = Engine(provider, connect)   # a fresh engine: no cache between questions
-        before = provider.requests
+        engine = Engine(provider, connect, use_local=not gemini_only)   # fresh engine: no cache between questions
         t0 = time.perf_counter()
-        try:
-            r = engine.ask(question=question, context=CTX)
-        except ProviderUnavailable as e:
-            print(f"Stopping at question {qid}: {e}")
-            break
+        r = engine.ask(question=question, context=CTX)
         seconds = time.perf_counter() - t0
-        spent = provider.requests - before
-        state["requests"] += spent
+        state["requests"] += r.gemini_requests
+        state["days"][day] = today + r.gemini_requests
         a = r.answer
-        if a.status == "unavailable" and spent:
-            # Gemini refused or failed (quota, timeout): stop cleanly, keep the state, resume later.
+        if a.status == "unavailable" and r.path == "gemini":
             state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-            print(f"Stopping at question {qid}: Gemini unavailable (quota or timeout). Requests spent: {state['requests']}.")
+            print(f"Stopping at question {qid}: Gemini unavailable (busy, quota or timeout). Requests spent: {state['requests']}.")
             return
         state["results"][str(qid)] = {"group": group, "status": a.status, "intent": a.intent, "query": r.query,
                                       "text": a.text, "answer": a.to_dict(), "seconds": round(seconds, 2),
-                                      "requests": spent}
+                                      "requests": r.gemini_requests, "path": r.path}
         state_path.parent.mkdir(exist_ok=True)
         state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"{qid:>2} {group:<11} {a.status:<9} {a.intent:<28} {seconds:5.1f}s req={spent}")
-        time.sleep(PAUSE_S)
-    print(f"Done. Gemini requests spent in this run: {state['requests']}.")
+        print(f"{qid:>2} {group:<11} {r.path:<6} {a.status:<9} {a.intent:<28} {seconds:5.1f}s req={r.gemini_requests}")
+        if r.gemini_requests:
+            time.sleep(PAUSE_S)
+    print(f"Done for now. Gemini requests spent in this run: {state['requests']}.")
 
 
 def _query_intent(res: dict) -> str:
@@ -180,7 +250,7 @@ def score(name: str) -> tuple[list[dict], dict]:
     state = json.loads((ROOT / ".run" / f"dalil-eval-{name}.json").read_text(encoding="utf-8"))
     exp = expected()
     rows, numbers = [], re.compile(r"[−+±]?\d+(?:,\d{3})*(?:\.\d+)?%?")
-    for qid, group, question, action, accepted in QUESTIONS:
+    for qid, group, question, action, accepted in ALL:
         e, res = exp[qid], state["results"].get(str(qid))
         if res is None:
             rows.append({"id": qid, "group": group, "question": question, "expected": e, "result": None})
@@ -309,14 +379,25 @@ def report(names: list[str], base: str, session_file: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--run", help="run name; needs --model and --daily-limit")
+    ap.add_argument("--model", help="the one Gemini model for the whole run")
+    ap.add_argument("--daily-limit", type=int, help="the model's free requests per day")
+    ap.add_argument("--gemini-only", action="store_true", help="skip the local reader (measures Gemini alone)")
+    ap.add_argument("--plan", action="store_true", help="print the run order and the request budget; sends nothing")
+    ap.add_argument("--local", action="store_true", help="all questions through the local reader only")
     ap.add_argument("--score")
     ap.add_argument("--report", nargs="+")
     ap.add_argument("--session", default="dashboard/e2e/.auth/user.json")
     ap.add_argument("--base", default="http://localhost:3100")
     args = ap.parse_args(argv)
+    if args.local:
+        local_only()
+    if args.plan:
+        plan_run(args.gemini_only)
     if args.run:
-        run(args.run)
+        if not args.model or not args.daily_limit:
+            raise SystemExit("--run needs --model and --daily-limit")
+        run(args.run, args.model, args.daily_limit, args.gemini_only)
     if args.score:
         rows, summary = score(args.score)
         out = ROOT / ".run" / f"dalil-eval-{args.score}-scored.json"

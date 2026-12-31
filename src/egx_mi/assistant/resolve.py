@@ -102,19 +102,22 @@ class Companies:
 
     def scan(self, question: str) -> list[CompanyRef]:
         """Companies named word for word in the question, in the order they appear (our own cross-check)."""
-        q = f" {normalise(question)} "
         found: dict[str, int] = {}
-        taken: list[tuple[int, int]] = []
+        for t, start, _ in self.spans(f" {normalise(question)} "):
+            found.setdefault(t, start)
+        return [self.refs[t] for t, _ in sorted(found.items(), key=lambda p: p[1])]
+
+    def spans(self, text: str) -> list[tuple[str, int, int]]:
+        """Every company name written word for word in already-normalised `text`: (ticker, start, end), longest names first."""
+        out: list[tuple[str, int, int]] = []
         for n, t in self._names:
             if len(n) < 3:
                 continue
-            for hit in re.finditer(_with_proclitic(n), q):
-                span = (hit.start(), hit.end())
-                if any(s < span[1] and span[0] < e for s, e in taken):
+            for hit in re.finditer(_with_proclitic(n), text):
+                if any(s < hit.end() and hit.start() < e for _, s, e in out):
                     continue
-                taken.append(span)
-                found.setdefault(t, span[0])
-        return [self.refs[t] for t, _ in sorted(found.items(), key=lambda p: p[1])]
+                out.append((t, hit.start(), hit.end()))
+        return out
 
 
 _PROCLITIC = "(?:و|ف|ب|ل|وب|ول|فب|فل)?"   # Arabic "and", "so", "with", "for" written joined to the next word
