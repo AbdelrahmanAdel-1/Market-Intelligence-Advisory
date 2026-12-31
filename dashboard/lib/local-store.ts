@@ -6,7 +6,6 @@
  * blocked, and the UI must still render (falling back to the seeded defaults).
  */
 import { useCallback, useSyncExternalStore } from "react";
-import { useWorkspace } from "@/components/shell/top-bar-menus";
 
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
@@ -67,23 +66,17 @@ export interface Watchlist {
   tickers: string[];
 }
 
-/** Seeded lists per demo workspace; tickers not in the company list are dropped at render. */
-const SEED: Record<string, Watchlist[]> = {
-  "nile-am": [
-    { id: "core", name: "Core holdings", tickers: ["COMI", "ETEL", "SWDY", "EFIH", "ABUK", "ESRS"] },
-    { id: "banks", name: "Banks", tickers: ["COMI", "ADIB", "CIEB", "FAIT", "EXPA"] },
-  ],
-  "delta-br": [
-    { id: "property", name: "Real estate coverage", tickers: ["ORHD", "PHDC", "HELI", "MASR", "OCDI", "EMFD"] },
-    { id: "fintech", name: "Fintech", tickers: ["FWRY", "EFIH", "CICH"] },
-  ],
-  finlab: [{ id: "most-covered", name: "Most covered in the news", tickers: ["COMI", "ETEL", "FWRY", "EFIH", "SWDY", "ORHD", "ESRS", "ABUK"] }],
-};
+/** Starting lists, all from the 15 POC companies. `.v2`: earlier lists held companies outside the POC. */
+const WATCH_KEY = "mia.watchlists.v2";
+const SEED: Watchlist[] = [
+  { id: "core", name: "Core holdings", tickers: ["COMI", "ETEL", "SWDY", "ABUK", "EAST"] },
+  { id: "property", name: "Real estate", tickers: ["MASR", "PHDC"] },
+  { id: "finance", name: "Banks and finance", tickers: ["COMI", "HRHO"] },
+];
 
-export function useWatchlists(): { workspace: string; lists: Watchlist[]; setLists: (next: Watchlist[]) => void } {
-  const [workspace] = useWorkspace();
-  const [lists, setLists] = useStoredJson<Watchlist[]>(`mia.watchlists.${workspace}`, SEED[workspace] ?? []);
-  return { workspace, lists, setLists };
+export function useWatchlists(): { lists: Watchlist[]; setLists: (next: Watchlist[]) => void } {
+  const [lists, setLists] = useStoredJson<Watchlist[]>(WATCH_KEY, SEED);
+  return { lists, setLists };
 }
 
 /** Toggle a ticker in one list; returns true when it was added. */
@@ -99,43 +92,32 @@ export function toggleTicker(lists: Watchlist[], listId: string, ticker: string)
 }
 
 // ── alerts ──────────────────────────────────────────────────────────────────
-export type AlertKind = "rank-move" | "negative-shock" | "new-pass";
+export type AlertKind = "high-risk" | "rank-move" | "negative-news" | "new-article";
 
 export interface AlertRule {
   id: string;
   kind: AlertKind;
-  /** rank-move: places (≥ 1); negative-shock: shock below −threshold; new-pass: unused. */
+  /** rank-move: places (1–14); negative-news: net tone at or below −threshold (0.05–1); others: unused. */
   threshold: number;
-  /** "all" = every EGX100 member at the rebalance, otherwise a watchlist id. */
+  /** "all" = the 15 POC companies, otherwise a watchlist id. */
   scope: string;
-  channels: { inApp: boolean; email: boolean };
   enabled: boolean;
 }
 
+const ALERT_KEY = "mia.alerts.v2";
 const ALERT_SEED: AlertRule[] = [
-  { id: "seed-rank", kind: "rank-move", threshold: 30, scope: "all", channels: { inApp: true, email: false }, enabled: true },
-  { id: "seed-shock", kind: "negative-shock", threshold: 0.8, scope: "all", channels: { inApp: true, email: true }, enabled: true },
+  { id: "seed-high", kind: "high-risk", threshold: 0, scope: "all", enabled: true },
+  { id: "seed-news", kind: "negative-news", threshold: 0.5, scope: "core", enabled: true },
 ];
 
 export function useAlerts(): [AlertRule[], (next: AlertRule[]) => void] {
-  const [workspace] = useWorkspace();
-  return useStoredJson<AlertRule[]>(`mia.alerts.${workspace}`, ALERT_SEED);
-}
-
-/** Remove every watchlist and alert rule this browser stored (all workspaces). */
-export function clearLocalData() {
-  try {
-    const keys: string[] = [];
-    for (let i = 0; i < window.localStorage.length; i++) {
-      const k = window.localStorage.key(i);
-      if (k && (k.startsWith("mia.watchlists.") || k.startsWith("mia.alerts."))) keys.push(k);
-    }
-    keys.forEach((k) => window.localStorage.removeItem(k));
-  } catch {
-    /* nothing stored */
-  }
-  memory.clear();
-  listeners.forEach((l) => l());
+  return useStoredJson<AlertRule[]>(ALERT_KEY, ALERT_SEED);
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
+
+// ── avatars ─────────────────────────────────────────────────────────────────
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts.at(-1)![0] : "")).toUpperCase() || "?";
+}

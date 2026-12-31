@@ -40,7 +40,8 @@ export function resolveContext(params: Params, meta: AppMeta): ResearchContext {
 export function withContext(href: string, params: URLSearchParams | null): string {
   if (!params) return href;
   const keep = new URLSearchParams();
-  for (const key of CONTEXT_KEYS) {
+  // The ranking metric (lib/metrics.ts) travels too, so the same measure is used on every page.
+  for (const key of [...CONTEXT_KEYS, "metric"]) {
     const v = params.get(key);
     if (v) keep.set(key, v);
   }

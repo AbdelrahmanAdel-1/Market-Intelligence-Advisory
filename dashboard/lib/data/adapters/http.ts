@@ -52,3 +52,55 @@ export const httpSource: DataSource = {
   getCoverage: () => get("/v1/coverage", S.CoverageResult),
   getDataQuality: () => get("/v1/data-quality", S.DataQualityReport),
 };
+
+// ── daily risk ranking ───────────────────────────────────────────────────────
+// Real results with no mock, so they always come from the API, whatever DATA_SOURCE is.
+async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T, query?: Record<string, string | number | boolean | undefined>): Promise<RiskResult<z.infer<T>>> {
+  const url = new URL(pathname, BASE);
+  for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== "" && v !== false) url.searchParams.set(k, String(v));
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  } catch {
+    return { ok: false, problem: "api" };
+  }
+  if (res.status === 404) return { ok: false, problem: "empty" };
+  if (res.status === 503) return { ok: false, problem: "database" };
+  if (!res.ok) throw new Error(`GET ${url.pathname} failed: ${res.status} ${res.statusText}`);
+  return { ok: true, ...(S.envelope(schema).parse(await res.json()) as Envelope<z.infer<T>>) };
+}
+
+/** Expected failures are values, so the page can say what to start or load. */
+export type RiskResult<T> = ({ ok: true } & Envelope<T>) | { ok: false; problem: "api" | "database" | "empty" };
+
+/** The models whose rankings can be explained day by day. */
+export type ExplainedModel = "price" | "sentiment";
+
+export const httpRisk = {
+  getRiskSummary: (model: ExplainedModel = "price") => getRisk("/v1/risk-ranking", S.RiskSummary, { model: model === "price" ? undefined : model }),
+  getRiskScorecard: (model: ExplainedModel = "price") => getRisk("/v1/risk-ranking/scorecard", S.RiskScorecard, { model: model === "price" ? undefined : model }),
+  getRiskDay: (date: string) => getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}`, S.RiskDay),
+  getRiskExplanation: (date: string, model: ExplainedModel = "price") =>
+    getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}/explanation`, S.RiskExplanation, { model: model === "price" ? undefined : model }),
+};
+
+// ── news analysis ────────────────────────────────────────────────────────────
+// Same handling as the risk ranking: always from the API, expected failures returned as values.
+export const httpNews = {
+  getNewsAnalysis: () => getRisk("/v1/news-analysis", S.NewsAnalysis),
+  getNewsCompany: (ticker: string) => getRisk(`/v1/news-analysis/companies/${encodeURIComponent(ticker)}`, S.NewsCompany),
+  getNewsMarket: () => getRisk("/v1/news-analysis/market", S.NewsMarket),
+  getNewsValue: () => getRisk("/v1/news-analysis/value", S.NewsValue),
+  getNewsContext: (date: string) => getRisk(`/v1/news-analysis/context/${encodeURIComponent(date)}`, S.NewsContext),
+  getModelCompare: () => getRisk("/v1/news-analysis/compare", S.ModelCompare),
+  getModelCompareDay: (date: string) => getRisk(`/v1/news-analysis/compare/${encodeURIComponent(date)}`, S.ModelCompareDay),
+  getGuardrails: () => getRisk("/v1/news-analysis/guardrails", S.Guardrails),
+  getNewsFeed: (q: S.FeedQuery) => getRisk("/v1/news-analysis/feed", S.FeedPage, q),
+};
+
+// ── POC companies: real profile per company, always from the API ─────────────
+export const httpCompanies = {
+  listPocCompanies: () => getRisk("/v1/poc-companies", z.array(S.PocCompany)),
+  getPocDaily: () => getRisk("/v1/poc-companies/daily", S.PocDaily),
+  getPocCompany: (ticker: string) => getRisk(`/v1/poc-companies/${encodeURIComponent(ticker)}`, S.PocCompanyDetail),
+};

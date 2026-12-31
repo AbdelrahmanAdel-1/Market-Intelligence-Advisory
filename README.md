@@ -66,6 +66,9 @@ egx-market-intelligence/
 
 ## Setup (once per laptop)
 
+> **Teammates who just want the app running** (dashboard, API, data and sign-in): follow
+> [`docs/team_setup_auth_and_data.md`](docs/team_setup_auth_and_data.md).
+
 For quantitative LambdaMART on prepared ranking CSVs, the recorded successful environment is
 Windows Python 3.13.5; see `docs/QUANT_TRAINING_HANDOFF.md` and
 `requirements-quant-training.txt`. The general setup below installs the broader project,
@@ -154,7 +157,7 @@ The web dashboard lives in `dashboard/` (Next.js; Node 20+). It has its own guid
 cd dashboard
 npm ci
 npm run prepare-data      # needs data/raw/EGX_News_100MB_Sample.json inside dashboard/ (never in git)
-npm run dev               # http://localhost:3000
+npm run dev               # http://localhost:3100
 ```
 
 Model results reach the dashboard through PostgreSQL (`model_runs` + `predictions`), never

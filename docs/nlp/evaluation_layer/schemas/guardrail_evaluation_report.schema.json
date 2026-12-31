@@ -1,0 +1,550 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "egx_mi/nlp/evaluation_layer/guardrail_evaluation_report.schema.json",
+  "title": "Guardrail Evaluation Report (output of the Evaluation & Guardrail Layer)",
+  "type": "object",
+  "required": [
+    "packet_id",
+    "article_id",
+    "record_kind",
+    "results",
+    "errors",
+    "attempt_count",
+    "recommended_status",
+    "decision",
+    "decision_reason",
+    "enters_level2",
+    "vector_9d",
+    "versions",
+    "config_version",
+    "config_hash",
+    "schema_version",
+    "guardrail_status",
+    "skipped_checks"
+  ],
+  "$defs": {
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "error_class",
+        "message",
+        "severity",
+        "correctable"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "error_class": {
+          "enum": [
+            "E1",
+            "E2",
+            "E3",
+            "E4",
+            "E5",
+            "E6"
+          ]
+        },
+        "field": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "minor",
+            "major",
+            "critical"
+          ]
+        },
+        "correctable": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "guardrail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finding_type": {
+          "enum": [
+            "error",
+            "material_uncertainty",
+            "missing_information"
+          ],
+          "description": "v1.2: confirmed error, material uncertainty or missing validation information; all three prevent PASS"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "guardrail",
+        "status",
+        "mandatory",
+        "errors",
+        "flags",
+        "details"
+      ],
+      "properties": {
+        "guardrail": {
+          "enum": [
+            "G1",
+            "G2",
+            "G3",
+            "G4",
+            "G5",
+            "G6",
+            "G7",
+            "G8"
+          ]
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "flag",
+            "not_applicable",
+            "not_evaluated",
+            "logged",
+            "disabled"
+          ]
+        },
+        "mandatory": {
+          "type": "boolean"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/error"
+          }
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "details": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "properties": {
+    "packet_id": {
+      "type": "string"
+    },
+    "evaluation_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Unique id of this evaluation record within the run: <run_id>-<6-digit sequence>. Use it, not packet_id, to key audit/evaluation records; packet_id is shared by repeated occurrences."
+    },
+    "packet_occurrence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based occurrence of packet_id in this run (2+ = a duplicate occurrence, never in Level 2)."
+    },
+    "article_id": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "company_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_index": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "record_kind": {
+      "enum": [
+        "event_company",
+        "article_sentiment"
+      ]
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/result"
+      },
+      "minItems": 8,
+      "maxItems": 8
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/error"
+      }
+    },
+    "severity": {
+      "enum": [
+        "minor",
+        "major",
+        "critical",
+        null
+      ]
+    },
+    "affected_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "raw_confidence": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "v0.8: the ONE article-level confidence (given, or the mean over distinct events); raw, uncalibrated."
+    },
+    "calibrated_confidence": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "confidence_is_calibrated": {
+      "type": "boolean"
+    },
+    "correctable": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "attempt_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "recommended_status": {
+      "enum": [
+        "PASS",
+        "REVIEW",
+        "REJECT"
+      ]
+    },
+    "decision": {
+      "enum": [
+        "PASS",
+        "REVIEW",
+        "REJECT"
+      ]
+    },
+    "decision_reason": {
+      "type": "string"
+    },
+    "reason_type": {
+      "enum": [
+        "invalid_data",
+        "unresolved_prediction",
+        "recoverable_error",
+        "incomplete_evaluation",
+        "material_uncertainty",
+        "missing_information",
+        null
+      ]
+    },
+    "enters_level2": {
+      "type": "boolean",
+      "description": "PASS and not held by the article-level release protection (v1.2)"
+    },
+    "conflict_flags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "vector_9d": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "D1_sentiment_polarity": {
+          "enum": [
+            "positive",
+            "negative",
+            "neutral",
+            null
+          ]
+        },
+        "D2_sentiment_intensity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "UNSIGNED intensity in [0, 1] (v0.8); the direction is D1 only."
+        },
+        "D2_sentiment_intensity_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "D3_event_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "D4_impact_subject": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "D5_time_horizon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "short",
+            "medium",
+            "long",
+            "unclear",
+            null
+          ],
+          "description": "short | medium | long | unclear (v0.8: unclear is a supported value, never a duration)."
+        },
+        "D6_confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "v0.8: article-level LLM confidence (raw, not calibrated)."
+        },
+        "D7_positive_probability": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "D8_negative_probability": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "D9_neutral_probability": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "versions": {
+      "type": "object"
+    },
+    "config_version": {
+      "type": "string"
+    },
+    "config_hash": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "evaluation-layer-contract-v1.2.0"
+    },
+    "evaluated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "canonical_company_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Company Master ID resolved by G2; null without a resolver or when unknown/ambiguous (never guessed)"
+    },
+    "event": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "event_type, event_status, time_horizon, evidence_match_level"
+    },
+    "diagnostics": {
+      "type": "object",
+      "description": "Informational: Laya diagnostics, LLM-Laya comparison. Never a decision input by itself."
+    },
+    "guardrail_status": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "skipped_checks": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Guardrails or sub-checks not executed (disabled, not applicable, not evaluated) with reasons"
+    },
+    "processing_ms": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "confidence_scope": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "article",
+        null
+      ],
+      "description": "v0.8: scope of raw_confidence; always 'article' for event-company units, null for Laya-only records."
+    },
+    "confidence_source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "article_field",
+        "event_mean",
+        null
+      ],
+      "description": "v0.8: article_field (top-level confidence used directly), event_mean (arithmetic mean over distinct events, all valid) or null (no valid confidence; never fabricated)."
+    },
+    "intensity_transform": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v0.8 Record Integration: input_convention (signed | unsigned), method (abs | null), original_intensity (as received), normalized_intensity (used by the layer and Level 2), polarity (unchanged), status (normalized | unchanged | not_applicable | not_normalized:<reason>).",
+      "properties": {
+        "input_convention": {
+          "enum": [
+            "signed",
+            "unsigned"
+          ]
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_intensity": {},
+        "normalized_intensity": {},
+        "polarity": {},
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "input_convention",
+        "original_intensity",
+        "normalized_intensity",
+        "status"
+      ]
+    },
+    "article_release": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "v1.2 article-level release, shared by every unit of the article",
+      "required": [
+        "article_decision",
+        "level2_status",
+        "held_units",
+        "hold_reasons",
+        "article_findings",
+        "generation_state",
+        "missing_metadata"
+      ],
+      "properties": {
+        "article_decision": {
+          "enum": [
+            "PASS",
+            "REVIEW",
+            "REJECT"
+          ]
+        },
+        "level2_status": {
+          "enum": [
+            "released",
+            "held",
+            "none"
+          ]
+        },
+        "held_units": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hold_reasons": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "article_findings": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "generation_state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missing_metadata": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
