@@ -664,3 +664,56 @@ export const WeeklyVolatility = z.object({
   minReturns: z.number().int(),
 });
 export type WeeklyVolatility = z.infer<typeof WeeklyVolatility>;
+
+// ── why did the rank change: exact Ridge parts between two prediction days ──
+const ChangeSide = z.object({
+  date: IsoDate,
+  rank: z.number().int(),
+  score: z.number(),
+  intercept: z.number(),
+  fit: z.number().int(),
+  trainedThrough: IsoDate,
+  trainDays: z.number().int(),
+});
+export const RankChange = z.object({
+  model: ModelKeySchema,
+  ticker: Ticker,
+  companies: z.number().int(),
+  before: ChangeSide,
+  after: ChangeSide,
+  refitted: z.boolean(),
+  scoreChange: z.number(),
+  inputTotal: z.number(),
+  weightTotal: z.number(),
+  interceptPart: z.number(),
+  residual: z.number(),
+  parts: z.array(z.object({
+    feature: z.string(),
+    label: z.string(),
+    group: z.string(),
+    kind: z.enum(["price", "news"]),
+    unit: z.string(),
+    inputFrom: z.number(),
+    inputTo: z.number(),
+    weightFrom: z.number(),
+    weightTo: z.number(),
+    inputPart: z.number(),
+    weightPart: z.number(),
+    total: z.number(),
+    valueFrom: z.number().nullable(),
+    valueTo: z.number().nullable(),
+    placeFrom: z.number().int().nullable(),
+    placeTo: z.number().int().nullable(),
+  })),
+  groups: z.array(z.object({ kind: z.enum(["price", "news"]), inputPart: z.number(), weightPart: z.number(), total: z.number() })),
+  rank: z.object({
+    before: z.number().int(),
+    after: z.number().int(),
+    counterfactual: z.number().int(),
+    own: z.number().int(),
+    others: z.number().int(),
+    mainly: z.enum(["own", "others", "both", "none"]),
+  }),
+  summary: z.array(z.string()),
+});
+export type RankChange = z.infer<typeof RankChange>;

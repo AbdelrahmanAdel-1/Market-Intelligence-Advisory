@@ -1,23 +1,24 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ContextBar } from "@/components/context/context-bar";
 import { PageHeader } from "@/components/data/page-header";
 import { PanelSkeleton } from "@/components/data/states";
-import { Segmented } from "@/components/data/segmented";
-import { RiskExplain } from "@/components/explainability/risk-explain";
 import { MetricSelect } from "@/components/data/metric-select";
-import { ModelIcon } from "@/components/models/model-parts";
-import { metricFromParam, metricParam } from "@/lib/metrics";
-import { MODEL_ORDER, MODEL_PARAM, MODELS, modelFromParam, type ModelKey } from "@/lib/models";
+import { RiskExplain } from "@/components/explainability/risk-explain";
+import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
+import { nearestDate, one } from "@/lib/context";
+import { metricFromParam } from "@/lib/metrics";
+import { resolveContext, type SearchParams } from "@/lib/model-context";
 
 export const metadata: Metadata = { title: "Explainability" };
 
-type SearchParams = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+/** Default distance between the two days of "Why did the rank change?". */
+const GAP = 5;
 
 export default function ExplainabilityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Explainability" description="Why each model ranks a company where it does, what that means in money terms, and how right the ranking turned out. The page is the same for every model; only the model changes." />
+      <PageHeader title="Explainability" description="Why each model ranks a company where it does, why its rank changed between two days, and how right the ranking turned out. The page is the same for every model; only the model changes." />
       <Suspense fallback={<ExplainSkeleton />}>
         <View searchParams={searchParams} />
       </Suspense>
@@ -27,36 +28,43 @@ export default function ExplainabilityPage({ searchParams }: { searchParams: Pro
 
 async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  // `sample` was the old name of the news view; keep its links working.
-  const model: ModelKey = one(params.view) === "sample" ? "sentiment" : modelFromParam(params.model ?? params.view);
-  // Keep the day and the company when switching model, so the same case can be compared.
-  const keep: Record<string, string> = {};
-  for (const k of ["date", "ticker"] as const) if (typeof params[k] === "string") keep[k] = params[k] as string;
-  if (typeof params.company === "string" && !keep.ticker) keep.ticker = params.company;
+  const ctx = await resolveContext(params);
+  if (!ctx.ok) return <RiskUnavailable problem={ctx.problem} />;
   const metric = metricFromParam(params.metric);
-  Object.assign(keep, metricParam(metric));
-  const href = (m: ModelKey) => {
-    const p = MODEL_PARAM[m];
-    const q = new URLSearchParams(p ? { model: p, ...keep } : keep).toString();
-    return q ? `/explainability?${q}` : "/explainability";
-  };
+
+  // "Compare with" day: one of this model's prediction days before the selected date (default: 5 earlier).
+  const dates = ctx.entry.dates;
+  const fromDates = dates.slice(0, Math.max(0, dates.indexOf(ctx.date)));
+  const wanted = one(params.from);
+  let from: string | null = null;
+  let fromMoved: string | null = null;
+  if (fromDates.length) {
+    if (wanted && fromDates.includes(wanted)) from = wanted;
+    else if (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted)) {
+      from = nearestDate(wanted, fromDates).date;
+      fromMoved = wanted;
+    } else from = fromDates[Math.max(0, fromDates.length - GAP)];
+  }
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    const value = one(v);
+    if (value != null && k !== "from" && k !== "view" && k !== "ticker") query.set(k, value);
+  }
+  if (ctx.company && !query.has("company")) query.set("company", ctx.company);
+
   return (
-    <div className="grid gap-6">
-      <Segmented
-        label="Choose a model"
-        value={model}
-        className="grid grid-cols-1 sm:w-full sm:grid-cols-2 xl:grid-cols-4"
-        options={MODEL_ORDER.map((k) => ({
-          value: k,
-          label: MODELS[k].label,
-          hint: MODELS[k].hint,
-          href: href(k),
-          icon: <ModelIcon model={k} />,
-        }))}
+    <>
+      <ContextBar ctx={ctx} path="/explainability" params={params}>
+        <MetricSelect value={metric} />
+      </ContextBar>
+      <RiskExplain
+        model={ctx.model}
+        date={ctx.date}
+        ticker={ctx.company ?? undefined}
+        metric={metric}
+        change={{ from, fromDates, fromMoved, defaultFrom: !wanted, query: query.toString() }}
       />
-      <MetricSelect value={metric} />
-      <RiskExplain model={model} date={one(params.date)} ticker={one(params.ticker) ?? one(params.company)} metric={metric} />
-    </div>
+    </>
   );
 }
 

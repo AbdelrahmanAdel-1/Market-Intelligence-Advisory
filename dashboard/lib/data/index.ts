@@ -32,6 +32,11 @@ export async function getModelHistory(model: ExplainedModel) {
   return httpRisk.getModelHistory(model);
 }
 
+/** Why one company's score and rank changed between two prediction days (exact Ridge parts). */
+export async function getRankChange(model: ExplainedModel, company: string, from?: string, to?: string) {
+  return httpRisk.getRankChange(model, company, from, to);
+}
+
 export async function getWeeklyVolatility() {
   return httpRisk.getWeeklyVolatility();
 }

@@ -2,11 +2,11 @@ import Link from "next/link";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { Legend, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
 import { Panel } from "@/components/data/panel";
-import { DateControls, pickDate } from "@/components/risk-ranking/date-controls";
 import { RiskLightTag } from "@/components/risk-ranking/risk-light";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BusinessView, RankingCheck } from "@/components/explainability/business-view";
+import { RankChange } from "@/components/explainability/rank-change";
 import { getRiskDay, getRiskExplanation, getRiskScorecard, getRiskSummary } from "@/lib/data";
 import type { ExplainedModel, RiskExplanation, RiskLight } from "@/lib/data";
 import { DASH, egp, int, num, pct, session } from "@/lib/format";
@@ -71,13 +71,15 @@ const directionLegend = (
 );
 
 /** Explains any of the four real models. Each is linear, so every push is exact, not estimated. */
-export async function RiskExplain({ model = "price", date, ticker, metric = DEFAULT_METRIC }: { model?: ExplainedModel; date?: string; ticker?: string; metric?: MetricId }) {
-  const [summary, card] = await Promise.all([getRiskSummary(model), getRiskScorecard(model)]);
+export type ChangeOptions = { from: string | null; fromDates: string[]; fromMoved: string | null; defaultFrom: boolean; query: string };
+
+/** `date` is already one of the model's prediction days (resolved by the shared context). */
+export async function RiskExplain({ model = "price", date, ticker, metric = DEFAULT_METRIC, change }: { model?: ExplainedModel; date: string; ticker?: string; metric?: MetricId; change: ChangeOptions }) {
+  const current = date;
+  const [summary, card, result, day] = await Promise.all([getRiskSummary(model), getRiskScorecard(model), getRiskExplanation(current, model), getRiskDay(current)]);
   const scorecard = card.ok ? card.data : null;
   if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;
   const { dates } = summary.data;
-  const { index, current } = pickDate(date, dates);
-  const [result, day] = await Promise.all([getRiskExplanation(current, model), getRiskDay(current)]);
   // Prices and outcomes are the same whichever model ranked the day.
   const dayRows = day.ok ? day.data.rows : [];
   if (!result.ok) return <RiskUnavailable problem={result.problem} />;
@@ -92,7 +94,6 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
   const feature = new Map(ex.features.map((f) => [f.id, f]));
   const view = MODEL_PARAM[model];
   const mp = metricParam(metric);
-  const keep: Record<string, string> = { ...(view ? { model: view } : {}), company: company.ticker, ...mp };
   const rankingHref = `/risk-ranking?${new URLSearchParams({ ...(view ? { model: view } : {}), date: current, ...mp })}`;
 
   return (
@@ -102,7 +103,6 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
           Explaining {MODELS[model].name}&rsquo;s ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
           <Link href={rankingHref} className="font-medium text-link hover:underline">See the full ranking</Link>
         </p>
-        <DateControls path="/explainability" dates={dates} index={index} keep={keep} />
       </div>
 
       <BusinessView ticker={company.ticker} rank={company.rank} total={ex.companies.length} light={company.light}
@@ -143,6 +143,8 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
             ))}
         </ul>
       </Panel>
+
+      <RankChange model={model} ticker={company.ticker} to={current} groups={ex.groups} {...change} />
 
       <ChartPanel
         id="breakdown"

@@ -318,6 +318,7 @@ def create_app(dsn: str | None = None) -> FastAPI:
         from egx_mi.config import pg_dsn
         dsn = pg_dsn()
     from egx_mi.api.baseline import router as baseline_router
+    from egx_mi.api.change import router as change_router
     from egx_mi.api.companies import router as companies_router
     from egx_mi.api.data_summary import router as data_router
     from egx_mi.api.models_api import market as market_router
@@ -332,6 +333,7 @@ def create_app(dsn: str | None = None) -> FastAPI:
     app.include_router(data_router)
     app.include_router(baseline_router)
     app.include_router(models_router)
+    app.include_router(change_router)
     app.include_router(market_router)
 
     @app.exception_handler(psycopg.OperationalError)

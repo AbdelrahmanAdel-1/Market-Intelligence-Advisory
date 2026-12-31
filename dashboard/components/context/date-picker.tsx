@@ -21,7 +21,7 @@ const fromIso = (s: string) => {
  * Pick a day from the selected model's prediction days only: previous / next step through valid days, and
  * the calendar disables every other day. The choice goes in ?date= so it survives a reload or a shared link.
  */
-export function DatePicker({ path, query, dates, current, label = "Prediction date" }: { path: string; query: string; dates: string[]; current: string; label?: string }) {
+export function DatePicker({ path, query, dates, current, label = "Prediction date", param = "date", hash = "" }: { path: string; query: string; dates: string[]; current: string; label?: string; param?: string; hash?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -29,14 +29,14 @@ export function DatePicker({ path, query, dates, current, label = "Prediction da
   const index = dates.indexOf(current);
   const go = (d: string) => {
     const p = new URLSearchParams(query);
-    p.set("date", d);
-    start(() => router.push(`${path}?${p.toString()}`, { scroll: false }));
+    p.set(param, d);
+    start(() => router.push(`${path}?${p.toString()}${hash}`, { scroll: false }));
   };
   const prev = index > 0 ? dates[index - 1] : null;
   const next = index >= 0 && index < dates.length - 1 ? dates[index + 1] : null;
   return (
     <div className="flex flex-wrap items-center gap-1.5" aria-busy={pending || undefined}>
-      <button type="button" className={control} disabled={!prev} onClick={() => prev && go(prev)} aria-label={prev ? `Previous prediction day, ${fmtDate(prev)}` : "No earlier prediction day"}>
+      <button type="button" className={control} disabled={!prev} onClick={() => prev && go(prev)} aria-label={prev ? `${label}: previous prediction day, ${fmtDate(prev)}` : `${label}: no earlier prediction day`}>
         <ChevronLeft className="size-4" aria-hidden />
       </button>
       <Popover open={open} onOpenChange={setOpen}>
@@ -64,10 +64,10 @@ export function DatePicker({ path, query, dates, current, label = "Prediction da
               go(toIso(d));
             }}
           />
-          <p className="border-t border-border px-3 py-2 text-caption text-muted-foreground">Only this model&rsquo;s {dates.length} prediction days can be chosen.</p>
+          <p className="border-t border-border px-3 py-2 text-caption text-muted-foreground">Only {dates.length} prediction days of this model can be chosen here.</p>
         </PopoverContent>
       </Popover>
-      <button type="button" className={control} disabled={!next} onClick={() => next && go(next)} aria-label={next ? `Next prediction day, ${fmtDate(next)}` : "No later prediction day"}>
+      <button type="button" className={control} disabled={!next} onClick={() => next && go(next)} aria-label={next ? `${label}: next prediction day, ${fmtDate(next)}` : `${label}: no later prediction day`}>
         <ChevronRight className="size-4" aria-hidden />
       </button>
     </div>

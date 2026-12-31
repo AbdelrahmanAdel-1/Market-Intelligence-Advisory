@@ -8,7 +8,8 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 2. API: `PYTHONPATH=src .venv/Scripts/python -m uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000`
 3. Dashboard: `cd dashboard && npm run dev` (port 3100). Local screenshot account: screenshots@local.test.
 4. Screenshots go to `D:/mia-v2-screenshots` (outside git).
-5. Checks per phase: `npx tsc --noEmit`, `npm run lint`, `npm run build` (stop the dev server first), `PYTHONPATH=src .venv/Scripts/python -m pytest -q -p no:cacheprovider tests/api`.
+5. "Why did the rank change?" needs `data/processed/explain/score_parts.json` (gitignored). Build it once with `PYTHONPATH=src .venv/Scripts/python -m egx_mi.models.score_parts` (about a minute; it refuses to write if any rebuilt score differs from the stored one by more than 1e-9).
+6. Checks per phase: `npx tsc --noEmit`, `npm run lint`, `npm run build` (stop the dev server first), `PYTHONPATH=src .venv/Scripts/python -m pytest -q -p no:cacheprovider tests/api`.
 
 ## Rules kept throughout
 
@@ -22,7 +23,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 | 1 Navigation and overview | done | see git log ("feat(v2): phase 1") |
 | 2 Ranking replay | done | see git log ("feat(v2): phase 2") |
 | 3 Volatility heatmap | done | see git log ("feat(v2): phase 3") |
-| 4 Why did the rank change? | not started | |
+| 4 Why did the rank change? | done | see git log ("feat(v2): phase 4") |
 | 5 Company comparison | not started | |
 | 6 Guided demo | not started | |
 | 7 Whole-app polish | not started | |
@@ -84,3 +85,17 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 - A cell opens Explainability for that company, the selected model and its last prediction day of the week; if the model has no prediction that week, the company page opens instead. The Overview preview follows the same rule and links to the full heatmap.
 - One Tab stop for the grid; arrow keys, Home / End and Page Up / Down move between cells; Enter opens. Colours: five quintile bands on the sequential scale (inverted for predicted rank, so rank 1 is the strongest colour).
 - Bug fixed: the visually hidden corner header dropped out of the grid and shifted every row by one column.
+
+## Phase 4: what was built
+
+- **Score parts (`src/egx_mi/models/score_parts.py`):** rebuilds the same purged walk-forward fits that produced the stored predictions (same frames, schedules and Ridge alpha; nothing tuned, no new results), and records each fit's intercept, coefficients and training cut-off, plus each day's model inputs. Before writing, it checks every rebuilt score against `predictions.score`: largest difference 2.2e-16 for all four models (A 2,745 rows / 23 fits; B, C, D 2,115 rows / 19 fits each). The rebuilt ranks match the stored ranks on every row.
+- **API (read-only):** `GET /v1/models/{model}/change?company=&to=&from=` (default: `to` = the model's latest day, `from` = 5 prediction days earlier). With weights w, intercept b and inputs x of the fits in use on the two days, `s2 - s1 = sum w1 (x2 - x1) + sum (w2 - w1) x2 + (b2 - b1)`, exact. Returns parts per input (price or news), totals per kind, the refit cut-offs, and the rank split: its new score against the others' earlier scores (own effect) against the actual new place (the others' effect). A rule-based summary (no LLM) ends with "These figures describe the model's arithmetic, not real-world causes." Tests: `tests/api/test_change_api.py` (synthetic cases, endpoint errors, and every company and day pair 5 prediction days apart for all four models from the real parts: residual below 1e-12).
+- **Explainability:** now uses the shared context bar (model switch, prediction date, study chips); the old page-level switch and date controls are gone. The new section "Why did the rank change?" (`#change`, `components/explainability/rank-change.tsx`) sits after "Why … ranks …". It has a "Compare with" picker (only this model's days before the selected date; an invalid day snaps to the nearest earlier one and says so) and the place before and after with the score change. A waterfall from the earlier score to the later score shows the changed inputs per factor (price factors first, then news), then the new weights and new intercept (striped) when refitted. It also shows "Its own score, or the others?", the plain-words summary, and a collapsed table of every input, weight and part, with the sum check. The ranking rows' "Why did the rank change?" links land on it.
+- Units: points = score x 100, as elsewhere on the page.
+
+## Decisions to review (phase 4)
+
+- The coefficients are not stored in the database, so they are recomputed by rerunning the same fits (deterministic Ridge, same data). This is not retraining: the output is checked against the stored scores and refused if it differs. The JSON lives under `data/processed/` (gitignored) and is rebuilt by one command.
+- The score change is split with the earlier weights for the input part and the later inputs for the weight part. Other orderings are equally exact; this one reads as "what the inputs did under the old model, then what the refit did".
+- "Mainly because of the others" compares the number of places moved by its own score (its new score against the others' earlier scores) with the places moved by the others' changes.
+- Known flaky test: `tests/models/test_ranking_report.py::test_lockbox_reads_only_the_configured_execution_directory` failed once in a full run and passed on rerun and alone (unrelated to the dashboard).

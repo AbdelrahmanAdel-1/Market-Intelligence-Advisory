@@ -46,6 +46,8 @@ export const httpRisk = {
     getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}`, S.RiskDay, { model: model === "price" ? undefined : model }),
   getModels: () => getRisk("/v1/models", S.ModelCatalogue),
   getModelHistory: (model: ExplainedModel) => getRisk(`/v1/models/${model}/history`, S.ModelHistory),
+  getRankChange: (model: ExplainedModel, company: string, from?: string, to?: string) =>
+    getRisk(`/v1/models/${model}/change`, S.RankChange, { company, from, to }),
   getWeeklyVolatility: () => getRisk("/v1/market/weekly-volatility", S.WeeklyVolatility),
   getRiskExplanation: (date: string, model: ExplainedModel = "price") =>
     getRisk(`/v1/risk-ranking/${encodeURIComponent(date)}/explanation`, S.RiskExplanation, { model: model === "price" ? undefined : model }),
