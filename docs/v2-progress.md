@@ -21,7 +21,7 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 |---|---|---|
 | 1 Navigation and overview | done | see git log ("feat(v2): phase 1") |
 | 2 Ranking replay | done | see git log ("feat(v2): phase 2") |
-| 3 Volatility heatmap | not started | |
+| 3 Volatility heatmap | done | see git log ("feat(v2): phase 3") |
 | 4 Why did the rank change? | not started | |
 | 5 Company comparison | not started | |
 | 6 Guided demo | not started | |
@@ -76,3 +76,11 @@ Branch `feat/dashboard-v2`, from `feat/naive-baseline`. Read this first to resum
 |---|---|
 | Per-day table "B/C/D vs the price model" (`components/risk-ranking/compare.tsx`) | Replay "Side by side" (any two models, not only vs A) |
 | Date controls on Rankings | the replay's own controls (the context bar hides its date picker on this page) |
+
+## Phase 3: what was built
+
+- `/risk-ranking/heatmap`, a second tab of Rankings (Replay | Heatmap; the tabs keep model, date and company). 15 companies by EGX week, three views (`?heat=`): actual volatility (same for every model), predicted rank and rank error (both follow the model switch). Each view states how its weekly value is computed; a one-line summary gives the main message; the values are also available as a table (collapsed).
+- Weekly values (`lib/heatmap.ts`): actual = sample standard deviation of daily returns in the week (API); predicted = the model's average rank over its prediction days that week; error = average |rank - actual rank| over the week's days with a known outcome. Weeks without a value are hatched, never shown as zero; the gap between the test periods stays visible.
+- A cell opens Explainability for that company, the selected model and its last prediction day of the week; if the model has no prediction that week, the company page opens instead. The Overview preview follows the same rule and links to the full heatmap.
+- One Tab stop for the grid; arrow keys, Home / End and Page Up / Down move between cells; Enter opens. Colours: five quintile bands on the sequential scale (inverted for predicted rank, so rank 1 is the strongest colour).
+- Bug fixed: the visually hidden corner header dropped out of the grid and shifted every row by one column.

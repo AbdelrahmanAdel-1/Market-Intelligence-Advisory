@@ -8,6 +8,7 @@ import { Panel } from "@/components/data/panel";
 import { PanelSkeleton } from "@/components/data/states";
 import { MetricSelect } from "@/components/data/metric-select";
 import { DayScore } from "@/components/models/day-score";
+import { RankingsTabs } from "@/components/replay/rankings-tabs";
 import { Replay, type ReplaySeries } from "@/components/replay/replay";
 import { LIGHTS, RiskLightTag } from "@/components/risk-ranking/risk-light";
 import { RiskTable } from "@/components/risk-ranking/risk-table";
@@ -89,6 +90,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
   return (
     <>
+      <RankingsTabs current="replay" params={params} />
       <ContextBar ctx={ctx} path="/risk-ranking" params={params} showDate={false}>
         <MetricSelect value={metric} />
       </ContextBar>

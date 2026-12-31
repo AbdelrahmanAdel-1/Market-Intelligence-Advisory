@@ -11,7 +11,7 @@ import { Headlines, ModelScores, NewsVerdict, TopThree, type Move, type ScoreRow
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { getBaseline, getModelHistory, getNewsFeed, getRiskDay, getRiskScorecard, getWeeklyVolatility, listPocCompanies } from "@/lib/data";
 import { hrefWith, one } from "@/lib/context";
-import { actualGrid, steps } from "@/lib/heatmap";
+import { actualGrid, predictedGrid, steps } from "@/lib/heatmap";
 import { MODEL_ORDER, MODEL_PARAM, MODELS, STUDY_LABEL } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 
@@ -86,6 +86,9 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
   const rankingHref = hrefWith("/risk-ranking", {}, { ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date });
   const grid = weekly.ok ? actualGrid(weekly.data) : null;
+  // A cell opens this model's explanation on its last prediction day of that week, else the company page.
+  const lastDay = weekly.ok && history.ok ? predictedGrid(history.data, weekly.data).lastDay : null;
+  const heatmapHref = hrefWith("/risk-ranking/heatmap", {}, MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {});
 
   return (
     <>
@@ -101,7 +104,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
         <section aria-labelledby="heat-title" className="col-span-12 rounded-xl border border-border bg-surface-1 p-5 lg:col-span-7">
           <header className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="heat-title" className="text-[15px] leading-6 font-semibold text-foreground">How volatile each company actually was, week by week</h2>
-            <Link href="/risk-ranking" className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">Rankings <ArrowRight className="size-3.5" aria-hidden /></Link>
+            <Link href={heatmapHref} className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">Open the full heatmap <ArrowRight className="size-3.5" aria-hidden /></Link>
           </header>
           <p className="mt-0.5 mb-3 text-dense text-muted-foreground">Stronger colour means larger daily price moves that week. This is what happened, so it is the same for every model.</p>
           {grid ? (
@@ -112,7 +115,14 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
               valueLabel="daily volatility"
               compact
               caption="Actual weekly volatility, 15 companies by week"
-              links={grid.tickers.map((t) => grid.weeks.map(() => ({ href: `/companies/${t}`, label: "Open the company page" })))}
+              links={grid.tickers.map((t) =>
+                grid.weeks.map((_, w) => {
+                  const d = lastDay?.[w];
+                  return d
+                    ? { href: hrefWith("/explainability", {}, { ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date: d, company: t }), label: `Open model ${MODELS[model].letter}'s explanation` }
+                    : { href: `/companies/${t}`, label: "Open the company page" };
+                }),
+              )}
             />
           ) : (
             <p className="text-dense text-muted-foreground">Weekly volatility is not available right now.</p>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { stepOf, type HeatGrid } from "@/lib/heatmap";
+import { formatHeat, stepOf, type HeatGrid, type HeatUnit } from "@/lib/heatmap";
 import { date as fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -10,13 +10,6 @@ const SEQ = ["var(--seq-1)", "var(--seq-2)", "var(--seq-3)", "var(--seq-4)", "va
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export type CellLink = { href: string; label: string } | null;
-export type HeatUnit = "pct" | "rank" | "places";
-
-export function formatHeat(unit: HeatUnit, v: number): string {
-  if (unit === "pct") return `${(v * 100).toFixed(1)}%`;
-  if (unit === "rank") return v.toFixed(1);
-  return `${v.toFixed(1)} places`;
-}
 
 /**
  * Companies (rows) by EGX week (columns), one sequential colour scale (light = low, dark = high), never
@@ -86,7 +79,7 @@ export function Heatmap({
       <div className="overflow-x-auto pb-1">
         <div role="grid" aria-label={caption} aria-rowcount={rows} aria-colcount={cols} className="inline-grid" style={{ gridTemplateColumns: `${compact ? 44 : 52}px repeat(${cols}, ${cell}px)`, gap }}>
           <div role="row" className="contents">
-            <span role="columnheader" className="sr-only">Company</span>
+            <span role="columnheader"><span className="sr-only">Company</span></span>
             {grid.weeks.map((w, c) => (
               <span key={w.start} role="columnheader" aria-label={`Week of ${fmtDate(w.start)}`} className="relative h-4 text-[10px] leading-4 text-muted-foreground">
                 {monthStarts[c] >= 0 && <span aria-hidden className="absolute left-0 whitespace-nowrap">{MONTHS[Number(w.start.slice(5, 7)) - 1]}</span>}

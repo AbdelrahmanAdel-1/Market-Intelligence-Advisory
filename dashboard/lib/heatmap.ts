@@ -9,6 +9,13 @@
 import type { ModelHistory, WeeklyVolatility } from "@/lib/data/schemas";
 
 export type HeatView = "actual" | "predicted" | "error";
+export type HeatUnit = "pct" | "rank" | "places";
+
+export function formatHeat(unit: HeatUnit, v: number): string {
+  if (unit === "pct") return `${(v * 100).toFixed(1)}%`;
+  if (unit === "rank") return v.toFixed(1);
+  return `${v.toFixed(1)} places`;
+}
 
 export type HeatGrid = {
   tickers: string[];
