@@ -84,6 +84,7 @@ def test_minute_window_slides():
     now = [1000.0]
     m = api.Meter(api.Limits(per_minute=1), clock=lambda: now[0])
     assert m.admit("u", True) is None and m.admit("u", True) == "minute"
+    assert m.admit("u", False) is None   # buttons have their own limit
     now[0] += 61
     assert m.admit("u", True) is None
 

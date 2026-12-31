@@ -113,8 +113,8 @@ class GeminiProvider:
             response_mime_type="application/json",
             response_json_schema=json_schema(),
             temperature=0,
-            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
-            max_output_tokens=400,
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),  # MINIMAL is refused by this model (400)
+            max_output_tokens=2048,  # thinking tokens count toward this limit
         )
         last: Exception | None = None
         for attempt in range(1 + self.retries):
@@ -130,7 +130,7 @@ class GeminiProvider:
             except Exception as e:  # noqa: BLE001 - timeout, 5xx, network: one retry, never re-raised with detail
                 last = e
                 if attempt < self.retries:
-                    time.sleep(1.0)
+                    time.sleep(3.0)
         raise ProviderUnavailable(f"failed after retry: {type(last).__name__}") from None
 
 

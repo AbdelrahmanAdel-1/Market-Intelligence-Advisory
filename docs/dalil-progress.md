@@ -19,13 +19,17 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 | 3 Security and limits | done | see git log ("dalil: phase 3") |
 | 4 Mascot | done | see git log ("dalil: phase 4") |
 | 5 Interface | done | see git log ("dalil: phase 5") |
-| 6 Testing | not started | |
+| 6 Testing | partial: all tests pass; real-Gemini evaluation 8 of 40 (free quota) | see git log ("dalil: phase 6") |
 
 ## Gemini requests spent
 
 | When | Requests | Why |
 |---|---|---|
 | Phase 0 | 1 | one tiny structured-output test (success; 122 s) |
+| Phase 6 debugging | 2 | two direct calls to find the MINIMAL-thinking error (400) |
+| Phase 6 evaluation, run "first" | 19 | 8 questions answered; the rest failed with 503 "high demand" (counted, 2 requests each with the retry), then 429 quota exceeded; stopped cleanly |
+| **Total** | **22** | |
+| Phase 6 plan | at most 160 | evaluation: at most 80 per run (40 questions x 1 request + at most 1 retry), first run and final run; stops cleanly at the free limit |
 
 ## Phase 0
 
@@ -74,7 +78,7 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 
 ## Phase 4
 
-- `dashboard/components/dalil/mascot.tsx` + `mascot.module.css`: `<DalilMascot state size hop />` from the given SVG; the gradient id comes from `useId()`, so every instance has its own.
+- `dashboard/components/dalil/mascot.tsx` (styles now in `app/globals.css`, see phase 5): `<DalilMascot state size hop />` from the given SVG; the gradient id comes from `useId()`, so every instance has its own.
 - States show only their own parts: idle (eyes, pulse, blink every 5 s), thinking (eyes look left and right, bars move like an equalizer), happy (happy eyes, one hop, idle again after 2 s), error (flat line, narrow eyes, tilted 5 degrees, no movement).
 - Hop: 0.9 s, squash > 20-unit jump > landing squash > small bounce; the shadow shrinks in the air. A hop plays once when the figure remounts with a new key (a new `hop` number from the parent, or a new happy state); nothing loops. The hop moves a wrapper group, so the error tilt and the hop never fight.
 - Hidden tab: animations pause (`useSyncExternalStore` on `document.hidden`). `prefers-reduced-motion`: no movement at all.
@@ -91,3 +95,16 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 - Mascot styles moved from a CSS module into `app/globals.css` (`dalil-m-*` classes): in this production build (Turbopack) the module's class names compiled to empty strings, so none of its styles applied.
 - Arabic text: dates get a right-to-left mark, tickers in a sentence are isolated one by one (rank order reads right to left), and "الـ20"-style number prefixes were reworded.
 - Browser check (scratch scripts outside git): 390 and 1440 px, dark and light, reduced motion and full motion; all mascot states verified in the real panel.
+
+## Phase 6
+
+- Python: 1,446 passed, 3 skipped (whole suite); `tests/assistant`: 189 tests (understanding, answers, API). Every intent in both languages, every model where a model applies, with the fake provider only.
+- Proven by tests: Gemini text never reaches the user (the provider's raw text is never placed in a response, also on errors and outages); every number shown comes from the formatter (the check); invalid JSON, unknown companies, unavailable dates and missing values are refused or asked back; prompt injection only yields an allowed intent; secret, strict body, limits, Gemini budget, timeout and outage.
+- New limit: button clicks have their own per-minute limit (`DALIL_ACTIONS_PER_MINUTE`, 30), so clicking suggestions does not use up the typed-question limit (found by the e2e tests).
+- Dashboard: tsc, lint, production build clean; Playwright 54 passed (47 existing including the guided demo, plus 8 in `e2e/dalil.spec.ts`).
+- Browser check at 390 and 1440 px, dark and light, English and Arabic, all mascot states, reduced motion (scratch scripts and screenshots outside git).
+- Gemini: thinking level MINIMAL is refused by `gemini-3.8-flash` (400), so the provider uses LOW. The model often answered 503 "high demand"; then 429 (quota exceeded) after about 22 requests today, which looks like the free tier's daily limit.
+- Evaluation (`src/egx_mi/assistant/evaluate.py`): 40 questions with expected answers computed from our data with no Gemini; resumable runs (`--run`), scoring (`--score`), and `--report`, which also opens every source link in the running dashboard with a signed-in session (an unknown company page counts as invalid) and writes `docs/dalil-evaluation.md`.
+- Run "first": 8 of 40 answered, all 8 with the right intent and exactly the expected answer, 0 invented values, 8 of 8 links valid, median 3.0 s, max 17.8 s. Not run yet: questions 9 to 40, including all Arabic and unsupported questions. No "final" run, because there was nothing to fix and no quota left.
+- To finish: after the quota resets, `PYTHONPATH=src .venv/Scripts/python -m egx_mi.assistant.evaluate --run first` (resumes at question 9), then `--report first`.
+- Docs: `docs/dalil.md`, `docs/dalil-evaluation.md`, `docs/dalil-arabic-review.md` (rendered Arabic answers for every intent plus every Arabic string with file and line).

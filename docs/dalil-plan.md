@@ -31,4 +31,4 @@ ranking, company_rank, why_rank, rank_change, predicted_vs_actual, compare_compa
 
 ## Gemini
 
-`google-genai==2.33.0`, model `gemini-3.8-flash` (stable; free tier "Free of charge" on the official pricing page, 31 Dec 2026), configurable with `GEMINI_MODEL`. Structured output via `response_mime_type="application/json"` and `response_json_schema`, temperature 0, minimal thinking. The first test request worked but took 122 s, so the provider uses a short timeout, minimal thinking and one retry.
+`google-genai==2.33.0`, model `gemini-3.8-flash` (stable; free tier "Free of charge" on the official pricing page, 31 Dec 2026), configurable with `GEMINI_MODEL`. Structured output via `response_mime_type="application/json"` and `response_json_schema`, temperature 0. The first test request worked but took 122 s, so the provider uses a short timeout and one retry. Thinking level: LOW (this model refuses MINIMAL with a 400 error; found in phase 6).

@@ -58,14 +58,16 @@ def _int_env(name: str, default: int) -> int:
 @dataclass
 class Limits:
     max_chars: int = 300
-    per_minute: int = 6
+    per_minute: int = 6            # typed questions (each may call Gemini)
     per_day: int = 60
     gemini_per_day: int = 400
+    actions_per_minute: int = 30   # buttons and suggestions: structured, no Gemini
 
     @classmethod
     def from_env(cls) -> Limits:
         return cls(_int_env("DALIL_MAX_QUESTION_CHARS", 300), _int_env("DALIL_PER_MINUTE", 6),
-                   _int_env("DALIL_PER_DAY", 60), _int_env("DALIL_GEMINI_DAILY_BUDGET", 400))
+                   _int_env("DALIL_PER_DAY", 60), _int_env("DALIL_GEMINI_DAILY_BUDGET", 400),
+                   _int_env("DALIL_ACTIONS_PER_MINUTE", 30))
 
 
 class Meter:
@@ -73,7 +75,7 @@ class Meter:
 
     def __init__(self, limits: Limits, clock=time.time):
         self.limits, self.clock = limits, clock
-        self._minute: dict[str, deque[float]] = defaultdict(deque)
+        self._minute: dict[tuple[str, bool], deque[float]] = defaultdict(deque)
         self._day: dict[tuple[str, str], int] = defaultdict(int)
         self._gemini: dict[str, int] = defaultdict(int)
         self._lock = threading.Lock()
@@ -82,13 +84,14 @@ class Meter:
         return time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
 
     def admit(self, user: str, question: bool) -> str | None:
-        """Count one request; return the limit it breaks, if any. Button actions count per minute only."""
+        """Count one request; return the limit it breaks, if any. Questions and button actions have separate
+        per-minute limits; only questions count toward the daily limit."""
         now = self.clock()
         with self._lock:
-            q = self._minute[user]
+            q = self._minute[(user, question)]
             while q and now - q[0] >= 60:
                 q.popleft()
-            if len(q) >= self.limits.per_minute:
+            if len(q) >= (self.limits.per_minute if question else self.limits.actions_per_minute):
                 return "minute"
             if question and self._day[(user, self._today())] >= self.limits.per_day:
                 return "day"

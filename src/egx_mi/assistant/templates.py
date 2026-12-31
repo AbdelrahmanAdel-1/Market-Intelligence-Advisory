@@ -513,7 +513,7 @@ def compare_companies(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Ans
     text = t(lang, f"On {f.date(day.date)}, {model_name(lang, q.model)} expects {first.ticker} to move the most of "
                    f"these {f.int(len(rows))} (rank {_rank_of(lang, f, first.rank, day.total)}).",
              f"يوم {f.date(day.date)} يتوقع {model_name(lang, q.model)} أن تكون {first.ticker} الأكثر تحركًا بين هذه "
-             f"الشركات (عددها {f.int(len(rows))}) (المركز {_rank_of(lang, f, first.rank, day.total)}).")
+             f"الشركات، وعددها {f.int(len(rows))}، إذ تحتل المركز {_rank_of(lang, f, first.rank, day.total)}.")
     tickers = ",".join(r.ticker for r in rows)
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), table={"head": head, "rows": body},
                   notes=_notes(q, *([] if known else [OUTCOME_UNKNOWN]), NOT_ADVICE),
