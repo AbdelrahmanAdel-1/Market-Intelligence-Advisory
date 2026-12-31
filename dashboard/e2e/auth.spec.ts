@@ -28,13 +28,16 @@ test.describe("sign-up, sign-in and sign-out", () => {
     await page.fill("#email", email);
     await page.fill("#password", "wrong-password-1");
     await page.click("button[type=submit]");
-    // .first(): the auth pages keep a hidden streamed copy of the form (see docs/v2-report.md, known issues).
-    await expect(page.locator("#signin-alert").first()).toContainText(/Wrong email or password/);
+    await expect(page.locator("#signin-alert")).toContainText(/Wrong email or password/);
 
     await page.fill("#password", password);
     await page.click("button[type=submit]");
     await page.waitForURL((u) => !u.pathname.startsWith("/sign-in"));
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+    // Signed in, the auth pages send you to Overview.
+    await page.goto("/sign-in");
+    await page.waitForURL((u) => u.pathname === "/");
 
     // Sign out from Settings, then sign in with an outside callback: it must stay on this site.
     await page.goto("/settings");

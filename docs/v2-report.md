@@ -13,7 +13,7 @@ Branch `feat/dashboard-v2` (from `feat/naive-baseline`). Nothing was pushed or m
 | 5 Company comparison | done | fa8bdaf |
 | 6 Guided demo | done | d018cb5 |
 | 7 Whole-app polish | done | eae4ce0 |
-| 8 Final check | done (one known issue: see "Known problems") | see `git log` ("feat(v2): phase 8") |
+| 8 Final check | done | see `git log` ("feat(v2): phase 8") |
 
 ## Start the app
 
@@ -82,7 +82,7 @@ Models > Comparison shows all four models with the baseline: pass.
 
 ## Known problems
 
-- **Sign-in and sign-up pages keep a hidden copy of the form.** It is left over from streaming the form in: a `hidden` container at the end of the page, never visible or focusable, so the page has duplicate ids. Users see and use the first form, which works (all auth tests pass), but the HTML is not clean. The cause was not found in the time available; it appears only on these two pages, with Next 16's partial prerendering.
+- ~~Sign-in and sign-up pages kept a hidden copy of the form~~ **Fixed after this report.** Cause: the form streamed in after the static page shell, and a client update during hydration made React render it itself, so the streamed copy stayed behind. The form is now part of the static shell; only the session check streams. That fix also stops the "database down" check from catching Next's prerender signal at build time.
 - Google sign-in has not been seen working in this task, so it is not claimed to work.
 - Each run of the browser suite creates one or two throwaway accounts (`e2e-<time>@local.test`) in the local users table, unless `E2E_EMAIL` and `E2E_PASSWORD` are set. They were left in place, because deleting data is out of scope.
 - `tests/models/test_ranking_report.py::test_lockbox_reads_only_the_configured_execution_directory` failed once in an earlier full run and passed on rerun. It is unrelated to the dashboard and passed in the final run.

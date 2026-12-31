@@ -17,6 +17,8 @@ export const getSession = cache(async () => {
 
 /** The session, or "down" when the session store (our PostgreSQL) cannot be reached. */
 async function sessionOrDown() {
+  // Outside the try: during prerendering connection() rejects on purpose, and that must reach Next.
+  await connection();
   try {
     return await getSession();
   } catch (e) {
