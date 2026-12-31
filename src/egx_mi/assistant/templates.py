@@ -28,13 +28,13 @@ UNAVAILABLE = {"en": "Dalil is unavailable right now. The rest of the dashboard 
 
 STUDY = {"en": "Historical study, Aug 2021 to Jul 2022.", "ar": "دراسة تاريخية، من أغسطس 2021 إلى يوليو 2022."}
 UNSEEN_NOTE = {"en": "42 test days contain only about 2 independent 20-session windows, so treat these intervals as approximate.",
-               "ar": "تضم أيام الاختبار الـ42 نحو نافذتين مستقلتين فقط من 20 جلسة، لذا تُعامل هذه النطاقات على أنها تقريبية."}
+               "ar": "تضم أيام الاختبار، وعددها 42 يومًا، نحو نافذتين مستقلتين فقط من 20 جلسة، لذا تُعامل هذه النطاقات على أنها تقريبية."}
 NO_EVIDENCE = {"en": "No evidence of improvement in this test period.", "ar": "لا يوجد دليل على تحسن في فترة الاختبار هذه."}
 SOME_EVIDENCE = {"en": "Some evidence of improvement in this test period.", "ar": "يوجد بعض الدليل على تحسن في فترة الاختبار هذه."}
 WHY_NOTE = {"en": "This explains why the model gave this rank, not why the real stock moved.",
             "ar": "هذا يشرح سبب الترتيب الذي أعطاه النموذج، وليس سبب حركة السهم الفعلية."}
 OUTCOME_UNKNOWN = {"en": "The actual rank is not known yet: the 20 sessions after this day run past the end of the data.",
-                   "ar": "الترتيب الفعلي غير معروف بعد: الجلسات الـ20 بعد هذا اليوم تتجاوز نهاية البيانات."}
+                   "ar": "الترتيب الفعلي غير معروف بعد: الجلسات العشرين بعد هذا اليوم تتجاوز نهاية البيانات."}
 NOT_ADVICE = {"en": "This is not investment advice.", "ar": "هذا ليس نصيحة استثمارية."}
 NEWS_AS_STORED = {"en": "Headlines and excerpts are shown as stored, not summarised or translated.",
                   "ar": "تظهر العناوين والمقتطفات كما خُزنت، دون تلخيص أو ترجمة."}
@@ -77,7 +77,7 @@ MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر",
              "ديسمبر"]
 MINUS, DASH = "\u2212", "—"
-LRI, PDI = "\u2066", "\u2069"   # keep a number left-to-right inside Arabic text
+LRI, PDI, RLM = "\u2066", "\u2069", "\u200f"   # keep a number left-to-right inside Arabic text
 
 # Pages a source link may point to. Every link is built here from typed values, never from model text.
 PAGES = ("/", "/risk-ranking", "/explainability", "/model-comparison", "/companies", "/companies/compare", "/news",
@@ -188,7 +188,8 @@ class Fmt:
         if d is None:
             raise Missing("date")
         month = (MONTHS_AR if self.lang == "ar" else MONTHS_EN)[d.month - 1]
-        return self._out(f"{d.day} {month} {d.year}", isolate=False)  # Arabic dates read right to left
+        out = self._out(f"{d.day} {month} {d.year}", isolate=False)  # Arabic dates read right to left
+        return out + RLM if self.lang == "ar" else out   # so punctuation after the date stays with the Arabic text
 
     def measure(self, unit: str, v: float | None) -> str:
         """A measure in its own unit, as on Explainability; a missing news value is a dash, never zero."""
@@ -206,6 +207,13 @@ class Fmt:
 
 def t(lang: str, en: str, ar: str) -> str:
     return ar if lang == "ar" else en
+
+
+def tickers_ar(lang: str, tickers: list[str]) -> str:
+    """Tickers in an Arabic sentence: each one isolated left to right, joined with Arabic commas, in order."""
+    if lang != "ar":
+        return ", ".join(tickers)
+    return "، ".join(f"{LRI}{x}{PDI}" for x in tickers)
 
 
 def model_name(lang: str, key: str) -> str:
@@ -295,9 +303,9 @@ def ranking(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
     text = t(lang, f"{model_name(lang, q.model)} top {f.int(n)} for expected volatility on {f.date(day.date)}: "
                    f"{', '.join(r.ticker for r in rows)}.",
              f"أعلى {f.int(n)} شركات في التذبذب المتوقع حسب {model_name(lang, q.model)} يوم {f.date(day.date)}: "
-             f"{'، '.join(r.ticker for r in rows)}.")
+             f"{tickers_ar(lang, [r.ticker for r in rows])}.")
     points = [t(lang, "Rank 1 = the largest expected price swings over the next 20 sessions, in either direction.",
-                "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات الـ20 التالية، صعودًا أو هبوطًا."),
+                "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات العشرين التالية، صعودًا أو هبوطًا."),
               t(lang, "Daily volatility: how much the price typically moved in a day over the last 20 sessions.",
                 "التذبذب اليومي: مقدار تحرك السعر المعتاد في اليوم خلال آخر 20 جلسة.")]
     top = rows[0].ticker
@@ -319,7 +327,7 @@ def company_rank(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
              f"رتّب {model_name(lang, q.model)} شركة {ticker} في المركز {_rank_of(lang, f, r.rank, day.total)} في "
              f"التذبذب المتوقع يوم {f.date(day.date)} (مجموعة {_group(lang, r.light)}).")
     points = [t(lang, "Rank 1 = the largest expected price swings over the next 20 sessions.",
-                "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات الـ20 التالية.")]
+                "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات العشرين التالية.")]
     if r.daily_volatility is not None:
         points.append(t(lang, f"Daily volatility over the last 20 sessions: ±{f.pct(r.daily_volatility)}.",
                         f"التذبذب اليومي خلال آخر 20 جلسة: ±{f.pct(r.daily_volatility)}."))
@@ -478,11 +486,13 @@ def predicted_vs_actual(q: Query, day: D.Day, f: Fmt, companies: Companies) -> A
     actual_top = [r.ticker for r in sorted(day.rows, key=lambda r: r.actual_rank)[:3]]
     hits = len(set(model_top) & set(actual_top))
     sep = t(lang, ", ", "، ")
+    if lang == "ar":   # each ticker isolated, so the list reads right to left in rank order
+        model_top, actual_top = [tickers_ar(lang, [x]) for x in model_top], [tickers_ar(lang, [x]) for x in actual_top]
     text = t(lang, f"On {f.date(day.date)}, {model_name(lang, q.model)} put {sep.join(model_top)} in its top 3. "
                    f"The 3 that actually moved most over the next 20 sessions were {sep.join(actual_top)}: "
                    f"{f.int(hits)} of 3 match.",
              f"يوم {f.date(day.date)} وضع {model_name(lang, q.model)} الشركات {sep.join(model_top)} في أعلى 3. "
-             f"والشركات الثلاث الأكثر تحركًا فعليًا خلال الجلسات الـ20 التالية كانت {sep.join(actual_top)}: "
+             f"والشركات الثلاث الأكثر تحركًا فعليًا خلال الجلسات العشرين التالية كانت {sep.join(actual_top)}: "
              f"تطابق {f.int(hits)} من 3.")
     head = [t(lang, "Company", "الشركة"), t(lang, "Model rank", "ترتيب النموذج"), t(lang, "Actual rank", "الترتيب الفعلي")]
     rows = [[company_name(lang, companies, r.ticker), f.int(r.rank), f.int(r.actual_rank)] for r in day.rows[:5]]
@@ -503,7 +513,7 @@ def compare_companies(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Ans
     text = t(lang, f"On {f.date(day.date)}, {model_name(lang, q.model)} expects {first.ticker} to move the most of "
                    f"these {f.int(len(rows))} (rank {_rank_of(lang, f, first.rank, day.total)}).",
              f"يوم {f.date(day.date)} يتوقع {model_name(lang, q.model)} أن تكون {first.ticker} الأكثر تحركًا بين هذه "
-             f"الشركات الـ{f.int(len(rows))} (المركز {_rank_of(lang, f, first.rank, day.total)}).")
+             f"الشركات (عددها {f.int(len(rows))}) (المركز {_rank_of(lang, f, first.rank, day.total)}).")
     tickers = ",".join(r.ticker for r in rows)
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), table={"head": head, "rows": body},
                   notes=_notes(q, *([] if known else [OUTCOME_UNKNOWN]), NOT_ADVICE),
@@ -814,7 +824,7 @@ def check(a: Answer, f: Fmt, allowed_text: tuple[str, ...] = ()) -> Answer:
     known = {tok.lstrip("±+−") for v in f.values for tok in NUMBER.findall(v)}
     fixed = {tok.lstrip("±+−") for x in allowed_text for tok in NUMBER.findall(x)}
     for text in shown:
-        plain = text.replace(LRI, "").replace(PDI, "")
+        plain = text.replace(LRI, "").replace(PDI, "").replace(RLM, "")
         for safe in sorted(f.safe, key=len, reverse=True):
             plain = plain.replace(safe, " ")
         for token in NUMBER.findall(plain):

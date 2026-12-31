@@ -12,7 +12,6 @@
  */
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
-import styles from "./mascot.module.css";
 
 export type MascotState = "idle" | "thinking" | "happy" | "error";
 
@@ -48,7 +47,7 @@ export function DalilMascot({ state, size = 40, hop = 0, className }: { state: M
 
   return (
     <span
-      className={cn(styles.root, className)}
+      className={cn("dalil-m-root", className)}
       style={{ width: size, height: size * (132 / 120) }}
       data-state={shown}
       data-hop={hops ? "true" : "false"}
@@ -63,25 +62,25 @@ export function DalilMascot({ state, size = 40, hop = 0, className }: { state: M
             <stop offset="1" stopColor="#7A3FE0" />
           </linearGradient>
         </defs>
-        <ellipse className={styles.shadow} cx="60" cy="122" rx="30" ry="5" fill="#5E6BFF" opacity=".22" />
-        <g className={styles.hopper}>
-        <g className={styles.bot}>
-          <rect className={cn(styles.bar, styles.b1)} x="45" y="18" width="8" height="14" rx="3" fill="#8E97FF" />
-          <rect className={cn(styles.bar, styles.b2)} x="56" y="11" width="8" height="21" rx="3" fill="#7280FF" />
-          <rect className={cn(styles.bar, styles.b3)} x="67" y="3" width="8" height="29" rx="3" fill="#5E6BFF" />
+        <ellipse className="dalil-m-shadow" cx="60" cy="122" rx="30" ry="5" fill="#5E6BFF" opacity=".22" />
+        <g className="dalil-m-hopper">
+        <g className="dalil-m-bot">
+          <rect className="dalil-m-bar dalil-m-b1" x="45" y="18" width="8" height="14" rx="3" fill="#8E97FF" />
+          <rect className="dalil-m-bar dalil-m-b2" x="56" y="11" width="8" height="21" rx="3" fill="#7280FF" />
+          <rect className="dalil-m-bar dalil-m-b3" x="67" y="3" width="8" height="29" rx="3" fill="#5E6BFF" />
           <rect x="6" y="62" width="16" height="25" rx="8" fill="#5E6BFF" />
           <rect x="98" y="62" width="16" height="25" rx="8" fill="#7A3FE0" />
           <rect x="15" y="28" width="90" height="86" rx="32" fill={`url(#${gradient})`} />
           <rect x="25" y="39" width="70" height="43" rx="20" fill="#17172B" />
-          <g className={styles.eyes} fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round">
-            <rect className={styles.eye} x="41" y="52" width="9" height="17" rx="4.5" fill="#fff" stroke="none" />
-            <rect className={styles.eye} x="70" y="52" width="9" height="17" rx="4.5" fill="#fff" stroke="none" />
-            <path className={styles.happy} d="M38 64q7-10 14 0" />
-            <path className={styles.happy} d="M68 64q7-10 14 0" />
+          <g className="dalil-m-eyes" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round">
+            <rect className="dalil-m-eye" x="41" y="52" width="9" height="17" rx="4.5" fill="#fff" stroke="none" />
+            <rect className="dalil-m-eye" x="70" y="52" width="9" height="17" rx="4.5" fill="#fff" stroke="none" />
+            <path className="dalil-m-happy" d="M38 64q7-10 14 0" />
+            <path className="dalil-m-happy" d="M68 64q7-10 14 0" />
           </g>
           <g fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-            <path className={styles.pulse} d="M38 97h11l5-7 8 13 5-6h15" />
-            <path className={styles.flat} d="M44 97h32" />
+            <path className="dalil-m-pulse" d="M38 97h11l5-7 8 13 5-6h15" />
+            <path className="dalil-m-flat" d="M44 97h32" />
           </g>
         </g>
         </g>

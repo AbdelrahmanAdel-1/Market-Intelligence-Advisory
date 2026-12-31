@@ -67,7 +67,9 @@ def page_context(raw: dict | None, companies: set[str]) -> PageContext:
             date = dt.date.fromisoformat(raw["date"])
         except ValueError:
             date = None
-    on_model_page = page in MODEL_PAGES
+    # Company pages show model A's latest rank, so they count as model pages too.
+    on_model_page = page in MODEL_PAGES or bool(page and page.startswith("/companies/") and page.count("/") == 2
+                                                 and page != "/companies/compare")
     if on_model_page and model is None:
         model = "price"
     return PageContext(page=page, model=model, date=date, date_is_default=on_model_page and date is None,

@@ -18,7 +18,7 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 | 2 Answers | done | see git log ("dalil: phase 2") |
 | 3 Security and limits | done | see git log ("dalil: phase 3") |
 | 4 Mascot | done | see git log ("dalil: phase 4") |
-| 5 Interface | not started | |
+| 5 Interface | done | see git log ("dalil: phase 5") |
 | 6 Testing | not started | |
 
 ## Gemini requests spent
@@ -78,3 +78,16 @@ Branch `feat/dalil`, from `feat/dashboard-v2`. Read this first to resume.
 - States show only their own parts: idle (eyes, pulse, blink every 5 s), thinking (eyes look left and right, bars move like an equalizer), happy (happy eyes, one hop, idle again after 2 s), error (flat line, narrow eyes, tilted 5 degrees, no movement).
 - Hop: 0.9 s, squash > 20-unit jump > landing squash > small bounce; the shadow shrinks in the air. A hop plays once when the figure remounts with a new key (a new `hop` number from the parent, or a new happy state); nothing loops. The hop moves a wrapper group, so the error tilt and the hop never fight.
 - Hidden tab: animations pause (`useSyncExternalStore` on `document.hidden`). `prefers-reduced-motion`: no movement at all.
+
+## Phase 5
+
+- `dashboard/components/dalil/dalil.tsx` (launcher and panel), `suggestions.ts` (5 per page), `types.ts`; mounted in `app/(app)/layout.tsx` on every signed-in page, in its own Suspense boundary (the dashboard works without it).
+- Launcher: bottom-right, 64 px (desktop) / 56 px (mobile), label and tooltip "Open Dalil", focus ring, hidden while the panel is open and during the guided demo, never opens by itself. First visit: one hop per session and a dismissible bubble.
+- Not covering the page: on large screens the main area has a right gutter and the launcher sits above the sticky footer; on phones and tablets it steps aside while the page scrolls, and the page and footer end with room for it.
+- Panel: 420 px on the right (desktop), full screen on mobile (`100dvh`, input at the bottom with the safe-area inset). Header: mascot, "Dalil | دليل", Beta, clear, close. Empty state with both taglines and 5 suggestions. Editable context chip (model, date, company). Copy, Stop, Retry; the question stays in the box when a request fails. Notice in English and Arabic.
+- Suggestions send the structured action they stand for, so they cost no Gemini request. Typed questions go to Gemini.
+- Progress: one honest line ("Looking up the answer in our data…") while waiting; no invented steps (the server does not stream stages).
+- Keys: Enter sends, Shift+Enter adds a line, Esc closes and focus returns to the launcher. Touch targets 44 px. Screen readers: a polite status line announces "looking up" and each answer; the conversation is a log. Each answer sets its own `dir` and `lang`.
+- Mascot styles moved from a CSS module into `app/globals.css` (`dalil-m-*` classes): in this production build (Turbopack) the module's class names compiled to empty strings, so none of its styles applied.
+- Arabic text: dates get a right-to-left mark, tickers in a sentence are isolated one by one (rank order reads right to left), and "الـ20"-style number prefixes were reworded.
+- Browser check (scratch scripts outside git): 390 and 1440 px, dark and light, reduced motion and full motion; all mascot states verified in the real panel.

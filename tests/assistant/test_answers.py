@@ -174,4 +174,4 @@ def test_check_rejects_an_unsourced_number_and_a_foreign_link():
 
 def test_date_formats_in_both_languages():
     assert T.Fmt("en").date(dt.date(2022, 5, 26)) == "26 May 2022"
-    assert T.Fmt("ar").date(dt.date(2022, 5, 26)) == "26 مايو 2022"
+    assert T.Fmt("ar").date(dt.date(2022, 5, 26)) == "26 مايو 2022\u200f"

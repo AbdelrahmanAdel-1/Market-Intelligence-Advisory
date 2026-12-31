@@ -4,6 +4,7 @@ import { Footer } from "@/components/shell/footer";
 import { Sidebar } from "@/components/shell/sidebar";
 import { MobileNav, ThemeToggle, UserMenu } from "@/components/shell/top-bar-menus";
 import { PanelSkeleton } from "@/components/data/states";
+import { Dalil } from "@/components/dalil/dalil";
 import { GuidedTour } from "@/components/tour/guided-tour";
 import { requireUser } from "@/lib/auth/session";
 import { listPocCompanies } from "@/lib/data";
@@ -13,6 +14,13 @@ async function Search() {
   const result = await listPocCompanies();
   const companies = result.ok ? result.data.map((c) => ({ ticker: c.ticker, nameEn: c.nameEn, nameAr: c.nameAr, articles: c.articles })) : [];
   return <CommandPalette companies={companies} />;
+}
+
+/** Dalil, the assistant: needs the company list for its context chip. The dashboard works without it. */
+async function Assistant() {
+  const result = await listPocCompanies();
+  const companies = result.ok ? result.data.map((c) => ({ ticker: c.ticker, nameEn: c.nameEn, nameAr: c.nameAr })) : [];
+  return <Dalil companies={companies} />;
 }
 
 /** The real session check (the proxy only sees a cookie): no valid session, no page. */
@@ -48,7 +56,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </Suspense>
           </div>
         </header>
-        <main id="main" className="flex-1 px-4 py-6 lg:px-6">
+        {/* Bottom space, and a right gutter on large screens, keep Dalil's launcher off the data. */}
+        <main id="main" className="flex-1 px-4 pt-6 pb-24 lg:pr-24 lg:pl-6">
           <Suspense fallback={<PanelSkeleton height={420} />}>
             <Signedin>{children}</Signedin>
           </Suspense>
@@ -57,6 +66,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
       <Suspense fallback={null}>
         <GuidedTour />
+      </Suspense>
+      <Suspense fallback={null}>
+        <Assistant />
       </Suspense>
     </div>
   );
