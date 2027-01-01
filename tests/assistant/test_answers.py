@@ -44,7 +44,7 @@ def test_every_model_intent_answers_in_both_languages(engine, letter, lang, inte
     a = r.answer
     assert a.status == "answer", a.text
     assert a.sources and all(s.href.startswith("/") for s in a.sources)
-    assert len(a.buttons) == 2
+    assert_follow_ups(a, r.query)
     assert a.understood and any(T.MODEL_LABEL[MODELS[letter]][0 if lang == "en" else 1] in u for u in a.understood)
     assert bool(ARABIC.search(a.text)) == (lang == "ar")
     assert T.STUDY[lang] in a.notes
@@ -60,8 +60,10 @@ def test_every_model_intent_answers_in_both_languages(engine, letter, lang, inte
                                           ("news", {}), ("available_data", {}), ("glossary", {"term": "ndcg3"}),
                                           ("capabilities", {})])
 def test_model_free_intents(engine, lang, intent, extra):
-    a = ask_action(engine, lang, intent=intent, **extra).answer
-    assert a.status == "answer" and a.sources and len(a.buttons) == 2
+    r = ask_action(engine, lang, intent=intent, **extra)
+    a = r.answer
+    assert a.status == "answer" and a.sources
+    assert_follow_ups(a, r.query)
     assert bool(ARABIC.search(a.text)) == (lang == "ar")
 
 
@@ -132,9 +134,27 @@ def test_unsupported_part_is_named(engine):
     assert a.status == "answer" and T.PART_SKIPPED["advice"]["en"] in a.notes
 
 
-def test_follow_up_buttons_are_valid_actions(engine):
-    for intent, extra in DATA_INTENTS:
-        a = ask_action(engine, intent=intent, model="B", date=DATE, **extra).answer
+def assert_follow_ups(a, query):
+    """2 to 4 related questions, no duplicate label, none that repeats the question just answered."""
+    assert 2 <= len(a.buttons) <= T.MAX_FOLLOW_UPS
+    labels = [b.label for b in a.buttons]
+    assert len(set(labels)) == len(labels)
+    def key(action):
+        return action.get("intent"), tuple(action.get("companies") or ()), action.get("term")
+    keys = [key(b.action) for b in a.buttons]
+    assert key(query) not in keys and len(set(keys)) == len(keys)   # no repeat of this question, no two alike
+
+
+MODEL_FREE = [("compare_models", {}), ("news_help", {}), ("news", {"companies": ["COMI"]}), ("news", {}),
+              ("available_data", {}), ("glossary", {"term": "ndcg3"}), ("capabilities", {})]
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_follow_up_buttons_are_valid_actions(engine, lang):
+    asked = [{"intent": i, "model": "B", "date": DATE, **e} for i, e in DATA_INTENTS] + [{"intent": i, **e} for i, e in MODEL_FREE]
+    for kw in asked:
+        a = ask_action(engine, lang, **kw).answer
+        assert all(bool(ARABIC.search(b.label)) == (lang == "ar") for b in a.buttons)
         for b in a.buttons:
             understood_from_action(b.action)          # raises if not a valid action
             assert ask_action(engine, **b.action).answer.status in ("answer", "clarify")

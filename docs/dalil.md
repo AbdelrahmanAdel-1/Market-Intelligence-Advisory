@@ -104,7 +104,7 @@ Rules applied in code:
 
 ## Templates
 
-One template per intent and language: a direct answer, short reasons, sources and 2 supported follow-up buttons. Templates take only typed values from the data functions; a missing required value gives "not found", never a partial sentence. Number formats copy `dashboard/lib/format.ts` (round half up, the real minus sign, % with 1 decimal, points, `±x.x%` daily volatility, `EGP 43.6m`). Arabic answers keep Western digits wrapped in invisible left-to-right marks; dates use Arabic month names.
+One template per intent and language: a direct answer, short reasons, sources and its own follow-up buttons. `with_related` then adds related questions for the same company, model and day (or study-wide ones), up to 4 in all, never one that repeats the question just answered and never two alike. The panel lists them under "Related questions" ("أسئلة ذات صلة") below the latest answer only. Templates take only typed values from the data functions; a missing required value gives "not found", never a partial sentence. Number formats copy `dashboard/lib/format.ts` (round half up, the real minus sign, % with 1 decimal, points, `±x.x%` daily volatility, `EGP 43.6m`). Arabic answers keep Western digits wrapped in invisible left-to-right marks; dates use Arabic month names.
 
 Fixed messages: not found, not supported, advice, unavailable (exact text in `templates.py`). Notes kept everywhere they apply: historical study Aug 2021 – Jul 2022; "Early research" for B, C and D; the 42-day note for results not yet seen; "no evidence of improvement in this test period" for news; "why" answers explain the model's rank, not the stock's movement.
 
@@ -133,7 +133,8 @@ Fixed messages: not found, not supported, advice, unavailable (exact text in `te
 - Large screens: the launcher floats bottom-right inside the page's right gutter. The main area and the footer both keep that gutter empty, so it never covers data, controls or the footer. The first-visit bubble is sized to fit the same gutter.
 - Phones and tablets: the launcher is a compact 44 px button in the header. The first-visit note sits at the top of the page, in the flow, where it pushes content down instead of covering it.
 - A browser test checks 15 pages at 1440 and 390 px, at the top, middle and bottom of each page: no visible data, control or text under the launcher or the bubble, and no sideways overflow.
-- Progress: the server streams each step as it really starts (understand via local / Gemini / button, check, read data, check numbers and links, or found in cache). The panel shows those steps and nothing else; before the first one it shows "Sending your question".
+- Progress: the server streams each step as it really starts (understand via local / Gemini / button, check, read data, check numbers and links, or found in cache). The panel shows those steps and nothing else (reading a typed question shows "Thinking" / "أفكّر" whichever reader takes it, so the panel never names the server or Gemini); before the first one it shows "Sending your question".
+- The text box is cleared as soon as a question is sent. Only Stop puts the question back (its message is taken back too); after an outage, Retry sends it again.
 
 ## Setup
 

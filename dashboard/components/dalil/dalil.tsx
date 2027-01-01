@@ -14,7 +14,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, ExternalLink, Eraser, Loader2, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
+import { Check, Copy, CornerDownRight, ExternalLink, Eraser, Loader2, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DalilMascot, type MascotState } from "./mascot";
 import { suggestionsFor } from "./suggestions";
@@ -33,8 +33,8 @@ const MODELS = [
   { value: "analysis", label: "C · + news analysis" },
   { value: "news-only", label: "D · News only" },
 ];
-const NOTICE_EN = "Dalil answers only from this app's data. It may misunderstand a question, so check what it understood. Clear questions are read on our server; other questions are processed by Google Gemini. Do not enter personal information.";
-const NOTICE_AR = "يجيب دليل فقط من بيانات هذا التطبيق. قد يسيء فهم السؤال، لذا تحقق مما فهمه. تُقرأ الأسئلة الواضحة على خادمنا، وتُعالج الأسئلة الأخرى بواسطة Google Gemini. لا تُدخل معلومات شخصية.";
+const NOTICE_EN = "Dalil answers only from this app's data. It may misunderstand a question, so check what it understood.";
+const NOTICE_AR = "يجيب دليل فقط من بيانات هذا التطبيق. قد يسيء فهم السؤال، لذا تحقق مما فهمه.";
 const UNAVAILABLE: DalilAnswer = {
   status: "unavailable", language: "en", intent: "none", text: "Dalil is unavailable right now. The rest of the dashboard still works.",
   understood: [], points: [], table: null, stories: [], notes: [], sources: [], buttons: [], mascot: "error",
@@ -46,8 +46,9 @@ type Step = { step: string; via?: string };
 /** The server's real steps, in the question's language. "send" is the request on its way, before any step. */
 const STEP_LABEL: Record<string, { en: string; ar: string }> = {
   send: { en: "Sending your question", ar: "أرسل سؤالك" },
-  "understand:local": { en: "Read your question on our server (no Gemini needed)", ar: "قرأتُ سؤالك على خادمنا (دون الحاجة إلى Gemini)" },
-  "understand:gemini": { en: "Asking Google Gemini to read the question", ar: "أطلب من Google Gemini قراءة السؤال" },
+  // Both ways of reading a typed question (on our server or with the language model) show the same word.
+  "understand:local": { en: "Thinking", ar: "أفكّر" },
+  "understand:gemini": { en: "Thinking", ar: "أفكّر" },
   "understand:button": { en: "Using the question you picked", ar: "أستخدم السؤال الذي اخترته" },
   check: { en: "Checking what I understood against our data", ar: "أتحقق مما فهمته مقابل بياناتنا" },
   data: { en: "Reading our data", ar: "أقرأ بياناتنا" },
@@ -208,7 +209,6 @@ export function Dalil({ companies }: { companies: Company[] }) {
       } else if ((res.headers.get("content-type") ?? "").includes("ndjson") && res.body) {
         reply = (await readStream(res.body, (st) => {
           setSteps((x) => [...x, st]);
-          if (st.step === "understand" && st.via === "gemini") setAnnounce("Asking Google Gemini to read the question.");
         })) ?? { answer: UNAVAILABLE, query: null };
       } else {
         const body = (await res.json()) as Partial<DalilReply>;
@@ -217,7 +217,7 @@ export function Dalil({ companies }: { companies: Company[] }) {
     } catch (e) {
       if ((e as Error).name === "AbortError") {
         setMessages((m) => m.filter((x) => x.id !== id));
-        if (req.question) setInput(req.question);
+        if (req.question) setInput(req.question); // stopped by the user: the question was taken back, so return it
         setBusy(false);
         setMascot("idle");
         setAnnounce("Stopped.");
@@ -233,7 +233,6 @@ export function Dalil({ companies }: { companies: Company[] }) {
     if (reply.query) setPrevious(reply.query);
     setBusy(false);
     setFailed(lost);
-    if (lost && req.question) setInput(req.question); // keep the question so it can be sent again
     setMascot(answer.mascot === "happy" ? "happy" : answer.mascot === "error" ? "error" : "idle");
     setAnnounce(`Dalil: ${answer.text}`);
   };
@@ -374,14 +373,14 @@ export function Dalil({ companies }: { companies: Company[] }) {
               </div>
             )}
             <ol className="grid gap-3">
-              {messages.map((m) => (
+              {messages.map((m, i) => (
                 <li key={m.id}>
                   {m.role === "user" ? (
                     <p dir="auto" lang={ARABIC.test(m.text) ? "ar" : "en"} className={cn("ml-auto w-fit max-w-[85%] rounded-xl rounded-br-sm bg-primary-hover px-3 py-2 text-dense whitespace-pre-wrap text-primary-foreground", ARABIC.test(m.text) && "font-arabic")}>
                       <span className="sr-only">You: </span>{m.text}
                     </p>
                   ) : (
-                    <AnswerCard answer={m.answer} disabled={busy} onAction={(a, label) => void send({ action: a, shown: label })} />
+                    <AnswerCard answer={m.answer} latest={i === messages.length - 1} disabled={busy} onAction={(a, label) => void send({ action: a, shown: label })} />
                   )}
                 </li>
               ))}
@@ -493,7 +492,7 @@ function ContextChip({ ctx, companies, onChange }: { ctx: DalilContext; companie
   );
 }
 
-function AnswerCard({ answer: a, onAction, disabled }: { answer: DalilAnswer; onAction: (a: DalilAction, label: string) => void; disabled: boolean }) {
+function AnswerCard({ answer: a, onAction, disabled, latest }: { answer: DalilAnswer; onAction: (a: DalilAction, label: string) => void; disabled: boolean; latest: boolean }) {
   const ar = a.language === "ar";
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -550,19 +549,38 @@ function AnswerCard({ answer: a, onAction, disabled }: { answer: DalilAnswer; on
         </p>
       )}
       {a.notes.length > 0 && <ul className="mt-2 grid gap-0.5 text-[12px] text-muted-foreground">{a.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      {(a.buttons.length > 0 || a.status === "answer") && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {a.buttons.map((b) => (
-            <button key={b.label} type="button" disabled={disabled} onClick={() => onAction(b.action, b.label)} className="min-h-11 rounded-lg border border-border bg-surface-1 px-3 text-[13px] font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50">
-              <bdi>{b.label}</bdi>
-            </button>
-          ))}
-          {a.status === "answer" && (
-            <button type="button" onClick={copy} aria-label={ar ? "انسخ الإجابة" : "Copy the answer"} title={ar ? "انسخ" : "Copy"} className="ms-auto inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-              {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-            </button>
-          )}
+      {a.status === "answer" && (
+        <div className="mt-2 flex justify-end">
+          <button type="button" onClick={copy} aria-label={ar ? "انسخ الإجابة" : "Copy the answer"} title={ar ? "انسخ" : "Copy"} className="inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+          </button>
         </div>
+      )}
+      {/* Follow-ups (or clarification options) only under the latest answer, like suggested replies in a chat. */}
+      {latest && a.buttons.length > 0 && (
+        a.status === "answer" ? (
+          <div className="mt-1 border-t border-border pt-2">
+            <p id={`related-${a.intent}`} className="mb-1.5 text-[12px] font-medium text-muted-foreground">{ar ? "أسئلة ذات صلة" : "Related questions"}</p>
+            <ul aria-labelledby={`related-${a.intent}`} className="grid gap-1.5">
+              {a.buttons.map((b) => (
+                <li key={b.label}>
+                  <button type="button" disabled={disabled} onClick={() => onAction(b.action, b.label)} className="group flex min-h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface-1 px-3 py-2 text-start text-[13px] font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50">
+                    <CornerDownRight className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
+                    <bdi>{b.label}</bdi>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {a.buttons.map((b) => (
+              <button key={b.label} type="button" disabled={disabled} onClick={() => onAction(b.action, b.label)} className="min-h-11 rounded-lg border border-border bg-surface-1 px-3 text-[13px] font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50">
+                <bdi>{b.label}</bdi>
+              </button>
+            ))}
+          </div>
+        )
       )}
     </article>
   );

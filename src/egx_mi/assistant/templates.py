@@ -828,6 +828,81 @@ class CheckFailed(Exception):
     pass
 
 
+# ── related questions (shown after an answer, like suggested follow-ups in a chat) ──────────────────────────
+MAX_FOLLOW_UPS = 4
+
+
+def _related(q: Query) -> list[Button]:
+    """Next questions people tend to ask after this one. Each is a structured action answered from our data
+    (no Gemini request); labels hold tickers and words only, never a number."""
+    lang = q.language
+    x = q.companies[0].ticker if q.companies else None
+    study = {"model": None, "date": None, "companies": []}   # model-free questions about the whole study
+
+    def co(intent: str, en: str, ar: str) -> Button:
+        return _btn(lang, en, ar, _act(q, intent, companies=[x]))
+
+    def term(key: str, en: str, ar: str) -> Button:
+        return _btn(lang, en, ar, _act(q, "glossary", term=key, **study))
+
+    models = _btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models", **study))
+    news_help = _btn(lang, "Does news help?", "هل تساعد الأخبار؟", _act(q, "news_help", **study))
+    vs_actual = _btn(lang, "Predicted vs what happened", "المتوقع مقابل ما حدث",
+                     _act(q, "predicted_vs_actual", companies=[]))
+    if x:
+        per_company = {
+            "company_rank": [co("rank_change", f"Why did {x}'s rank change?", f"لماذا تغيّر ترتيب {x}؟"),
+                             co("company_summary", f"{x} summary", f"ملخص {x}"),
+                             co("news", f"News for {x}", f"أخبار {x}")],
+            "why_rank": [co("predicted_vs_actual", f"Predicted vs actual for {x}", f"المتوقع مقابل الفعلي لـ {x}"),
+                         co("news", f"News for {x}", f"أخبار {x}"),
+                         co("company_summary", f"{x} summary", f"ملخص {x}")],
+            "rank_change": [co("why_rank", f"Why is {x} ranked here?", f"لماذا هذا ترتيب {x}؟"),
+                            co("news", f"News for {x}", f"أخبار {x}"),
+                            co("predicted_vs_actual", f"Predicted vs actual for {x}", f"المتوقع مقابل الفعلي لـ {x}")],
+            "company_summary": [co("rank_change", f"Why did {x}'s rank change?", f"لماذا تغيّر ترتيب {x}؟"),
+                                co("news", f"News for {x}", f"أخبار {x}"),
+                                co("predicted_vs_actual", f"Predicted vs actual for {x}", f"المتوقع مقابل الفعلي لـ {x}")],
+            "news": [co("why_rank", f"Why is {x} ranked here?", f"لماذا هذا ترتيب {x}؟"), news_help],
+            "predicted_vs_actual": [co("why_rank", f"Why is {x} ranked here?", f"لماذا هذا ترتيب {x}؟"),
+                                    co("rank_change", f"Why did {x}'s rank change?", f"لماذا تغيّر ترتيب {x}؟")],
+        }
+        if q.intent in per_company:
+            return per_company[q.intent]
+    return {
+        "ranking": [vs_actual, models, news_help],
+        "predicted_vs_actual": [models, news_help],
+        "compare_companies": [vs_actual, models],
+        "compare_models": [term("ndcg3", "What is the top-3 score?", "ما درجة ترتيب أول ثلاث شركات؟"),
+                           term("unseen_test", "What is the unseen test?", "ما فترة الاختبار غير المرئية؟")],
+        "news_help": [term("unseen_test", "What is the unseen test?", "ما فترة الاختبار غير المرئية؟"),
+                      term("net_tone", "What is net tone?", "ما صافي النبرة؟")],
+        "news": [news_help],
+        "available_data": [models, news_help],
+        "glossary": [models, news_help],
+    }.get(q.intent, [])
+
+
+def with_related(a: Answer, q: Query) -> Answer:
+    """Adds related questions after the template's own follow-ups: no duplicates, none that repeats this question."""
+    if a.status != "answer":
+        return a
+    def key(action: dict) -> tuple:
+        return action.get("intent"), tuple(action.get("companies") or ()), action.get("term")
+
+    seen = {key(q.action()), *(key(b.action) for b in a.buttons)}
+    labels = {b.label for b in a.buttons}
+    for b in _related(q):
+        if len(a.buttons) >= MAX_FOLLOW_UPS:
+            break
+        if key(b.action) in seen or b.label in labels:
+            continue
+        a.buttons.append(b)
+        seen.add(key(b.action))
+        labels.add(b.label)
+    return a
+
+
 def check(a: Answer, f: Fmt, allowed_text: tuple[str, ...] = ()) -> Answer:
     """Every number shown must come from a formatter (or be a fixed constant of a fixed sentence); every link is ours."""
     for s in a.sources:

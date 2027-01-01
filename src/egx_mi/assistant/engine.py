@@ -296,7 +296,7 @@ class Engine:
         latest = ref.calendar.dates["price"][-1]
         try:
             step("data")
-            a = self._render(conn, q, f, ref, latest)
+            a = T.with_related(self._render(conn, q, f, ref, latest), q)
             step("verify")
             allowed = T.FIXED_TEXT + ([TERMS[q.term][2], TERMS[q.term][3]] if q.intent == "glossary" and q.term else [])
             return T.check(a, f, tuple(allowed)), q.action()

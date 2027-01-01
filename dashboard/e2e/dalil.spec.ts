@@ -89,7 +89,9 @@ test.describe("Dalil", () => {
     await expect(launcher).toBeHidden();
     await expect(panel).toContainText("Every answer comes with its evidence.");
     await expect(panel).toContainText("كل إجابة ومعها دليلها.");
-    await expect(panel).toContainText("other questions are processed by Google Gemini");
+    await expect(panel).toContainText("Dalil answers only from this app's data.");
+    await expect(panel).not.toContainText("Google Gemini");
+    await expect(panel).not.toContainText("personal information");
 
     await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
     const answer = panel.locator("article").first();
@@ -110,8 +112,14 @@ test.describe("Dalil", () => {
     await page.getByRole("button", { name: "Open Dalil" }).click();
     const panel = page.getByRole("dialog", { name: /Dalil/ });
     await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
-    await panel.locator("article").first().getByRole("button", { name: /^Why is .* first\?$/ }).click();
+    const first = panel.locator("article").first();
+    const related = first.getByRole("list", { name: "Related questions" });
+    await expect(related.getByRole("button")).toHaveCount(4);
+    await expect(related).toContainText("Compare the models");
+    await related.getByRole("button", { name: /^Why is .* first\?$/ }).click();
     const why = panel.locator("article").nth(1);
+    await expect(first.getByRole("list", { name: "Related questions" })).toHaveCount(0);   // only under the latest answer
+    await expect(why.getByRole("list", { name: "Related questions" }).getByRole("button").first()).toBeVisible();
     await expect(why).toContainText("This explains why the model gave this rank, not why the real stock moved.");
     await expect(why.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /\/explainability\?model=analysis&date=2022-05-26&company=[A-Z]+#why/);
 
@@ -135,7 +143,7 @@ test.describe("Dalil", () => {
     await expect(panel.locator("article").nth(1)).toContainText("on 22 Jun 2022");
   });
 
-  test("an outage shows the fixed message, keeps the question and offers Retry; the page keeps working", async ({ page }) => {
+  test("an outage shows the fixed message, clears the box and offers Retry; the page keeps working", async ({ page }) => {
     await page.route("**/api/dalil", (route) =>
       route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ answer: { status: "unavailable", language: "en", intent: "none", text: "Dalil is unavailable right now. The rest of the dashboard still works.", understood: [], points: [], table: null, stories: [], notes: [], sources: [], buttons: [], mascot: "error" }, query: null }) }),
     );
@@ -145,7 +153,7 @@ test.describe("Dalil", () => {
     await panel.getByLabel("Ask Dalil about the data in this app").fill("top 3 on this day");
     await page.keyboard.press("Enter");
     await expect(panel.locator("article").first()).toContainText("Dalil is unavailable right now. The rest of the dashboard still works.");
-    await expect(panel.getByLabel("Ask Dalil about the data in this app")).toHaveValue("top 3 on this day");
+    await expect(panel.getByLabel("Ask Dalil about the data in this app")).toHaveValue("");
     await expect(panel.getByRole("button", { name: "Retry" })).toBeVisible();
     await page.getByRole("button", { name: "Close Dalil" }).click();
     await expect(page.locator("#risk-day")).toBeVisible();
@@ -182,6 +190,10 @@ test.describe("Dalil", () => {
     const answer = panel.locator("article").first();
     await expect(answer).toContainText("This explains why the model gave this rank, not why the real stock moved.");
     await expect(answer.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /model=analysis&date=2022-05-26&company=ABUK/);
+    await expect(panel.getByLabel("Ask Dalil about the data in this app")).toHaveValue("");   // the box is cleared once sent
+    const related = answer.getByRole("list", { name: "Related questions" });
+    await expect(related).toContainText("Why did its rank change?");
+    await expect(related).toContainText("News for ABUK");
   });
 
   test("real steps are shown while a question is read, then the answer", async ({ page }) => {
@@ -193,7 +205,8 @@ test.describe("Dalil", () => {
     await page.keyboard.press("Enter");
     const steps = panel.locator("[data-dalil-steps]");
     await expect(steps).toContainText("Sending your question");
-    await expect(steps).toContainText("Asking Google Gemini to read the question");
+    await expect(steps).toContainText("Thinking");
+    await expect(steps).not.toContainText("Gemini");
     await expect(panel.locator("article").first()).toContainText("I answer only from this app's data and results");
     await expect(steps).toHaveCount(0);
   });
