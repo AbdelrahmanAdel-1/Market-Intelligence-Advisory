@@ -160,7 +160,9 @@ export function DalilMessage({
       /* clipboard refused: nothing to do */
     }
   };
-  const calm = a.status !== "answer";
+  // Small talk: a plain bubble that fits its text; no question icon, understood chips or evidence link.
+  const talk = a.status === "smalltalk";
+  const calm = a.status !== "answer" && !talk;
   const avatarState: MascotState = latest ? mood : a.status === "unavailable" || a.status === "limited" ? "unavailable" : "idle";
 
   return (
@@ -199,7 +201,9 @@ export function DalilMessage({
           </ul>
         )}
 
-        {calm ? (
+        {talk ? (
+          <p data-talk className="w-fit max-w-full rounded-2xl rounded-ss-md bg-surface-2 px-3.5 py-2 text-[14.5px] leading-6 text-foreground">{a.text}</p>
+        ) : calm ? (
           <div className="flex gap-3 rounded-2xl border border-border bg-surface-1 px-3.5 py-3">
             <CalmIcon status={a.status} />
             <div className="min-w-0">

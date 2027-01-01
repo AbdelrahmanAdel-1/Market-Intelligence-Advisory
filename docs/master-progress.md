@@ -34,6 +34,21 @@ Reread both files after any interruption and continue from the first unchecked s
 - [x] 1.6 tests: e2e/plain-language.spec.ts (18 pages x 3 models, text + aria-label/title/alt), tests/assistant/test_plain_language.py
 - [x] 1.7 checks: pytest 1,588 passed / 3 skipped; ruff, tsc, eslint clean; Playwright 85/85 (after two wording assertions moved to the new names)
 ## Part 2: natural Dalil
+- [x] 2.1 src/egx_mi/assistant/smalltalk.py: 15 kinds (greeting, salam, how are you, thanks, goodbye, who are you, name
+  meaning, who made you, are you human, how it works, compliments, laughter, ok, complaints, help) in EN, AR, Egyptian,
+  Arabizi, stretched letters and emojis; never sent to Gemini; Arabizi small talk is answered in Arabic
+- [x] 2.2 3-4 fixed replies per kind in both languages, never the same twice in a row (the browser sends the last reply id);
+  السلام عليكم > وعليكم السلام; honest "digital assistant", Gemini may help understand, no feelings claimed
+- [x] 2.3 first name: filled in by the browser from a "{name}" form, at most once per chat; never sent to the API or Gemini
+- [x] 2.4 greeting + question: short greeting and the real answer; buy/sell behind small talk is still refused
+- [x] 2.5 follow-ups from the last confirmed answer: "why?"/"ليه؟", "and model B?"/"طب والنموذج D؟", "the other one?"/"طب والتاني؟" (asks which model)
+- [x] 2.6 unclear: specific question (ranking, company or models), short guide after 2 in a row, rotating, not cached
+- [x] 2.7 interface: small-talk bubble fits its text, no icon/chips/sources, max 3 suggestions, 400-600 ms typing pause;
+  mascot waves for greetings, happy for thanks and compliments, confused only when unclear
+- [x] 2.8 old names still understood (laya, jais, naive baseline, walk forward, sentiment); new names shown
+- [x] 2.9 tests: tests/assistant/test_smalltalk.py (40 small-talk messages, 20 EN + 20 AR, 10 greeting + question,
+  rotation, name slot, follow-ups, unclear, limits); 3 new e2e tests in dalil.spec.ts
+- [x] 2.10 checks: pytest 1,654 passed / 3 skipped; ruff, tsc, eslint clean; Playwright 88/88
 ## Part 3: evidence links
 ## Part 4: English and Arabic
 ## Part 5: design audit
@@ -51,5 +66,10 @@ Reread both files after any interruption and continue from the first unchecked s
 
 - Part 1: research notes on pages kept their strength ("no evidence of improvement", "early research"); only names changed.
   Saved research payloads are reworded at display, not edited, so no stored value or result changed.
+
+- Part 2: whole-message small talk counts against the button limit (30/min), not the typed-question limit (6/min),
+  because it never calls Gemini. The fake-provider test server runs with DALIL_PER_MINUTE=40 so parallel browser tests
+  are not throttled; the app's default stays 6.
+- Part 2: the user's first name never leaves the browser: the server returns a "{name}" form of greeting replies.
 
 ## Blocked / left for the user

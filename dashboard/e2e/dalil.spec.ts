@@ -138,6 +138,69 @@ test.describe("Dalil", () => {
     await expect(ar).toContainText("دراسة تاريخية");
   });
 
+  test("small talk: a fitted bubble, the first name once, no sources, at most 3 suggestions", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("button", { name: "Full screen" }).click();
+    const box = panel.getByRole("textbox");
+    const started = Date.now();
+    await box.fill("hiiii 👋");
+    await box.press("Enter");
+    const hi = panel.locator("article").filter({ has: page.locator("[data-talk]") }).first();
+    await expect(hi.locator("[data-talk]")).toContainText("E2E");
+    expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+    await expect(hi.getByRole("link")).toHaveCount(0);
+    await expect(hi.getByRole("list", { name: "What I understood" })).toHaveCount(0);
+    expect(await hi.getByRole("button").count()).toBeLessThanOrEqual(3);
+    // The bubble fits its text: narrower than the message column.
+    const bubble = await hi.locator("[data-talk]").boundingBox();
+    const column = await hi.locator("[data-talk]").locator("..").boundingBox();
+    expect(bubble!.width).toBeLessThan(column!.width);
+
+    // The name is used at most once per conversation, and the same reply never comes twice in a row.
+    await box.fill("hello");
+    await box.press("Enter");
+    const again = panel.locator("[data-talk]").nth(1);
+    await expect(again).toBeVisible();
+    await expect(again).not.toContainText("E2E");
+    expect(await again.textContent()).not.toBe(await panel.locator("[data-talk]").first().textContent());
+
+    await box.fill("السلام عليكم");
+    await box.press("Enter");
+    await expect(panel.locator("[data-talk]").nth(2)).toContainText("وعليكم السلام");
+    await box.fill("shokran");
+    await box.press("Enter");
+    await expect(panel.locator('article[lang="ar"] [data-talk]').last()).toBeVisible();
+  });
+
+  test("a greeting in front of a question gets the greeting and the real answer", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("textbox").fill("hi, compare the models");
+    await panel.getByRole("textbox").press("Enter");
+    const a = panel.locator("article").last();
+    await expect(a).toContainText(/^.*Hi E2E! On the unseen test days/);
+    await expect(a.getByRole("link", { name: "Model comparison" })).toBeVisible();
+  });
+
+  test("follow-ups use the last answer: and model B? / why?", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    const box = panel.getByRole("textbox");
+    await box.fill("what is COMI's rank for model A on 26 May 2022?");
+    await box.press("Enter");
+    await expect(panel.locator("article").last()).toContainText("COMI");
+    await box.fill("and model B?");
+    await box.press("Enter");
+    await expect(panel.locator("article").last()).toContainText("Model B");
+    await box.fill("why?");
+    await box.press("Enter");
+    await expect(panel.locator("article").last()).toContainText("not why the real stock moved");
+  });
+
   test("an unavailable date is offered as buttons, never switched silently", async ({ page }) => {
     await page.goto(PAGE);
     await page.getByRole("button", { name: "Open Dalil" }).click();

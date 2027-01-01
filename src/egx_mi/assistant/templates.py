@@ -130,6 +130,9 @@ class Answer:
     # Structured copy of numbers already in the answer, for the interface's cards (bars, lists). Display strings come
     # from the same formatter and pass the same check; raw numbers are only bar lengths, never shown as text.
     visual: dict | None = None
+    # Small talk and greetings: {"id": reply id (never repeated twice in a row), "named": the same text with
+    # "{name}" for the browser to fill in with the user's first name, at most once}. The name never reaches the API.
+    talk: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -870,8 +873,8 @@ def clarify(c: Clarify, f: Fmt, study: tuple[dt.date, dt.date]) -> Answer:
                    Button(t(lang, "What data is available?", "ما البيانات المتاحة؟"), {"intent": "available_data", "language": lang})]
     elif c.reason == "model":
         text = t(lang, "Which model do you mean?", "أي نموذج تقصد؟")
-        for b, k in zip(buttons, ("price", "sentiment", "analysis", "newsOnly")):
-            b.label = model_name(lang, k)
+        for b in buttons:
+            b.label = model_name(lang, LETTER_KEY[b.action["model"]])
     elif c.reason == "date":
         text = t(lang, f"Which day for {model_name(lang, c.model)}?", f"أي يوم تقصد بالنسبة إلى {model_name(lang, c.model)}؟")
     elif c.reason == "date_unavailable" and c.model:
@@ -907,6 +910,32 @@ def clarify(c: Clarify, f: Fmt, study: tuple[dt.date, dt.date]) -> Answer:
     else:
         raise Missing(c.reason)
     return Answer("clarify", lang, "clarification_needed", text, buttons=buttons)
+
+
+# ── small talk and unclear messages (fixed replies, smalltalk.py) ─────────────────────────────────────────
+LETTER_KEY = {v: k for k, v in KEY_TO_LETTER.items()}
+
+
+def _talk_buttons(lang: str, buttons: list[tuple[str, str, dict]]) -> list[Button]:
+    return [Button(t(lang, en, ar), {**action, "language": lang}) for en, ar, action in buttons]
+
+
+def smalltalk(r, lang: str) -> Answer:
+    """A fixed small-talk reply: no question icon, understood chips or sources; at most 3 suggestions."""
+    return Answer("smalltalk", lang, "smalltalk", r.text, buttons=_talk_buttons(lang, r.buttons), mascot=r.mascot,
+                  talk={"id": r.id, "named": r.named})
+
+
+def unclear(lang: str, reply_id: str, text: str, buttons: list[tuple[str, str, dict]]) -> Answer:
+    return Answer("clarify", lang, "clarification_needed", text, buttons=_talk_buttons(lang, buttons),
+                  mascot="confused", talk={"id": reply_id, "named": None})
+
+
+def with_lead(a: Answer, lead: str, named: str) -> Answer:
+    """A greeting in front of a real answer ("Hi! ..."), with the named form for the browser."""
+    a.text = f"{lead} {a.text}"
+    a.talk = {"id": None, "named": f"{named} {a.text[len(lead) + 1:]}"}
+    return a
 
 
 # ── the check before anything is shown ────────────────────────────────────────────────────────────────────

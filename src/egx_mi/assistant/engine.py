@@ -18,6 +18,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -30,9 +31,10 @@ from pydantic import ValidationError
 
 from egx_mi.assistant import data as D
 from egx_mi.assistant import local as L
+from egx_mi.assistant import smalltalk as S
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.glossary import TERMS
-from egx_mi.assistant.plan import ONE_COMPANY, Clarify, Option, PageContext, Query, plan
+from egx_mi.assistant.plan import NEEDS_MODEL, ONE_COMPANY, Clarify, Option, PageContext, Query, plan
 from egx_mi.assistant.provider import Provider, ProviderUnavailable, build_payload
 from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY
 from egx_mi.assistant.schema import (
@@ -51,7 +53,8 @@ ACTION_KEYS = {"intent", "language", "model", "date", "date_from", "companies", 
 REFERENCE_TTL_S = 300.0
 # A local reading may end in these questions back: they state facts about the data, not doubts about the question.
 LOCAL_CLARIFY_OK = ("date_unavailable", "no_earlier")
-_CODE_FILES = ("data.py", "engine.py", "glossary.py", "local.py", "plan.py", "resolve.py", "schema.py", "templates.py")
+_CODE_FILES = ("data.py", "engine.py", "glossary.py", "local.py", "plan.py", "resolve.py", "schema.py", "smalltalk.py",
+               "templates.py")
 
 
 def code_version() -> str:
@@ -191,9 +194,11 @@ class Engine:
         return self._ref[1]
 
     def ask(self, *, question: str | None = None, action: dict | None = None, context: dict | None = None,
-            previous: dict | None = None, on_step: Step | None = None) -> Result:
+            previous: dict | None = None, conversation: dict | None = None, on_step: Step | None = None) -> Result:
         """Answer one question or button. `on_step(name, detail)` is called as each real step starts:
-        understand (via button / local / gemini), check, data, verify; or cache."""
+        understand (via button / local / gemini), check, data, verify; or cache.
+        `conversation` is what the browser remembers of this chat: the last fixed reply's id (never repeated twice in
+        a row) and how many unclear messages came just before. Nothing about the user."""
         lang = detect_language(question) if question else (action or {}).get("language", "en")
         if lang not in ("en", "ar"):
             raise BadRequest("language")
@@ -203,6 +208,15 @@ class Engine:
                 on_step(name, detail)
 
         path, sent = "none", 0
+        conv = _conversation(conversation)
+        # Small talk is answered here with fixed replies, never by Gemini. A greeting in front of a question gets a
+        # short greeting and the real answer to the rest; small talk never hides a question.
+        talk = S.split(question) if question and action is None else S.Split()
+        if talk.whole:
+            reply_lang = "ar" if lang == "en" and S.arabizi(question or "") else lang
+            return Result(T.smalltalk(S.reply(talk.kind, reply_lang, conv["last"]), reply_lang), None, False,
+                          path="local")
+        asked = talk.rest or question
         try:
             with self.connect() as conn:
                 ref = self.reference(conn)
@@ -227,8 +241,10 @@ class Engine:
                     u = understood_from_action(action, lang)
                 else:
                     # "Which company is best?": never choose; explain and offer three structured options.
+                    # "why?", "and model B?": the last confirmed answer, when it is clear what changes.
+                    follow = _follow_up(asked or "", prev, lang)
                     reading = ((Understood(intent="clarification_needed", language=lang), best_company(lang))
-                               if L.asks_best(question or "") else self._local(question or "", ctx, ref))
+                               if L.asks_best(asked or "") else follow if follow else self._local(asked or "", ctx, ref))
                     if reading is not None:
                         path = "local"
                         u, planned = reading
@@ -237,7 +253,7 @@ class Engine:
                         path = "gemini"
                         if self.provider is None or (self.gemini_gate is not None and not self.gemini_gate()):
                             return Result(self._unavailable(lang, ctx, ref), None, False, path=path)
-                        payload = build_payload(question or "", companies=[(c.ticker, c.name_en, c.name_ar)
+                        payload = build_payload(asked or "", companies=[(c.ticker, c.name_en, c.name_ar)
                                                                            for c in ref.companies.refs.values()],
                                                 first=ref.calendar.study_start.isoformat(),
                                                 last=ref.calendar.study_end.isoformat(), context=_ctx_for_model(ctx),
@@ -253,16 +269,21 @@ class Engine:
                             return Result(self._unavailable(lang, ctx, ref), None, True, path=path, gemini_requests=sent)
                         sent = getattr(self.provider, "requests", 0) - before
                         try:
-                            u = parse_understood(raw, question or "")
+                            u = parse_understood(raw, asked or "")
                         except InvalidUnderstanding:
                             u = Understood(intent="clarification_needed", language=lang)
-                answer, query = self._answer(conn, u, ctx, ref, question or "", planned=planned, step=step)
+                answer, query = self._answer(conn, u, ctx, ref, asked or "", planned=planned, step=step, conv=conv)
+                if talk.lead:
+                    lead, named = S.LEAD[talk.lead], S.LEAD_NAMED[talk.lead]
+                    i = 1 if answer.language == "ar" else 0
+                    answer = T.with_lead(answer, lead[i], named[i])
         except BadRequest:
             raise
         except Exception:   # database down, unexpected error: the fixed message, never details
             log.exception("dalil failed")
             return Result(T.unavailable(lang), None, False, path=path, gemini_requests=sent)
-        if answer.status in ("answer", "refused", "clarify", "not_found"):
+        # Fixed replies that rotate (unclear messages) are not cached, so the same one never comes back twice in a row.
+        if answer.status in ("answer", "refused", "clarify", "not_found") and not (answer.talk or {}).get("id"):
             with self._lock:
                 self._cache[key] = (answer, query)
                 while len(self._cache) > self._cache_size:
@@ -289,8 +310,8 @@ class Engine:
         return T.unavailable(lang, T.fallback_buttons(lang, KEY_TO_LETTER[model], day))
 
     def _answer(self, conn, u: Understood, ctx: PageContext, ref: D.Reference, question: str,
-                planned: Query | Clarify | None = None, step: Callable[..., None] = lambda *_a, **_k: None
-                ) -> tuple[T.Answer, dict | None]:
+                planned: Query | Clarify | None = None, step: Callable[..., None] = lambda *_a, **_k: None,
+                conv: dict | None = None) -> tuple[T.Answer, dict | None]:
         f = T.Fmt(u.language)
         step("check")
         if planned is None:
@@ -298,6 +319,10 @@ class Engine:
         study = (ref.calendar.study_start, ref.calendar.study_end)
         dropped = _dropped(question, ref)
         total = len(ref.companies.refs)
+        if isinstance(planned, Clarify) and planned.reason == "intent" and not (dropped.outside or dropped.models):
+            conv = conv or {"last": None, "unclear": 0}
+            reply_id, text = S.unclear(u.language, conv["unclear"], conv["last"])
+            return T.check(T.unclear(u.language, reply_id, text, [S.TOP5, S.LIST, S.MODELS]), f), None
         if isinstance(planned, Clarify):
             if dropped.outside and planned.reason in ("company_unknown", "company") and u.intent != "compare_companies":
                 return T.check(T.outside_only(u.language, f, dropped.outside, total, u.intent), f), None
@@ -384,6 +409,56 @@ def _dropped(question: str, ref: D.Reference) -> Dropped:
         return Dropped([], [], [], False)
     dates, bad = L.written_dates(question)
     return Dropped(ref.outside.scan(question, ref.companies), L.unknown_models(question), dates, bad)
+
+
+def _conversation(raw: dict | None) -> dict:
+    """The browser's memory of this chat, validated: the last fixed reply's id and the unclear streak."""
+    raw = raw if isinstance(raw, dict) else {}
+    last = raw.get("last")
+    last = last if isinstance(last, str) and re.fullmatch(r"[a-z_]{2,20}\.(?:\d|guide)", last) else None
+    streak = raw.get("unclear")
+    streak = streak if isinstance(streak, int) and not isinstance(streak, bool) and 0 <= streak <= 20 else 0
+    return {"last": last, "unclear": streak}
+
+
+_WHY = re.compile(r"^(?:and |so |but |ok |okay )?(?:why|how come|why is that|why so)[\s?!.]*$"
+                  r"|^(?:طب |طيب |و|طب و)?(?:ليه|لماذا|ليش|لماذا ذلك|ليه كده|ليه كدا)[\s?!.؟]*$", re.IGNORECASE)
+_OTHER = re.compile(r"^(?:and |what about |how about )?(?:the )?other (?:one|model|ones)[\s?!.]*$"
+                    r"|^(?:طب |طيب )?(?:و)?(?:ال)?(?:تاني|ثاني|تانى|ثانى|اخر|آخر|نموذج التاني|نموذج الثاني|النموذج التاني"
+                    r"|النموذج الثاني|النموذج الآخر|النموذج الاخر)[\s?!.؟]*$", re.IGNORECASE)
+_SWITCH = re.compile(r"^(?:and |what about |how about |same for |now |and for |for )?(?:model |the model )?([A-Da-d])"
+                     r"[\s?!.]*$|^(?:طب |طيب )?(?:و|وماذا عن |طب و|طيب و|وايه عن )\s*(?:ال)?(?:نموذج|موديل)?\s*([A-Da-d])"
+                     r"[\s?!.؟]*$", re.IGNORECASE)
+
+
+def _follow_up(text: str, prev: dict | None, lang: str) -> tuple[Understood, Clarify | None] | None:
+    """A short follow-up read against the last confirmed answer: "why?", "and model B?", "the other one?".
+    Only when it is clear what changes; otherwise one specific question back, or the normal reading."""
+    if not prev:
+        return None
+    t = text.strip()
+    base = {k: v for k, v in prev.items() if v not in (None, "", []) and k in ACTION_KEYS}
+    base["language"] = lang
+    intent = prev.get("intent")
+    if _WHY.match(t):
+        companies = prev.get("companies") or []
+        if intent in ("ranking", "company_rank", "rank_change", "company_summary", "predicted_vs_actual") \
+                and len(companies) <= 1:
+            fields = {k: v for k, v in base.items() if k in ("language", "model", "date", "companies")}
+            fields["companies"] = tuple(companies)
+            return Understood(intent="why_rank", **fields), None
+        return None
+    m = _SWITCH.match(t)
+    letter = (m.group(1) or m.group(2)) if m else None
+    if letter and intent in NEEDS_MODEL | {"compare_companies"}:
+        fields = {**base, "model": letter.upper()}
+        fields["companies"] = tuple(fields.get("companies") or ())
+        return Understood(**fields), None
+    if _OTHER.match(t) and intent in NEEDS_MODEL and prev.get("model"):
+        others = [x for x in "ABCD" if x != prev["model"]]
+        opts = tuple(Option(f"Model {x}", f"النموذج {x}", {**base, "model": x}) for x in others)
+        return Understood(intent="clarification_needed", language=lang), Clarify(lang, "model", opts)
+    return None
 
 
 def _ctx_for_model(ctx: PageContext) -> dict:

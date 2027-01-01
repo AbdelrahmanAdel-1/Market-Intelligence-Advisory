@@ -71,7 +71,7 @@ type ModelKey = "price" | "sentiment" | "analysis" | "newsOnly";
 export const WIDE_VISUALS: ReadonlySet<DalilVisual["kind"]> = new Set(["companies", "models", "news_help", "pva"]);
 
 export type DalilAnswer = {
-  status: "answer" | "not_found" | "refused" | "clarify" | "unavailable" | "limited";
+  status: "answer" | "not_found" | "refused" | "clarify" | "unavailable" | "limited" | "smalltalk";
   language: "en" | "ar";
   intent: string;
   text: string;
@@ -82,8 +82,11 @@ export type DalilAnswer = {
   notes: string[];
   sources: { label: string; href: string }[];
   buttons: { label: string; action: DalilAction }[];
-  mascot: "idle" | "happy" | "error";
+  mascot: "idle" | "happy" | "error" | "greeting" | "confused";
   visual?: DalilVisual | null;
+  /** Fixed replies: their id (never repeated twice in a row) and, for greetings, the same text with "{name}" that
+   * the browser fills with the user's first name at most once. The name is never sent to the server. */
+  talk?: { id: string | null; named: string | null } | null;
 };
 
 export type DalilReply = { answer: DalilAnswer; query: DalilAction | null; cached?: boolean };

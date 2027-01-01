@@ -133,6 +133,12 @@ function useGaze(enabled: boolean) {
   return [ref, enabled ? gaze : null] as const;
 }
 
+/** The first word of the user's name, letters only (Latin or Arabic), for a greeting. Never sent anywhere. */
+function firstName(name: string | null): string | null {
+  const w = (name ?? "").trim().split(/\s+/)[0] ?? "";
+  return /^[\p{L}\p{N}'-]{1,30}$/u.test(w) ? w : null;
+}
+
 export function Dalil({ companies, calendar, tops, user }: { companies: Company[]; calendar: DalilCalendar; tops: Partial<Record<string, string>>; user: DalilUser }) {
   const pathname = usePathname() ?? "/";
   const params = useSearchParams();
@@ -151,6 +157,9 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
   const [sleepy, setSleepy] = useState(false);
   const [edited, setEdited] = useState<{ key: string; ctx: DalilContext } | null>(null);
   const [previous, setPrevious] = useState<DalilAction | null>(null);
+  // What this chat remembers for fixed replies: the last reply's id (never repeated twice in a row), the unclear
+  // streak (a short guide after 2 in a row) and whether the first name was used (at most once). Sent: id and streak.
+  const talkMemo = useRef<{ last: string | null; unclear: number; named: boolean }>({ last: null, unclear: 0, named: false });
   const [lastRequest, setLastRequest] = useState<{ question?: string; action?: DalilAction; shown: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [bubble, setBubble] = useState(false);
@@ -426,12 +435,13 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     setAnnounce(ARABIC.test(req.shown) ? "دليل يبحث عن الإجابة." : "Dalil is looking up the answer.");
     const controller = new AbortController();
     abort.current = controller;
+    const startedAt = Date.now();
     let reply: DalilReply | null = null;
     try {
       const res = await fetch("/api/dalil", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question: req.question, action: req.action, context: ctx, previous, stream: true }),
+        body: JSON.stringify({ question: req.question, action: req.action, context: ctx, previous, conversation: { last: talkMemo.current.last, unclear: talkMemo.current.unclear }, stream: true }),
         signal: controller.signal,
       });
       if (res.status === 401) {
@@ -455,8 +465,22 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     } finally {
       abort.current = null;
     }
-    const raw = reply.answer;
+    let raw = reply.answer;
     const lost = raw.status === "unavailable" || raw.status === "limited";
+    const unclear = raw.status === "clarify" && (raw.talk?.id ?? "").startsWith("unclear");
+    talkMemo.current.last = raw.talk?.id ?? null;
+    talkMemo.current.unclear = unclear ? talkMemo.current.unclear + 1 : 0;
+    // The first name is filled in here, at most once per conversation; it never leaves the browser.
+    const first = firstName(user.name);
+    if (raw.talk?.named && first && !talkMemo.current.named) {
+      raw = { ...raw, text: raw.talk.named.replace("{name}", first) };
+      talkMemo.current.named = true;
+    }
+    // Small talk is instant; a short typing pause (400-600 ms) keeps it from feeling abrupt.
+    if (raw.status === "smalltalk") {
+      const wait = 400 + Math.random() * 200 - (Date.now() - startedAt);
+      if (wait > 0) await new Promise((r) => window.setTimeout(r, wait));
+    }
     // A refusal, not-found or question back never repeats the previous message's buttons.
     const before = [...messages].reverse().find((x) => x.role === "dalil");
     const answer = raw.status === "answer" ? raw : { ...raw, buttons: freshButtons(raw.buttons, before?.role === "dalil" ? before.answer.buttons : null, ctx, raw.language) };
@@ -467,7 +491,9 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     if (lost) setMoodSequence([["unavailable", 0]]);
     else if (answer.status === "answer") setMoodSequence([["explaining", 900], ["happy", 1700], ["idle", 0]]);
     else if (answer.status === "refused") setMoodSequence([["refusing", 1100], ["idle", 0]]);
-    else setMoodSequence([["confused", 0]]);
+    else if (answer.status === "smalltalk") setMoodSequence(answer.mascot === "greeting" ? [["greeting", 1400], ["idle", 0]] : answer.mascot === "happy" ? [["happy", 1400], ["idle", 0]] : [["idle", 0]]);
+    else if (unclear) setMoodSequence([["confused", 0]]); // confused only when Dalil could not read the message
+    else setMoodSequence([["idle", 0]]);
     setAnnounce(`${answer.language === "ar" ? "دليل" : "Dalil"}: ${answer.text}`);
   };
 
@@ -487,6 +513,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     abort.current?.abort();
     setMessages([]);
     setPrevious(null);
+    talkMemo.current = { last: null, unclear: 0, named: false };
     setFailed(false);
     setMood("idle");
     setAnnounce("New conversation.");
