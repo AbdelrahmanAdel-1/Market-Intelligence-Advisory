@@ -120,3 +120,21 @@ def test_scorecard_scores_known_days_and_keeps_periods_in_order():
     assert s["ndcg_3"] == pytest.approx(1.0) and s["hits_3"] == 1.0 and s["rank_ic"] == pytest.approx(1.0) and s["rank_error"] == 0.0
     assert data["periods"][0]["random"]["hits_3"] == pytest.approx(0.2)
     assert data["lowerIsBetter"] == ["rank_error"]
+
+
+def test_baseline_endpoint_serves_the_comparison_and_every_interval():
+    methods = [{"key": "block_20", "label": "20-day blocks (main)", "block": 20, "wrap": True},
+               {"key": "block_20_no_wrap", "label": "no wrap", "block": 20, "wrap": False}]
+    metric = {"baseline": 0.59, "price": 0.74, "random": 0.35, "difference": 0.15, "low": 0.10, "high": 0.21,
+              "daysBetter": 0.6, "daysSame": 0.2, "daysWorse": 0.2}
+    config = {"rule": "Rank by trailing volatility.", "horizon_sessions": 20,
+              "bootstrap": {"samples": 5000, "seed": 0, "methods": methods, "metric": "ndcg_3"},
+              "compare": {"periods": [{"key": "final_test", "label": "Unseen test", "first": "2022-04-17",
+                                       "last": "2022-06-22", "dates": 42, "metrics": {"ndcg_3": metric}}]},
+              "sensitivity": [{"comparison": "price_vs_baseline", "label": "Price model vs baseline",
+                               "period": "final_test", "periodLabel": "Unseen test", "days": 42, "mean": 0.15,
+                               "block_20": [0.10, 0.21], "block_20_no_wrap": [0.09, 0.21]}]}
+    data = _client([{"config": config}]).get("/v1/baseline").json()["data"]
+    assert data["periods"][0]["metrics"]["ndcg_3"]["difference"] == 0.15
+    assert data["sensitivity"][0]["intervals"] == {"block_20": [0.10, 0.21], "block_20_no_wrap": [0.09, 0.21]}
+    assert _client([]).get("/v1/baseline").status_code == 404

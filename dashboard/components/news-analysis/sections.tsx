@@ -17,19 +17,19 @@ export function ResearchPanel({ research, provenance }: { research: Research; pr
     <Panel
       id="news-vs-quant"
       title="Does the news tell us what prices miss?"
-      description="For every company and day we compare the price model's predicted risk rank with what actually happened, then ask whether news days differ. Measured in places in the ranking of 15; above 0 means the company turned out riskier than the model said."
+      description="For every company and day we compare the price model's predicted volatility rank with what actually happened, then ask whether news days differ. Measured in places in the ranking of 15; above 0 means the company turned out riskier than the model said."
       provenance={provenance}
-      footnote={`Diagnostic, not a trading result. ${int(period.scoredDates)} ranked days, ${date(period.first)} to ${date(period.last)}. News and no-news days are compared at the same predicted rank, because the model's riskiest pick can only turn out calmer. 95% intervals resample whole dates. Nine tests were planned; after correcting for testing nine things, the smallest adjusted p-value is ${num(smallestHolmP, 2)}.`}
+      footnote={`Diagnostic, not a trading result. ${int(period.scoredDates)} ranked days, ${date(period.first)} to ${date(period.last)}. News and no-news days are compared at the same predicted rank, because the model's most volatile pick can only turn out calmer. 95% intervals resample whole dates. Nine tests were planned; after correcting for testing nine things, the smallest adjusted p-value is ${num(smallestHolmP, 2)}.`}
     >
       <div className="mb-5 grid gap-3 md:grid-cols-3">
-        <Finding tone="neutral" title="Laya’s tone adds nothing">
-          Negative news is not followed by more unexpected risk than other news, at any horizon. A model that learns from Laya&apos;s features predicts the errors worse than a simple baseline.
+        <Finding tone="neutral" title="Laya’s tone: no evidence of improvement">
+          Negative news is not followed by more unexpected volatility than other news, at any horizon. A model that learns from Laya&apos;s features does not predict the errors better than a simple baseline.
         </Finding>
-        <Finding tone="signal" title="News days hint at next-day risk">
-          At the same predicted rank, companies with news were {num(nextDay?.newsVsNoNews.difference, 2, true)} places riskier the next session. Same direction in both halves of the year ({num(s.firstHalf, 2, true)}, {num(s.secondHalf, 2, true)}) and with any one company left out ({num(s.leaveOneCompanyOut[0], 2, true)} to {num(s.leaveOneCompanyOut[1], 2, true)}).
+        <Finding tone="neutral" title="News days and next-day volatility">
+          At the same predicted rank, companies with news were {num(nextDay?.newsVsNoNews.difference, 2, true)} places more volatile the next session. Same direction in both halves of the year ({num(s.firstHalf, 2, true)}, {num(s.secondHalf, 2, true)}) and with any one company left out ({num(s.leaveOneCompanyOut[0], 2, true)} to {num(s.leaveOneCompanyOut[1], 2, true)}), but it does not pass the correction for the nine planned tests.
         </Finding>
         <Finding tone="signal" title="Strongest where the model is calm">
-          For companies the model ranked calm (8th to 15th), a news day meant {num(calm.difference, 2, true)} places riskier next session. They ended among the 3 riskiest {pct(calm.riskiest3WithNews, 0)} of the time, against {pct(calm.riskiest3WithoutNews, 0)} without news.
+          For companies the model ranked calm (8th to 15th), a news day meant {num(calm.difference, 2, true)} places more volatile next session. They ended among the 3 most volatile {pct(calm.riskiest3WithNews, 0)} of the time, against {pct(calm.riskiest3WithoutNews, 0)} without news.
         </Finding>
       </div>
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Evidence by horizon">
@@ -179,7 +179,7 @@ export function CompanyTable({ companies, negative, events = true }: { companies
       <table className="w-full min-w-[480px] border-collapse text-body">
         <thead className="border-b border-border text-left text-caption text-muted-foreground">
           <tr>
-            <th scope="col" className="px-3 py-2 font-medium">Risk rank</th>
+            <th scope="col" className="px-3 py-2 font-medium">Volatility rank</th>
             <th scope="col" className="px-3 py-2 font-medium">Company</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Articles</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Negative share</th>

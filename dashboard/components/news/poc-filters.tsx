@@ -226,7 +226,7 @@ export function FeedFilters({
 
       <fieldset className="grid gap-1.5">
         <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Guardrail decision</legend>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           {DECISIONS.map((d) => {
             const on = values.decision === d.value;
             const n = d.value ? decisions[d.value] ?? 0 : Object.values(decisions).reduce((a, b) => a + b, 0);

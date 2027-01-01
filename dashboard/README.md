@@ -91,7 +91,7 @@ All of `data/processed/` is git-ignored. `articles-index.json` and the `articles
 
 ### Risk ranking page (real results)
 
-`/risk-ranking` shows the daily risk ranking of the 15 POC companies. It always reads PostgreSQL through the risk API, whatever `DATA_SOURCE` is. From the project root, with the Python environment active:
+`/risk-ranking` shows the daily risk ranking of the 15 POC companies. It reads PostgreSQL through the project API, like every other page. From the project root, with the Python environment active:
 
 ```bash
 docker compose up -d db
@@ -288,48 +288,28 @@ Watchlists and alert rules are stored **in this browser only** (localStorage), p
 ## 6. Architecture
 
 ```
-data/raw/ (never in git) ──prepare_data.py──▶ data/processed/  (real news, coverage, report)
-                                                    │
-                     lib/data/adapters/mock  ◀──────┘   + seeded generator (lib/data/adapters/mock/*)
-                     lib/data/adapters/http  ──▶ FastAPI /v1/... (future)
-                                │  both implement DataSource, responses validated by Zod
-                                ▼
-                          lib/data/index.ts   (the only module pages import; "use cache")
-                                ▼
-            Server components (pages) ──small serialisable props──▶ client charts / tables
+PostgreSQL + saved research outputs (data/processed/, data/interim/)
+        │
+        ▼
+FastAPI  src/egx_mi/api  ──▶  /v1/risk-ranking, /v1/news-analysis, /v1/poc-companies, /v1/data
+        │  every response validated by the Zod schemas in lib/data/schemas.ts
+        ▼
+lib/data/adapters/http.ts ──▶ lib/data/index.ts  (the only module pages import)
+        ▼
+Server components (pages) ──small serialisable props──▶ client charts / tables
 ```
 
-- **Next.js 16 App Router** (Cache Components and Partial Prerendering), TypeScript strict, Tailwind v4, shadcn/ui (Radix).
-- **Charts:** Recharts (analytics) and lightweight-charts (price). **Grids:** TanStack Table v9. **Schemas:** Zod. **Icons:** lucide.
+- **Next.js 16 App Router**, TypeScript strict, Tailwind v4, shadcn/ui (Radix).
+- **Charts:** Recharts. **Grids:** TanStack Table v9. **Schemas:** Zod. **Icons:** lucide.
 - **Every response is an envelope** `{ data, provenance: real | illustrative | mixed }`, so the tags in the UI come from the data, not from page code.
-- **The generator is pure and seeded:** the same seed, ticker and date always give the same numbers. It contains a simulated market, a linear ranking model with exact SHAP, the backtest with paired block-bootstrap CIs, ablation, and the NLP-quality metrics.
-- **Server components by default.** `"use client"` is only used for charts, tables and controls. The full article index never reaches the browser.
+- **Expected failures are values:** if the API or the database is down, a page says what to start instead of failing.
+- **Server components by default.** `"use client"` is only used for charts, tables and controls.
 
 ---
 
-## 7. Connecting the real backend (FastAPI)
+## 7. The API
 
-Set two environment variables and restart:
-
-```bash
-DATA_SOURCE=http API_BASE_URL=http://localhost:8000 npm run build && npm start
-```
-
-The HTTP adapter (`lib/data/adapters/http.ts`) calls these endpoints and validates every response against the same Zod schemas in `lib/data/schemas.ts`:
-
-```
-GET /v1/meta                       GET /v1/overview?asOf&model&k
-GET /v1/articles?q&source&...      GET /v1/rankings?asOf&model&k
-GET /v1/articles/{id}              GET /v1/backtests?period&model&k
-GET /v1/companies                  GET /v1/rank-movers?asOf&model&k&limit
-GET /v1/companies/{ticker}         GET /v1/explainability?model&measure
-GET /v1/companies/{ticker}/timeseries   GET /v1/explainability/{ticker}?asOf&model
-GET /v1/watch-summaries?asOf&model GET /v1/nlp/quality
-GET /v1/universe                   GET /v1/coverage
-GET /v1/data-quality
-```
-
-When an endpoint returns real results, it should send `provenance.kind: "real"`. The *Illustrative* tags then disappear on their own. If the API is down, pages show a "This view couldn't load its data" panel with **Try again**, and the rest of the app keeps working.
+Start it from the project root (see §2); the dashboard reads `API_BASE_URL` (default `http://localhost:8000`). The endpoint list is at `http://localhost:8000/docs`.
 
 ---
 
@@ -402,14 +382,12 @@ components/
   data-universe/ workspace/   page-specific pieces
   ui/                    shadcn/ui primitives
 lib/
-  data/                  schemas.ts (Zod), source.ts (interface), index.ts (cached API),
-                         adapters/mock (corpus + generator), adapters/http (FastAPI)
+  data/                  schemas.ts (Zod), index.ts (the API pages use), adapters/http.ts (FastAPI)
   format.ts              numbers, dates, signs, "—" for missing
-  context.ts             as-of / model / K / period from the URL
+  context.ts             URL params that travel between pages
   local-store.ts         per-browser watchlists and alerts
 scripts/
   prepare_data.py        raw news → data/processed
-  smoke-data.ts          data-layer smoke test
   audit.mjs              overflow + console + axe audit
   screenshot.mjs         screenshots for review
 docs/                    overview, design spec, progress log

@@ -5,7 +5,11 @@ import { PageHeader } from "@/components/data/page-header";
 import { SegmentedLinks } from "@/components/data/segmented-links";
 import { SkeletonBlock } from "@/components/data/states";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
-import { listPocCompanies } from "@/lib/data";
+import { ContextBar } from "@/components/context/context-bar";
+import { getRiskDay, listPocCompanies } from "@/lib/data";
+import { hrefWith } from "@/lib/context";
+import { MODELS } from "@/lib/models";
+import { resolveContext } from "@/lib/model-context";
 import type { PocCompany, Provenance } from "@/lib/data/schemas";
 import { session } from "@/lib/format";
 
@@ -15,12 +19,12 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 const REAL: Provenance = {
   kind: "real",
-  note: "Real data for the 15 POC companies, 1 Aug 2021 to 31 Jul 2022: EGX prices, the price model's risk rank and Laya news tone. Industry is public company information.",
+  note: "Real data for the 15 POC companies, 1 Aug 2021 to 31 Jul 2022: EGX prices, the selected model's volatility rank and Laya news tone. Industry is public company information.",
   sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
 
 const SORTS = [
-  { id: "risk", label: "Riskiest first" },
+  { id: "risk", label: "Most volatile first" },
   { id: "name", label: "A to Z" },
   { id: "change", label: "Best year" },
   { id: "news", label: "Most news" },
@@ -39,7 +43,7 @@ export default function CompaniesPage({ searchParams }: { searchParams: Promise<
     <>
       <PageHeader
         title="Companies"
-        description="The 15 companies in the proof of concept. Each card shows the price over the year, today's risk level and how much news there was. Open one for the details."
+        description="The 15 companies in the proof of concept. Each card shows the price over the year, the volatility group for the selected model and day and how much news there was. Open one for the details."
         provenance={REAL}
       />
       <Suspense fallback={<CardsSkeleton />}>
@@ -51,24 +55,37 @@ export default function CompaniesPage({ searchParams }: { searchParams: Promise<
 
 async function Companies({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const result = await listPocCompanies();
+  const [result, ctx] = await Promise.all([listPocCompanies(), resolveContext(params)]);
   if (!result.ok) return <RiskUnavailable problem={result.problem} />;
+  if (!ctx.ok) return <RiskUnavailable problem={ctx.problem} />;
+  const day = await getRiskDay(ctx.date, ctx.model);
+  if (!day.ok) return <RiskUnavailable problem={day.problem} />;
+  // The volatility group and rank on each card come from the selected model on the selected day.
+  const byTicker = new Map(day.data.rows.map((r) => [r.ticker, r]));
   const sort: Sort = SORTS.some((s) => s.id === params.sort) ? (params.sort as Sort) : "risk";
-  const rows = [...result.data].sort(ORDER[sort]);
-  const asOf = rows.find((r) => r.riskDate)?.riskDate;
+  const rows = result.data
+    .map((c) => {
+      const r = byTicker.get(c.ticker);
+      return { ...c, riskRank: r?.rank ?? null, light: r?.light ?? null, riskDate: r ? day.data.date : null };
+    })
+    .sort(ORDER[sort]);
+  const keep = new URLSearchParams();
+  for (const key of ["model", "date"] as const) if (typeof params[key] === "string") keep.set(key, params[key] as string);
+  const query = keep.size ? `?${keep}` : "";
 
   return (
     <div className="flex flex-col gap-4">
+      <ContextBar ctx={ctx} path="/companies" params={params} />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <SegmentedLinks label="Sort by" options={[...SORTS]} current={sort} href={(id) => (id === "risk" ? "/companies" : `/companies?sort=${id}`)} />
+        <SegmentedLinks label="Sort by" options={[...SORTS]} current={sort} href={(id) => hrefWith("/companies", params, { sort: id === "risk" ? "" : id })} />
         <p className="text-caption text-muted-foreground">
-          Risk level and rank from the price model{asOf ? <> after the close of {session(asOf)}</> : null}. 1-year change uses adjusted prices.
+          Volatility group and rank from {MODELS[ctx.model].name} after the close of {session(ctx.date)}. 1-year change uses adjusted prices.
         </p>
       </div>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {rows.map((c) => (
           <li key={c.ticker} className="min-w-0">
-            <CompanyCard c={c} />
+            <CompanyCard c={c} query={query} />
           </li>
         ))}
       </ul>

@@ -18,9 +18,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-transparent from-55% to-[#0E0E14] lg:bg-gradient-to-r lg:from-70%" />
           <Wordmark className="[&_img]:size-8" />
           <p className="mt-16 text-[30px] leading-[1.15] font-semibold tracking-[-0.02em] text-white sm:text-[38px] lg:text-[46px]">
-            See where the risk is
+            Which stocks were expected to move most
             <br />
-            <span className="bg-gradient-to-r from-[#9A66FF] to-[#E9B8FF] bg-clip-text text-transparent">before the market moves.</span>
+            <span className="bg-gradient-to-r from-[#9A66FF] to-[#E9B8FF] bg-clip-text text-transparent">and why.</span>
           </p>
         </section>
         <section className="flex flex-1 justify-center px-6 pt-4 pb-12 sm:px-10 lg:w-[42%] lg:items-center lg:py-12">

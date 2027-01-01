@@ -7,85 +7,97 @@ import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { Legend, SwatchKey } from "@/components/charts/chart-parts";
 import { CoverageHeatmap } from "@/components/data-universe/coverage-heatmap";
 import { MembershipMatrix } from "@/components/data-universe/membership-matrix";
-import { lanes, matrix, reviewColumns, SOURCE_COLORS } from "@/components/data-universe/model";
-import { BODY_STATUS, CountList, DedupFunnel, MatchLevels, QUALITY_FLAG } from "@/components/data-universe/quality";
-import { SourceVolume } from "@/components/data-universe/source-volume";
+import { lane, matrix, POC_YEAR, reviewColumns, SOURCE_COLORS, sourceName } from "@/components/data-universe/model";
+import { SourceVolume, type SourceMonth } from "@/components/data-universe/source-volume";
 import { Swimlane } from "@/components/data-universe/swimlane";
-import { resolveContext } from "@/lib/context";
-import { getCoverage, getDataQuality, getMeta, getUniverse } from "@/lib/data";
+import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
+import { getDataSummary, getDataUniverse, getNewsCoverage, listPocCompanies } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int, month } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Data & universe" };
 
-type SearchParams = Record<string, string | string[] | undefined>;
-
 const PAGE_PROVENANCE: Provenance = {
-  kind: "mixed",
-  note: "News coverage and the preparation report are real. Index membership beyond the real Al Mal snapshot tags, and the EGX30, are illustrative until the security master is wired.",
-  sources: ["Al Mal", "Amwal Al Ghad"],
+  kind: "real",
+  note: "Every number on this page is counted live from the project database.",
+  sources: ["PostgreSQL"],
 };
 
-export default function DataUniversePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default function DataUniversePage() {
   return (
     <>
       <PageHeader
         title="Data & universe"
-        description="What the research stands on: who was in the index at each review, how much real news covers each company, and what preparation removed or flagged."
+        description="What the research stands on: the data in the project database, who was in the EGX100 at each review, and how much news covers each company."
         provenance={PAGE_PROVENANCE}
       />
       <Suspense fallback={<PanelSkeleton height={640} />}>
-        <DataUniverse searchParams={searchParams} />
+        <DataUniverse />
       </Suspense>
     </>
   );
 }
 
-async function DataUniverse({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = await searchParams;
-  const [{ data: meta }, universe, coverage, quality] = await Promise.all([getMeta(), getUniverse(), getCoverage(), getDataQuality()]);
-  const ctx = resolveContext(params, meta);
+async function DataUniverse() {
+  const [live, universe, news, poc] = await Promise.all([getDataSummary(), getDataUniverse(), getNewsCoverage(), listPocCompanies()]);
+  if (!live.ok) return <RiskUnavailable problem={live.problem} />;
+  if (!universe.ok) return <RiskUnavailable problem={universe.problem} />;
+  if (!news.ok) return <RiskUnavailable problem={news.problem} />;
+  const db = live.data;
   const u = universe.data;
-  const cov = coverage.data;
-  const q = quality.data;
+  const cov = news.data;
+  const linkable = poc.ok ? poc.data.map((c) => c.ticker) : [];
 
-  const names = new Map(cov.byCompany.map((c) => [c.ticker, c.name]));
-  const columns = reviewColumns(u.reviews, ctx.asOf);
-  const rows = matrix(u.reviews, (t) => names.get(t) ?? t);
-  const sources = cov.months.map((m, i) => ({ month: m, amwal: cov.bySource.amwal?.[i] ?? 0, almal: cov.bySource.almal?.[i] ?? 0 }));
-  const almalUnique = q.uniqueBySource["Al Mal"] ?? 0;
-  const almalRaw = q.rawBySource["Al Mal"] ?? 0;
-  const sm = u.securityMaster;
+  const columns = reviewColumns(u.periods);
+  const cells = lane(u.periods);
+  const rows = matrix(u);
+  const stored = u.periods.reduce((s, p) => s + p.members.length, 0);
+  const stated = u.periods.reduce((s, p) => s + (p.statedCount ?? 0), 0);
+  const short = u.periods.filter((p) => p.statedCount != null && p.statedCount !== p.members.length).length;
+
+  const sources = cov.bySource.map((s, i) => ({ key: `s${i}`, label: sourceName(s.name) }));
+  const perMonth: SourceMonth[] = cov.months.map((m, i) => ({ month: m, ...Object.fromEntries(cov.bySource.map((s, j) => [`s${j}`, s.counts[i]])) }));
+  const unlinked = cov.links.articles - cov.links.linkedArticles;
+  const merged = cov.records.sourceRecords - cov.records.articles;
 
   return (
     <div className="grid grid-cols-12 gap-6">
       {/* ── what the research stands on ───────────────────────────────── */}
       <Panel
-        id="corpus"
+        id="database"
         className="col-span-12 lg:col-span-7"
-        title="News corpus"
-        description={`${month(q.dateRangeUtc[0])} to ${month(q.dateRangeUtc[1])}, ${q.months} months, two Arabic sources.`}
-        provenance={quality.provenance}
+        title="The data layer"
+        description={`Everything in the project database. Prices from ${date(db.prices.first)} to ${date(db.prices.last)}.`}
+        provenance={live.provenance}
+        footnote={`News by source: ${db.newsBySource.map((s) => `${sourceName(s.name)} ${int(s.rows)}`).join(", ")}. ${int(db.indexPeriods)} index review periods are stored for point-in-time membership.`}
       >
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-          <Stat label="Unique articles" value={int(q.uniqueArticles)} note={`from ${int(q.rawRecords)} raw records`} />
-          <Stat label="Linked to a company" value={int(q.articlesWithCompanies)} note={`${int(q.articlesAliasTagged)} by alias only`} />
-          <Stat label="Companies covered" value={int(q.distinctCompanies)} note="with at least one link" />
-          <Stat label="Unlinked" value={int(q.uniqueArticles - q.articlesWithCompanies)} note="market or macro news" />
+          <Stat label="Securities" value={int(db.securities)} note={`${int(db.securitiesWithPrices)} with prices`} />
+          <Stat label="Daily price rows" value={int(db.prices.rows)} note={`${date(db.prices.first)} to ${date(db.prices.last)}`} />
+          {db.indices.slice(0, 1).map((ix) => (
+            <Stat key={ix.name} label={`${ix.name} index days`} value={int(ix.rows)} note={`${date(ix.first)} to ${date(ix.last)}`} />
+          ))}
+          <Stat label="News articles" value={int(db.news.rows)} note={`${date(db.news.first)} to ${date(db.news.last)}`} />
         </dl>
       </Panel>
 
       <Panel
-        id="security-master"
+        id="poc"
         className="col-span-12 lg:col-span-5"
-        title="Security master"
-        description="Stated figures from the data layer. Its exports are not in this repo yet."
-        footnote={`Source: ${sm.source}. Until the exports arrive, prices, the EGX30 and most membership in this app are illustrative.`}
+        title="The POC study"
+        description={`What every model and news page in this app uses: ${int(db.poc.companies)} companies, one year of news.`}
+        provenance={live.provenance}
+        footnote="Only articles the Evaluation Layer approved (PASS) feed the LLM event numbers; held articles stay visible but unused."
       >
-        <dl className="grid grid-cols-3 gap-x-6 gap-y-4">
-          <Stat label="Securities" value={int(sm.securities)} />
-          <Stat label="Daily price rows" value={int(sm.priceRows)} />
-          <Stat label="EGX30 index days" value={int(sm.egx30Days)} />
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
+          <Stat label="Companies" value={int(db.poc.companies)} note={`${int(db.poc.prices.rows)} daily prices`} />
+          <Stat label="Articles" value={int(db.poc.articles.rows)} note={`${date(db.poc.articles.first)} to ${date(db.poc.articles.last)}`} />
+          <Stat label="Article-company links" value={int(db.poc.articleCompanyLinks)} note="each read by Laya" />
+          <Stat
+            label="Approved for the LLM"
+            value={db.poc.llmApprovedArticles == null ? "—" : int(db.poc.llmApprovedArticles)}
+            note={db.poc.llmArticles == null ? "no LLM run loaded" : `of ${int(db.poc.llmArticles)} read by JAIS`}
+          />
         </dl>
       </Panel>
 
@@ -93,101 +105,99 @@ async function DataUniverse({ searchParams }: { searchParams: Promise<SearchPara
       <Panel
         id="membership"
         className="col-span-12"
-        title="Index membership by review"
-        description={`Membership changes only at the semi-annual reviews. Each rebalance ranks the EGX100 members in effect on its date; the as-of date is ${date(ctx.asOf)}.`}
+        title="EGX100 membership by review"
+        description="Membership changes only at the semi-annual reviews. Each ranking uses the members in effect on its date. The reviews that overlap the POC year are highlighted."
         provenance={universe.provenance}
+        footnote={
+          short > 0
+            ? `${short} of ${u.periods.length} reviews store fewer members than the review states (${int(stored)} stored against ${int(stated)} stated in total). The gap is shown as it is; nothing is filled in.`
+            : "Every review stores as many members as it states."
+        }
       >
-        <Swimlane columns={columns} lanes={lanes(u.reviews)} />
+        <Swimlane columns={columns} cells={cells} />
         <h3 className="mt-6 mb-1 text-dense font-semibold text-foreground">Members per security</h3>
         <p className="mb-3 max-w-[80ch] text-dense text-muted-foreground">
-          Securities with a dot appear in the real Al Mal index snapshot for that review. The rest of the EGX100, and the EGX30 split, are generated.
+          Every security that was ever an EGX100 member, under its latest ticker. EGX30 membership is not stored in the database, so it is not shown.
         </p>
-        <MembershipMatrix rows={rows} columns={columns} />
+        <MembershipMatrix rows={rows} columns={columns} linkable={linkable} />
       </Panel>
 
-      {/* ── real news coverage ────────────────────────────────────────── */}
+      {/* ── news coverage ─────────────────────────────────────────────── */}
       <ChartPanel
         id="source-volume"
         className="col-span-12"
         title="Articles per month"
-        description="Unique articles after de-duplication, by source. Months on or after the as-of date are greyed."
-        provenance={coverage.provenance}
-        legend={
-          <Legend
-            items={[
-              { key: "almal", label: "Al Mal", marker: <SwatchKey color={SOURCE_COLORS.almal} /> },
-              { key: "amwal", label: "Amwal Al Ghad", marker: <SwatchKey color={SOURCE_COLORS.amwal} /> },
-            ]}
+        description={`All ${int(cov.links.articles)} articles in the database, by month of publication in Cairo time and by source.`}
+        provenance={news.provenance}
+        legend={<Legend items={sources.map((s, i) => ({ key: s.key, label: s.label, marker: <SwatchKey color={SOURCE_COLORS[i % SOURCE_COLORS.length]} /> }))} />}
+        table={
+          <DataTable
+            caption="Articles per month by source"
+            head={["Month", ...sources.map((s) => s.label), "Total"]}
+            rows={cov.months.map((m, i) => [month(m), ...cov.bySource.map((s) => int(s.counts[i])), int(cov.bySource.reduce((t, s) => t + s.counts[i], 0))])}
           />
         }
-        table={<DataTable caption="Unique articles per month by source" head={["Month", "Al Mal", "Amwal Al Ghad", "Total"]} rows={sources.map((s) => [month(s.month), int(s.almal), int(s.amwal), int(s.almal + s.amwal)])} />}
       >
-        <SourceVolume data={sources} asOf={ctx.asOf} />
+        <SourceVolume data={perMonth} sources={sources} />
       </ChartPanel>
 
       <ChartPanel
         id="coverage"
         className="col-span-12"
         title="News coverage by company"
-        description="Articles linked to each company per month. Blank means no articles, which the model treats as missing news, not neutral news."
-        provenance={coverage.provenance}
+        description="Articles linked to each company per month. Blank means no articles, which the models treat as missing news, not neutral news."
+        provenance={news.provenance}
         table={
           <DataTable
-            caption="Articles per company: total, Al Mal tags and alias-derived links"
-            head={["Company", "Al Mal tags", "Alias-derived", "Total", "Months with news"]}
-            rows={cov.byCompany.map((c) => {
-              const v = c.verified.reduce((s, x) => s + x, 0);
-              const a = c.aliasDerived.reduce((s, x) => s + x, 0);
-              const active = c.verified.filter((x, i) => x + c.aliasDerived[i] > 0).length;
-              return [c.ticker, int(v), int(a), int(v + a), `${active} of ${cov.months.length}`];
-            })}
+            caption="Articles per company: total and months with news"
+            head={["Company", "Articles", "Months with news"]}
+            rows={cov.byCompany.map((c) => [c.ticker, int(c.total), `${c.counts.filter((x) => x > 0).length} of ${cov.months.length}`])}
           />
         }
       >
-        <CoverageHeatmap coverage={cov} asOf={ctx.asOf} />
+        <CoverageHeatmap coverage={cov} poc={POC_YEAR} linkable={linkable} />
       </ChartPanel>
 
-      {/* ── real data-quality flags ───────────────────────────────────── */}
-      <Panel id="dedup" className="col-span-12 lg:col-span-5" title="From raw records to unique articles" description="Each step of the preparation script, in order." provenance={quality.provenance}>
-        <DedupFunnel r={q} />
-      </Panel>
-
+      {/* ── how articles reach the companies ──────────────────────────── */}
       <Panel
-        id="match-levels"
+        id="links"
         className="col-span-12 lg:col-span-7"
         title="How articles are linked to companies"
-        description="Every link keeps its match level. Review and unverified links are labelled wherever they appear."
-        provenance={quality.provenance}
+        description="Each link between an article and a company keeps the method that made it, exactly as recorded in the database."
+        provenance={news.provenance}
       >
-        <MatchLevels r={q} />
+        <dl className="mb-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+          <Stat label="Linked articles" value={int(cov.links.linkedArticles)} note={`of ${int(cov.links.articles)}`} />
+          <Stat label="Not linked" value={int(unlinked)} note="market or macro news" />
+          <Stat label="Companies covered" value={int(cov.links.companies)} note="with at least one link" />
+          <Stat label="Links" value={int(cov.links.links)} note="an article can name several" />
+        </dl>
+        <DataTable
+          caption="Article-company links by recorded method"
+          head={["Method recorded", "Links", "Share"]}
+          rows={cov.links.methods.map((m) => [
+            m.method ? <span className="font-mono text-[12px] break-all">{m.method}</span> : <span className="text-muted-foreground">Not recorded</span>,
+            int(m.links),
+            `${((100 * m.links) / Math.max(cov.links.links, 1)).toFixed(1)}%`,
+          ])}
+        />
       </Panel>
 
-      <Panel id="extraction" className="col-span-12 lg:col-span-7" title="Al Mal extraction flags" description="Reported by the scraper for each page and carried through unchanged." provenance={quality.provenance}>
-        <div className="grid gap-6 md:grid-cols-2">
-          <CountList counts={q.almalBodyStatus} labels={BODY_STATUS} base={almalRaw} caption={`Body status, over ${int(almalRaw)} raw Al Mal records`} />
-          <CountList counts={q.almalQualityFlags} labels={QUALITY_FLAG} base={almalUnique} caption={`Quality flags, over ${int(almalUnique)} unique Al Mal articles (an article can carry several)`} />
-        </div>
+      <Panel id="records" className="col-span-12 lg:col-span-5" title="From source records to articles" description="Every scraped record is kept with its source snapshot, so each article can be traced back." provenance={news.provenance}>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
+          <Stat label="Source records" value={int(cov.records.sourceRecords)} note="in news_article_provenance" />
+          <Stat label="Unique articles" value={int(cov.records.articles)} note={`${int(merged)} repeat records merged`} />
+          <Stat label="Records with a rejection reason" value={int(cov.records.withRejectionReasons)} />
+        </dl>
       </Panel>
 
-      <Panel id="rules" className="col-span-12 lg:col-span-5" title="Rules applied" description="Fixed in preparation, so every page reads the same article set." provenance={quality.provenance}>
-        <dl className="grid gap-4 text-dense">
+      <Panel id="rules" className="col-span-12" title="Rules applied" description="Fixed for the whole project, so every page reads the same article set.">
+        <dl className="grid gap-4 text-dense md:grid-cols-3">
           <Rule term="Session mapping">
-            Sessions run Sunday to Thursday. An article published after 14:30 Cairo time, or on a Friday or Saturday, maps to the next session. There is no holiday calendar yet.
+            Sessions run Sunday to Thursday. An article published after the session&apos;s close in Cairo (14:30, or 13:30 in Ramadan), or on a Friday, Saturday or holiday, maps to the next session, using the trading calendar in the database.
           </Rule>
-          <Rule term="Alias stoplist">
-            <span className="flex flex-wrap gap-1.5">
-              {q.aliasStoplist.map((w) => (
-                <span key={w} dir="rtl" lang="ar" className="ar rounded-sm border border-border px-1.5 text-[14px]">
-                  {w}
-                </span>
-              ))}
-            </span>
-            <span className="mt-1 block text-caption text-muted-foreground">Too ambiguous to tag a company, so these aliases are ignored.</span>
-          </Rule>
+          <Rule term="One identity per security">Articles, prices and index members join on the company id (EGXCO_ plus the ISIN), never on a ticker or a name.</Rule>
           <Rule term="Reuse rights">Al Mal bulk reuse permission is not confirmed, so the app shows title, a short excerpt and a link to the source, never full bodies.</Rule>
-          <Rule term="Report generated">
-            <span className="num">{date(q.generatedAtUtc)}</span>
-          </Rule>
         </dl>
       </Panel>
     </div>

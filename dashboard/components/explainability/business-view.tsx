@@ -5,6 +5,7 @@ import { RiskLightTag } from "@/components/risk-ranking/risk-light";
 import type { RiskDay, RiskExplanation, RiskLight, RiskScorecard } from "@/lib/data";
 import { int, pct } from "@/lib/format";
 import { fmtMetric, METRICS, metricUnit, type MetricId } from "@/lib/metrics";
+import { UNSEEN_NOTE } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
 /** The example position the money figures are worked out on. */
@@ -75,7 +76,7 @@ function Fact({ icon: Icon, label, value, sub }: { icon: typeof Banknote; label:
 
 /**
  * How right the whole day's ranking was, on the chosen metric, and the plainest check of all:
- * the companies flagged riskiest beside those that really moved most.
+ * the companies flagged most volatile beside those that really moved most.
  */
 export function RankingCheck({ ex, rows, scorecard, metric, modelLabel, provenance }: {
   ex: RiskExplanation; rows: DayRow[]; scorecard: RiskScorecard | null; metric: MetricId; modelLabel: string;
@@ -103,7 +104,7 @@ export function RankingCheck({ ex, rows, scorecard, metric, modelLabel, provenan
         <DayScore scorecard={scorecard} date={ex.date} metric={metric} />
         {known && (
           <div className="grid gap-3 md:grid-cols-2">
-            <TopList title={`Flagged riskiest (top ${k})`} note={`${hits} of ${k} really were among the ${k} most volatile`}
+            <TopList title={`Flagged most volatile (top ${k})`} note={`${hits} of ${k} really were among the ${k} most volatile`}
               items={flagged.map((c) => ({ ticker: c.ticker, rank: c.rank, hit: (actual.get(c.ticker) ?? 99) <= k, detail: `actual rank ${actual.get(c.ticker)}` }))} />
             <TopList title={`Really moved most (top ${k})`} note="Known 20 sessions later; the model never saw it"
               items={really.map((r) => ({ ticker: r.ticker, rank: r.actualRank!, hit: (modelRank.get(r.ticker) ?? 99) <= k, detail: `model ranked it ${modelRank.get(r.ticker) ?? "—"}` }))} />
@@ -122,6 +123,7 @@ export function RankingCheck({ ex, rows, scorecard, metric, modelLabel, provenan
             ))}
           </dl>
         )}
+        {periods.some((p) => p.key === "final_test") && <p className="text-caption text-muted-foreground">{UNSEEN_NOTE}</p>}
       </div>
     </Panel>
   );

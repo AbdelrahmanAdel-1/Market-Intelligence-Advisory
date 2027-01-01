@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 const LABEL: Record<Provenance["kind"], string> = {
   illustrative: "Illustrative — pending backtest",
   real: "Real data",
-  mixed: "Real news, illustrative signals",
+  mixed: "Real, partly illustrative",
 };
 
 /**

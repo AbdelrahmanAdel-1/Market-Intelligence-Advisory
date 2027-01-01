@@ -79,6 +79,11 @@ export function useWatchlists(): { lists: Watchlist[]; setLists: (next: Watchlis
   return { lists, setLists };
 }
 
+/** The list open on the watchlists page, kept so a refresh reopens it. */
+export function useSelectedWatchlist(): [string | null, (id: string | null) => void] {
+  return useStoredJson<string | null>("mia.watchlists.selected", null);
+}
+
 /** Toggle a ticker in one list; returns true when it was added. */
 export function toggleTicker(lists: Watchlist[], listId: string, ticker: string): [Watchlist[], boolean] {
   let added = false;

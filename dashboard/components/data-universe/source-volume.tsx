@@ -1,23 +1,23 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
 import { AXIS } from "@/components/charts/series";
 import { int, month, monthShort } from "@/lib/format";
 import { SOURCE_COLORS } from "./model";
 
-
-export interface SourceMonth {
-  month: string;
-  amwal: number;
-  almal: number;
+export interface SourceSeries {
+  /** Recharts data key, e.g. "s0". */
+  key: string;
+  label: string;
 }
 
-export function SourceVolume({ data, asOf }: { data: SourceMonth[]; asOf: string }) {
-  const asOfMonth = asOf.slice(0, 7);
-  const future = (m: string) => m >= asOfMonth;
+export type SourceMonth = { month: string } & Record<string, number | string>;
+
+/** Articles per month (Cairo time), stacked by source. */
+export function SourceVolume({ data, sources }: { data: SourceMonth[]; sources: SourceSeries[] }) {
   return (
-    <div className="h-[220px]" role="img" aria-label="Unique articles per month by source. Use the table view for values.">
+    <div className="h-[220px]" role="img" aria-label="Articles per month by source. Use the table view for values.">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={2}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -29,22 +29,29 @@ export function SourceVolume({ data, asOf }: { data: SourceMonth[]; asOf: string
             content={({ active, payload }) => {
               const p = (payload?.[0] as { payload?: SourceMonth } | undefined)?.payload;
               if (!active || !p) return null;
+              const total = sources.reduce((s, x) => s + Number(p[x.key] ?? 0), 0);
               return (
                 <TooltipCard title={month(p.month)}>
-                  <TooltipRow marker={<SwatchKey color={SOURCE_COLORS.almal} />} label="Al Mal" value={int(p.almal)} />
-                  <TooltipRow marker={<SwatchKey color={SOURCE_COLORS.amwal} />} label="Amwal Al Ghad" value={int(p.amwal)} />
-                  <TooltipRow label="Total" value={int(p.amwal + p.almal)} strong />
-                  {future(p.month) && <div className="mt-1 text-muted-foreground">On or after the as-of date</div>}
+                  {sources.map((s, i) => (
+                    <TooltipRow key={s.key} marker={<SwatchKey color={SOURCE_COLORS[i % SOURCE_COLORS.length]} />} label={s.label} value={int(Number(p[s.key] ?? 0))} />
+                  ))}
+                  <TooltipRow label="Total" value={int(total)} strong />
                 </TooltipCard>
               );
             }}
           />
-          {(["amwal", "almal"] as const).map((k, idx) => (
-            <Bar key={k} dataKey={k} stackId="s" fill={SOURCE_COLORS[k]} stroke="var(--surface-1)" strokeWidth={idx === 0 ? 1 : 0} radius={idx === 1 ? [3, 3, 0, 0] : 0} isAnimationActive={false} maxBarSize={18}>
-              {data.map((d) => (
-                <Cell key={d.month} fillOpacity={future(d.month) ? 0.35 : 1} />
-              ))}
-            </Bar>
+          {sources.map((s, idx) => (
+            <Bar
+              key={s.key}
+              dataKey={s.key}
+              stackId="s"
+              fill={SOURCE_COLORS[idx % SOURCE_COLORS.length]}
+              stroke="var(--surface-1)"
+              strokeWidth={idx < sources.length - 1 ? 1 : 0}
+              radius={idx === sources.length - 1 ? [3, 3, 0, 0] : 0}
+              isAnimationActive={false}
+              maxBarSize={18}
+            />
           ))}
         </BarChart>
       </ResponsiveContainer>

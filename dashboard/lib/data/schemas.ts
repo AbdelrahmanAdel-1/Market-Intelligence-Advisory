@@ -1,9 +1,8 @@
 /**
- * Zod schemas = the contract between the UI and any data source.
+ * Zod schemas = the contract between the UI and the project API.
  *
- * The mock adapter and a future FastAPI adapter must both return values that pass
- * these schemas. The http adapter parses every response with them, so a backend
- * change that breaks the contract fails loudly instead of rendering wrong numbers.
+ * The http adapter parses every response with them, so a backend change that breaks
+ * the contract fails loudly instead of rendering wrong numbers.
  *
  * Conventions
  *  - Dates are ISO strings: `YYYY-MM-DD` for sessions, full ISO-8601 UTC for timestamps.
@@ -57,21 +56,9 @@ export const Article = z.object({
 });
 export type Article = z.infer<typeof Article>;
 
-export const ArticleDetail = Article.extend({
-  excerpt: z.string(),
-  url: z.string().url(),
-});
-export type ArticleDetail = z.infer<typeof ArticleDetail>;
-
-// ── NLP layer (ILLUSTRATIVE until Laya/Qwen run) ─────────────────────────────
+// ── NLP labels shared by the news pages ─────────────────────────────────────
 export const Route = z.enum(["PASS", "REVIEW", "REJECT"]);
 export type Route = z.infer<typeof Route>;
-
-export const GateId = z.enum(["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"]);
-export type GateId = z.infer<typeof GateId>;
-
-export const SentimentLabel = z.enum(["positive", "neutral", "negative"]);
-export type SentimentLabel = z.infer<typeof SentimentLabel>;
 
 export const EventType = z.enum([
   "earnings",
@@ -86,444 +73,13 @@ export const EventType = z.enum([
 ]);
 export type EventType = z.infer<typeof EventType>;
 
-export const Direction = z.enum(["positive", "negative", "mixed", "unclear"]);
 export const Horizon = z.enum(["short", "medium", "long"]);
-export const Scope = z.enum(["firm", "competitor", "sector", "market"]);
-
-/** One article–company record after Laya + Qwen + guardrails. */
-export const NlpRecord = z.object({
-  articleId: z.string(),
-  ticker: Ticker,
-  sessionDate: IsoDate,
-  probs: z.object({ positive: z.number(), neutral: z.number(), negative: z.number() }),
-  label: SentimentLabel,
-  /** positive − negative probability, in [−1, 1]. */
-  score: z.number(),
-  confidence: z.number(),
-  event: z.object({ type: EventType, scope: Scope, direction: Direction, horizon: Horizon }),
-  route: Route,
-  failedGates: z.array(GateId),
-});
-export type NlpRecord = z.infer<typeof NlpRecord>;
-
-/** Article plus its per-company NLP records (records are illustrative). */
-export const ArticleWithNlp = ArticleDetail.extend({ nlp: z.array(NlpRecord) });
-export type ArticleWithNlp = z.infer<typeof ArticleWithNlp>;
-
-export const ArticleQuery = z.object({
-  q: z.string().optional(),
-  source: SourceCode.optional(),
-  ticker: Ticker.optional(),
-  from: IsoDate.optional(),
-  to: IsoDate.optional(),
-  sentiment: SentimentLabel.optional(),
-  event: EventType.optional(),
-  route: Route.optional(),
-  tagged: z.enum(["any", "tagged", "untagged"]).optional(),
-  page: z.number().int().min(1).default(1),
-  pageSize: z.number().int().min(1).max(100).default(50),
-});
-export type ArticleQuery = z.input<typeof ArticleQuery>;
-
-export const ArticlePage = z.object({
-  items: z.array(ArticleWithNlp),
-  total: z.number().int(),
-  page: z.number().int(),
-  pageSize: z.number().int(),
-});
-export type ArticlePage = z.infer<typeof ArticlePage>;
-
-// ── companies & universe ─────────────────────────────────────────────────────
-export const Sector = z.string();
-
-export const CompanySummary = z.object({
-  id: z.string(),
-  ticker: Ticker,
-  isin: z.string().nullable(),
-  nameEn: z.string().nullable(),
-  nameAr: z.string().nullable(),
-  /** Illustrative until the security master is wired. */
-  sector: Sector,
-  articlesTotal: z.number().int(),
-  articlesVerified: z.number().int(),
-  articlesAliasDerived: z.number().int(),
-  firstArticle: IsoDateTime.nullable(),
-  lastArticle: IsoDateTime.nullable(),
-  /** Real index-review snapshots in which the company was tagged. */
-  indexSnapshots: z.array(z.string()),
-});
-export type CompanySummary = z.infer<typeof CompanySummary>;
-
-// ── calendar ────────────────────────────────────────────────────────────────
-export const Split = z.enum(["train", "test"]);
-export type Split = z.infer<typeof Split>;
-
-export const Rebalance = z.object({
-  date: IsoDate,
-  index: z.number().int(),
-  split: Split,
-  /** 1–4 for test folds, 0 for training. */
-  fold: z.number().int(),
-});
-export type Rebalance = z.infer<typeof Rebalance>;
-
-export const ModelId = z.enum(["lambdamart", "listnet"]);
-export type ModelId = z.infer<typeof ModelId>;
-
-export const PeriodId = z.enum(["test", "fold1", "fold2", "fold3", "fold4", "train"]);
-export type PeriodId = z.infer<typeof PeriodId>;
-
-export const AppMeta = z.object({
-  rebalances: z.array(Rebalance),
-  defaultAsOf: IsoDate,
-  defaultK: z.number().int(),
-  kOptions: z.array(z.number().int()),
-  models: z.array(z.object({ id: ModelId, label: z.string() })),
-  periods: z.array(z.object({ id: PeriodId, label: z.string(), from: IsoDate, to: IsoDate })),
-  newsRange: z.object({ from: IsoDate, to: IsoDate }),
-  counts: z.object({ articles: z.number().int(), companies: z.number().int(), sources: z.number().int() }),
-});
-export type AppMeta = z.infer<typeof AppMeta>;
-
-// ── features, rankings, explainability (ILLUSTRATIVE) ───────────────────────
-export const FeatureGroup = z.enum(["price", "news"]);
-export type FeatureGroup = z.infer<typeof FeatureGroup>;
-
-export const FeatureDef = z.object({
-  id: z.string(),
-  label: z.string(),
-  group: FeatureGroup,
-  family: z.string(),
-  description: z.string(),
-});
-export type FeatureDef = z.infer<typeof FeatureDef>;
-
-export const RankingRow = z.object({
-  ticker: Ticker,
-  name: z.string(),
-  nameAr: z.string().nullable(),
-  sector: Sector,
-  inEgx30: z.boolean(),
-  scoreQuant: z.number(),
-  scoreNews: z.number(),
-  rankQuant: z.number().int(),
-  rankNews: z.number().int(),
-  /** rankQuant − rankNews: positive = moved up when news was added. */
-  rankDelta: z.number().int(),
-  newsCount: z.number().int(),
-  sentimentAvg: z.number().nullable(),
-  inPortfolio: z.boolean(),
-});
-export type RankingRow = z.infer<typeof RankingRow>;
-
-export const RankingSnapshot = z.object({
-  asOf: IsoDate,
-  model: ModelId,
-  k: z.number().int(),
-  members: z.number().int(),
-  rows: z.array(RankingRow),
-});
-export type RankingSnapshot = z.infer<typeof RankingSnapshot>;
-
+// ── shared shapes ───────────────────────────────────────────────────────────
 export const Interval = z.object({ value: z.number(), lo: z.number(), hi: z.number() });
 export type Interval = z.infer<typeof Interval>;
 
-export const StrategyId = z.enum(["egx30", "quant", "news"]);
-export type StrategyId = z.infer<typeof StrategyId>;
 
-export const StrategyMetrics = z.object({
-  annReturn: z.number().nullable(),
-  sharpe: z.number().nullable(),
-  maxDrawdown: z.number().nullable(),
-  rankIc: z.number().nullable(),
-  ndcg30: z.number().nullable(),
-  turnover: z.number().nullable(),
-  hitRate: z.number().nullable(),
-});
-export type StrategyMetrics = z.infer<typeof StrategyMetrics>;
-
-export const BacktestResult = z.object({
-  period: PeriodId,
-  model: ModelId,
-  k: z.number().int(),
-  rebalances: z.array(Rebalance),
-  /** Daily cumulative return (0 = start) per strategy. */
-  curve: z.array(z.object({ date: IsoDate, egx30: z.number(), quant: z.number(), news: z.number() })),
-  drawdown: z.array(z.object({ date: IsoDate, egx30: z.number(), quant: z.number(), news: z.number() })),
-  /** Holding-period return per rebalance, per strategy. */
-  perRebalance: z.array(
-    z.object({ date: IsoDate, fold: z.number().int(), egx30: z.number(), quant: z.number(), news: z.number() }),
-  ),
-  metrics: z.object({ egx30: StrategyMetrics, quant: StrategyMetrics, news: StrategyMetrics }),
-  /** News contribution (news − quant) with 95% block-bootstrap CI. */
-  delta: z.object({
-    annReturn: Interval,
-    sharpe: Interval,
-    maxDrawdown: Interval,
-    rankIc: Interval,
-    ndcg30: Interval,
-    turnover: Interval,
-  }),
-  winRate: z.object({ wins: z.number().int(), total: z.number().int() }),
-  bootstrap: z.object({ resamples: z.number().int(), blockLength: z.number().int(), seed: z.number().int() }),
-});
-export type BacktestResult = z.infer<typeof BacktestResult>;
-
-export const RankMover = z.object({
-  ticker: Ticker,
-  name: z.string(),
-  nameAr: z.string().nullable(),
-  rankQuant: z.number().int(),
-  rankNews: z.number().int(),
-  rankDelta: z.number().int(),
-  sentAvg: z.number().nullable(),
-  sentTrend: z.number().nullable(),
-  sentShock: z.number().nullable(),
-  newsCount: z.number().int(),
-  /** PASS articles (point-in-time, before asOf) that drive the news features. */
-  drivers: z.array(
-    z.object({
-      articleId: z.string(),
-      title: z.string(),
-      source: SourceCode,
-      sessionDate: IsoDate,
-      url: z.string(),
-      score: z.number(),
-      event: EventType,
-    }),
-  ),
-});
-export type RankMover = z.infer<typeof RankMover>;
-
-export const ImportanceItem = z.object({ feature: z.string(), group: FeatureGroup, value: z.number() });
-
-export const ExplainabilityResult = z.object({
-  model: ModelId,
-  measure: z.enum(["shap", "gain"]),
-  features: z.array(FeatureDef),
-  global: z.array(ImportanceItem),
-  groupShare: z.array(z.object({ label: z.string(), price: z.number(), news: z.number() })),
-  overTime: z.array(z.object({ date: IsoDate, split: Split, values: z.record(z.string(), z.number()) })),
-  ablation: z.array(
-    z.object({
-      group: z.string(),
-      label: z.string(),
-      kind: FeatureGroup,
-      ndcg30: Interval,
-      sharpe: Interval,
-      rankIc: Interval,
-    }),
-  ),
-});
-export type ExplainabilityResult = z.infer<typeof ExplainabilityResult>;
-
-export const ShapWaterfall = z.object({
-  ticker: Ticker,
-  name: z.string(),
-  asOf: IsoDate,
-  model: ModelId,
-  rank: z.number().int(),
-  members: z.number().int(),
-  base: z.number(),
-  score: z.number(),
-  contributions: z.array(
-    z.object({
-      feature: z.string(),
-      label: z.string(),
-      group: FeatureGroup,
-      /** Raw feature value; null = no news (not neutral). */
-      value: z.number().nullable(),
-      shap: z.number(),
-    }),
-  ),
-  articles: z.array(
-    z.object({
-      articleId: z.string(),
-      title: z.string(),
-      source: SourceCode,
-      sessionDate: IsoDate,
-      url: z.string(),
-      route: Route,
-      score: z.number(),
-    }),
-  ),
-});
-export type ShapWaterfall = z.infer<typeof ShapWaterfall>;
-
-// ── company detail ──────────────────────────────────────────────────────────
-export const CompanyTimeseries = z.object({
-  ticker: Ticker,
-  prices: z.array(z.object({ date: IsoDate, open: z.number(), high: z.number(), low: z.number(), close: z.number() })),
-  newsSessions: z.array(z.object({ date: IsoDate, count: z.number().int(), pass: z.number().int() })),
-  sentiment: z.array(
-    z.object({ date: IsoDate, avg: z.number().nullable(), trend: z.number().nullable(), shock: z.number().nullable() }),
-  ),
-  events: z.array(
-    z.object({ date: IsoDate, articleId: z.string(), type: EventType, direction: Direction, horizon: Horizon }),
-  ),
-  rankHistory: z.array(z.object({ date: IsoDate, rankQuant: z.number().int().nullable(), rankNews: z.number().int().nullable(), members: z.number().int() })),
-});
-export type CompanyTimeseries = z.infer<typeof CompanyTimeseries>;
-
-// ── overview ────────────────────────────────────────────────────────────────
-export const OverviewResult = z.object({
-  asOf: IsoDate,
-  portfolioReturn: z.number(),
-  benchmarkReturn: z.number(),
-  /**
-   * News effect on annualised return over the holding periods COMPLETED by asOf (point-in-time:
-   * no look-ahead). Null when fewer than 3 periods have completed.
-   */
-  newsEdge: Interval.nullable(),
-  /** Number of completed holding periods behind newsEdge, and the split they come from. */
-  newsEdgeRebalances: z.number().int(),
-  split: Split,
-  /** Cumulative-return start (first session of the split). */
-  since: IsoDate,
-  passRate: z.number(),
-  articlesThisPeriod: z.number().int(),
-  articlesPriorPeriod: z.number().int(),
-  articlesMonthly: z.array(z.object({ month: z.string(), count: z.number().int() })),
-  signals: z.array(
-    z.object({
-      articleId: z.string(),
-      ticker: Ticker,
-      title: z.string(),
-      source: SourceCode,
-      sessionDate: IsoDate,
-      event: EventType,
-      direction: Direction,
-      score: z.number(),
-    }),
-  ),
-  heat: z.object({
-    weeks: z.array(IsoDate),
-    rows: z.array(
-      z.object({ sector: z.string(), cells: z.array(z.object({ avg: z.number().nullable(), count: z.number().int() })) }),
-    ),
-  }),
-});
-export type OverviewResult = z.infer<typeof OverviewResult>;
-
-// ── NLP quality (ILLUSTRATIVE) ──────────────────────────────────────────────
-export const QualityMetric = z.object({
-  id: z.string(),
-  label: z.string(),
-  value: Interval,
-  /** Pass condition from the project overview. */
-  threshold: z.number(),
-  comparator: z.enum([">=", "<="]),
-  conditionText: z.string(),
-  format: z.enum(["ratio", "percent", "kappa"]),
-});
-export type QualityMetric = z.infer<typeof QualityMetric>;
-
-export const NlpQualityResult = z.object({
-  laya: z.array(QualityMetric),
-  qwenFields: z.array(z.object({ field: z.string(), metric: z.enum(["macro-F1", "κ"]), value: Interval, humanParity: z.number() })),
-  evidence: QualityMetric,
-  calibration: z.object({
-    ece: z.object({ before: z.number(), after: z.number() }),
-    brier: z.object({ before: z.number(), after: z.number() }),
-    bins: z.array(z.object({ confidence: z.number(), before: z.number(), after: z.number(), count: z.number().int() })),
-    eceMetric: QualityMetric,
-  }),
-  riskCoverage: z.object({
-    tau: z.number(),
-    curve: z.array(z.object({ tau: z.number(), coverage: z.number(), risk: z.number(), precision: z.number() })),
-    precisionMetric: QualityMetric,
-  }),
-  gates: z.array(z.object({ id: GateId, label: z.string(), description: z.string(), passRate: z.number() })),
-  routes: z.object({
-    total: z.object({ PASS: z.number().int(), REVIEW: z.number().int(), REJECT: z.number().int() }),
-    monthly: z.array(z.object({ month: z.string(), PASS: z.number().int(), REVIEW: z.number().int(), REJECT: z.number().int() })),
-  }),
-});
-export type NlpQualityResult = z.infer<typeof NlpQualityResult>;
-
-// ── watchlists and alerts ───────────────────────────────────────────────────
-/** One company at a rebalance, for watchlist rows and alert previews (point-in-time). */
-export const WatchSummary = z.object({
-  ticker: Ticker,
-  name: z.string(),
-  nameAr: z.string().nullable(),
-  /** Closes for the last ~60 sessions up to the as-of date (illustrative prices). */
-  closes: z.array(z.number()),
-  /** Quant+NLP rank at the as-of rebalance; null when not an EGX100 member that day. */
-  rank: z.number().int().nullable(),
-  /** Rank at the previous rebalance; null when not a member then (or no previous rebalance). */
-  rankPrev: z.number().int().nullable(),
-  /** Sentiment shock at the as-of date from PASS records; null when there is no PASS news (not 0). */
-  sentShock: z.number().nullable(),
-  /** PASS article–company records in sessions after the previous rebalance, up to the as-of date. */
-  passSincePrev: z.number().int(),
-  /** Latest session with a linked article on or before the as-of date (real). */
-  lastNewsSession: IsoDate.nullable(),
-});
-export type WatchSummary = z.infer<typeof WatchSummary>;
-
-export const WatchSummaries = z.object({
-  asOf: IsoDate,
-  prevAsOf: IsoDate.nullable(),
-  members: z.number().int(),
-  rows: z.array(WatchSummary),
-});
-export type WatchSummaries = z.infer<typeof WatchSummaries>;
-
-// ── data & universe ─────────────────────────────────────────────────────────
-export const UniverseResult = z.object({
-  reviews: z.array(
-    z.object({
-      label: z.string(),
-      from: IsoDate,
-      to: IsoDate,
-      egx100: z.array(z.object({ ticker: Ticker, source: z.enum(["snapshot", "generated"]) })),
-      egx30: z.array(Ticker),
-    }),
-  ),
-  securityMaster: z.object({ securities: z.number().int(), priceRows: z.number().int(), egx30Days: z.number().int(), source: z.string() }),
-});
-export type UniverseResult = z.infer<typeof UniverseResult>;
-
-export const CoverageResult = z.object({
-  months: z.array(z.string()),
-  bySource: z.record(SourceCode, z.array(z.number().int())),
-  byCompany: z.array(
-    z.object({ ticker: Ticker, name: z.string(), verified: z.array(z.number().int()), aliasDerived: z.array(z.number().int()) }),
-  ),
-});
-export type CoverageResult = z.infer<typeof CoverageResult>;
-
-const Counts = z.record(z.string(), z.number().int());
-
-/** The real preprocessing report (scripts/prepare_data.py → prep-report.json). */
-export const DataQualityReport = z.object({
-  rawRecords: z.number().int(),
-  rawBySource: Counts,
-  droppedMissingDate: z.number().int(),
-  urlDuplicatesMerged: z.number().int(),
-  bodyHashDuplicatesRemoved: z.number().int(),
-  uniqueArticles: z.number().int(),
-  uniqueBySource: Counts,
-  emptyBodyArticles: z.number().int(),
-  dateRangeUtc: z.tuple([IsoDateTime, IsoDateTime]),
-  months: z.number().int(),
-  articlesWithCompanies: z.number().int(),
-  articlesAliasTagged: z.number().int(),
-  aliasLinksAdded: z.number().int(),
-  aliasDictionarySize: z.number().int(),
-  aliasStoplist: z.array(z.string()),
-  companyLinksByMatchLevel: Counts,
-  distinctCompanies: z.number().int(),
-  almalBodyStatus: Counts,
-  almalQualityFlags: Counts,
-  sessionRule: z.string(),
-  rightsNote: z.string(),
-  generatedAtUtc: IsoDateTime,
-});
-export type DataQualityReport = z.infer<typeof DataQualityReport>;
-
-// ── daily risk ranking (REAL, from the risk API) ─────────────────────────────
+// ── daily volatility ranking (REAL, from the risk API) ─────────────────────────────
 export const RiskLight = z.enum(["red", "yellow", "green"]);
 export type RiskLight = z.infer<typeof RiskLight>;
 
@@ -571,13 +127,14 @@ export const RiskRow = z.object({
   /** Known only once the horizon has passed; null before that. */
   actualRank: z.number().int().nullable(),
   largestFall: z.number().nullable(),
+  score: z.number().nullable().optional(),
 });
 export type RiskRow = z.infer<typeof RiskRow>;
 
 export const RiskDay = z.object({ date: IsoDate, rows: z.array(RiskRow) });
 export type RiskDay = z.infer<typeof RiskDay>;
 
-/** Why each company has its risk rank on one day. Pushes add up exactly to `fromAverage`. */
+/** Why each company has its volatility rank on one day. Pushes add up exactly to `fromAverage`. */
 export const RiskExplanation = z.object({
   date: IsoDate,
   groups: z.array(z.object({ id: z.string(), label: z.string(), share: z.number() })),
@@ -788,7 +345,12 @@ export type AblationArm = z.infer<typeof AblationArm>;
 export const NewsValue = z.object({
   blocks: NewsBlocks,
   research: NewsResearch,
-  llmResidual: z.array(z.object({ sessions: z.number().int(), test: z.string(), difference: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable(), p: z.number().nullable(), nA: z.number().int(), nB: z.number().int() })),
+  llmResidual: z.array(z.object({ sessions: z.number().int(), test: z.string(), difference: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable(), p: z.number().nullable(), nA: z.number().int(), nB: z.number().int(), holmP: z.number().nullable().default(null) })),
+  /** The planned LLM residual check (v3): how many tests, the smallest corrected p-value, and f(JAIS) beyond the rank baseline. */
+  llmResidualSummary: z.object({
+    tests: z.number().int(), smallestHolmP: z.number(), approvedArticles: z.number().int(), eventDays: z.number().int(),
+    beyondRank: z.array(z.object({ sessions: z.number().int(), r2: z.number(), low: z.number(), high: z.number() })),
+  }).nullable().default(null),
   ablation: z.object({
     rule: z.string(),
     runs: z.array(z.object({ key: z.string(), label: z.string(), chosen: z.string(), passing: z.array(z.string()), randomNdcgAt3: z.number(), newsCoverage: z.number(), development: z.array(AblationArm), finalTest: z.array(AblationArm) })),
@@ -928,9 +490,7 @@ export type FeedPage = z.infer<typeof FeedPage>;
 
 export type FeedQuery = { q?: string; company?: string; sentiment?: string; source?: string; from?: string; to?: string; flagged?: boolean; held?: boolean; decision?: string; page?: number; pageSize?: number };
 
-
 // ── POC companies (/v1/poc-companies): real names, prices, ranks and Laya tone ──
-
 
 export const PocCompany = z.object({
   ticker: Ticker,
@@ -995,3 +555,165 @@ export const PocDaily = z.object({
   ),
 });
 export type PocDaily = z.infer<typeof PocDaily>;
+
+// ── Data & universe: live counts from the project database ──────────────────
+const DataSpan = z.object({ rows: z.number().int(), first: IsoDate.nullable(), last: IsoDate.nullable() });
+export const DataSummary = z.object({
+  securities: z.number().int(),
+  securitiesWithPrices: z.number().int(),
+  prices: DataSpan,
+  indices: z.array(DataSpan.extend({ name: z.string() })),
+  news: DataSpan,
+  newsBySource: z.array(DataSpan.extend({ name: z.string() })),
+  indexPeriods: z.number().int(),
+  poc: z.object({
+    companies: z.number().int(), prices: DataSpan, articles: DataSpan, articleCompanyLinks: z.number().int(),
+    llmArticles: z.number().int().nullable(), llmApprovedArticles: z.number().int().nullable(),
+  }),
+});
+export type DataSummary = z.infer<typeof DataSummary>;
+
+// ── Data & universe: index membership and news coverage, live from PostgreSQL ──
+export const DataUniverse = z.object({
+  periods: z.array(
+    z.object({
+      name: z.string(),
+      index: z.string(),
+      first: z.string(),
+      last: z.string(),
+      statedCount: z.number().int().nullable(),
+      members: z.array(z.object({ companyId: z.string(), ticker: z.string(), hasPrices: z.boolean() })),
+    }),
+  ),
+  securities: z.array(z.object({ companyId: z.string(), ticker: z.string(), name: z.string().nullable() })),
+});
+export type DataUniverse = z.infer<typeof DataUniverse>;
+
+export const NewsCoverage = z.object({
+  months: z.array(z.string()),
+  bySource: z.array(z.object({ name: z.string(), counts: z.array(z.number().int()) })),
+  byCompany: z.array(
+    z.object({ companyId: z.string(), ticker: z.string(), name: z.string().nullable(), counts: z.array(z.number().int()), total: z.number().int() }),
+  ),
+  links: z.object({
+    articles: z.number().int(),
+    linkedArticles: z.number().int(),
+    companies: z.number().int(),
+    links: z.number().int(),
+    methods: z.array(z.object({ method: z.string().nullable(), links: z.number().int() })),
+  }),
+  records: z.object({ sourceRecords: z.number().int(), articles: z.number().int(), withRejectionReasons: z.number().int() }),
+});
+export type NewsCoverage = z.infer<typeof NewsCoverage>;
+
+// ── Naive baseline (/v1/baseline): a reference rule, not a model ────────────
+const BaselineMetric = z.object({
+  baseline: z.number(), price: z.number(), random: z.number(), difference: z.number(), low: z.number(), high: z.number(),
+  daysBetter: z.number(), daysSame: z.number(), daysWorse: z.number(),
+});
+export const Baseline = z.object({
+  rule: z.string(),
+  horizonSessions: z.number().int(),
+  samples: z.number().int(),
+  periods: z.array(z.object({ key: z.string(), label: z.string(), first: IsoDate, last: IsoDate, dates: z.number().int(), metrics: z.record(z.string(), BaselineMetric) })),
+  methods: z.array(z.object({ key: z.string(), label: z.string(), block: z.number().int(), wrap: z.boolean() })),
+  sensitivity: z.array(
+    z.object({
+      comparison: z.string(), label: z.string(), period: z.string(), periodLabel: z.string(), days: z.number().int(), mean: z.number(),
+      intervals: z.record(z.string(), z.tuple([z.number(), z.number()])),
+    }),
+  ),
+});
+export type Baseline = z.infer<typeof Baseline>;
+
+// ── four models: catalogue, ranking history, weekly actual volatility ────────
+export const ModelKeySchema = z.enum(["price", "sentiment", "analysis", "newsOnly"]);
+export const PeriodKey = z.enum(["development", "final_test"]);
+export type PeriodKey = z.infer<typeof PeriodKey>;
+export const ModelEntry = z.object({
+  key: ModelKeySchema,
+  runLabel: z.string(),
+  dates: z.array(IsoDate),
+  periods: z.array(z.object({ key: PeriodKey, first: IsoDate, last: IsoDate, dates: z.number().int() })),
+});
+export type ModelEntry = z.infer<typeof ModelEntry>;
+export const ModelCatalogue = z.object({
+  studyStart: IsoDate,
+  studyEnd: IsoDate,
+  horizonSessions: z.number().int(),
+  models: z.array(ModelEntry),
+  sharedDates: z.array(IsoDate),
+});
+export type ModelCatalogue = z.infer<typeof ModelCatalogue>;
+export const ModelHistory = z.object({
+  model: ModelKeySchema,
+  tickers: z.array(Ticker),
+  days: z.array(z.object({
+    date: IsoDate,
+    period: PeriodKey.nullable(),
+    ranks: z.array(z.number().int()),
+    scores: z.array(z.number()),
+    actual: z.array(z.number().int().nullable()),
+  })),
+});
+export type ModelHistory = z.infer<typeof ModelHistory>;
+export const WeeklyVolatility = z.object({
+  tickers: z.array(Ticker),
+  weeks: z.array(z.object({ start: IsoDate, end: IsoDate, sessions: z.number().int() })),
+  values: z.array(z.array(z.number().nullable())),
+  minReturns: z.number().int(),
+});
+export type WeeklyVolatility = z.infer<typeof WeeklyVolatility>;
+
+// ── why did the rank change: exact Ridge parts between two prediction days ──
+const ChangeSide = z.object({
+  date: IsoDate,
+  rank: z.number().int(),
+  score: z.number(),
+  intercept: z.number(),
+  fit: z.number().int(),
+  trainedThrough: IsoDate,
+  trainDays: z.number().int(),
+});
+export const RankChange = z.object({
+  model: ModelKeySchema,
+  ticker: Ticker,
+  companies: z.number().int(),
+  before: ChangeSide,
+  after: ChangeSide,
+  refitted: z.boolean(),
+  scoreChange: z.number(),
+  inputTotal: z.number(),
+  weightTotal: z.number(),
+  interceptPart: z.number(),
+  residual: z.number(),
+  parts: z.array(z.object({
+    feature: z.string(),
+    label: z.string(),
+    group: z.string(),
+    kind: z.enum(["price", "news"]),
+    unit: z.string(),
+    inputFrom: z.number(),
+    inputTo: z.number(),
+    weightFrom: z.number(),
+    weightTo: z.number(),
+    inputPart: z.number(),
+    weightPart: z.number(),
+    total: z.number(),
+    valueFrom: z.number().nullable(),
+    valueTo: z.number().nullable(),
+    placeFrom: z.number().int().nullable(),
+    placeTo: z.number().int().nullable(),
+  })),
+  groups: z.array(z.object({ kind: z.enum(["price", "news"]), inputPart: z.number(), weightPart: z.number(), total: z.number() })),
+  rank: z.object({
+    before: z.number().int(),
+    after: z.number().int(),
+    counterfactual: z.number().int(),
+    own: z.number().int(),
+    others: z.number().int(),
+    mainly: z.enum(["own", "others", "both", "none"]),
+  }),
+  summary: z.array(z.string()),
+});
+export type RankChange = z.infer<typeof RankChange>;

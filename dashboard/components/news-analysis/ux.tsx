@@ -43,7 +43,7 @@ export function PhaseTabs({ active }: { active: 1 | 2 | 3 }) {
 export function Findings({ children }: { children: React.ReactNode }) {
   return (
     <section aria-label="What we found" className="grid gap-3">
-      <h2 className="text-caption font-semibold tracking-wide text-muted-foreground uppercase">What we found</h2>
+      <h2 className="text-[15px] leading-6 font-semibold text-foreground">What we found</h2>
       <div className="grid gap-3 md:grid-cols-3">{children}</div>
     </section>
   );
@@ -68,7 +68,7 @@ export function Finding({ tone = "neutral", title, children }: { tone?: "neutral
 export const GLOSSARY = {
   ndcg: "NDCG@3 scores how well the top 3 of a ranking matches what really happened: 1.00 is perfect, and a random order scores about 0.35.",
   interval: "95% interval: the range the true value plausibly lies in. If it does not cross 0, the effect is unlikely to be chance alone.",
-  residual: "The model's error for one company and day: its predicted rank minus the actual rank. Above 0 means the company turned out riskier than the model said.",
+  residual: "The model's error for one company and day: its predicted rank minus the actual rank. Above 0 means the company turned out more volatile than the model said.",
   abnormal: "Compared with the company's own recent normal and with the other companies that day, so a market-wide move does not count.",
   correlation: "Correlation from −1 to +1: how much two things rise and fall together, here within each company over time. Not proof that one causes the other.",
   sameRank: "News and no-news days are compared only where the model gave the same predicted rank, so the comparison is fair.",
@@ -138,7 +138,7 @@ export function HeatTable({ caption, columns, rows, columnLabel, rowLabel }: {
 export function InShort({ items, note }: { items: React.ReactNode[]; note?: React.ReactNode }) {
   return (
     <section aria-label="In short" className="rounded-lg border border-border bg-surface-1 px-4 py-3.5">
-      <h2 className="text-caption font-semibold tracking-wide text-muted-foreground uppercase">In short</h2>
+      <h2 className="text-[15px] leading-6 font-semibold text-foreground">In short</h2>
       <ul className="mt-2 grid gap-1.5">
         {items.map((item, i) => (
           <li key={i} className="flex gap-2.5 text-dense text-foreground">

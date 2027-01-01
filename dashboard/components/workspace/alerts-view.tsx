@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import type { PocDaily } from "@/lib/data/schemas";
 import { int, session } from "@/lib/format";
 import { newId, useAlerts, useWatchlists, type AlertKind, type AlertRule, type Watchlist } from "@/lib/local-store";
+import { MODELS, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
 import { KIND_TEXT, hitsFor, sentence, type AlertHit } from "@/lib/watch";
 
@@ -34,7 +35,7 @@ function scopeTickers(scope: string, lists: Watchlist[], daily: PocDaily): Set<s
   return new Set(lists.find((l) => l.id === scope)?.tickers ?? []);
 }
 
-export function AlertsView({ daily }: { daily: PocDaily }) {
+export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey }) {
   const [rules, setRules] = useAlerts();
   const { lists } = useWatchlists();
   const update = (id: string, patch: Partial<AlertRule>) => setRules(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -49,7 +50,7 @@ export function AlertsView({ daily }: { daily: PocDaily }) {
             <h2 id="rules-title" className="text-[15px] leading-6 font-semibold text-foreground">
               Your rules <span className="num font-normal text-muted-foreground">({rules.length})</span>
             </h2>
-            <span className="text-caption text-muted-foreground">Checked on every session from {session(daily.dates[0])} to {session(last)}.</span>
+            <span className="text-caption text-muted-foreground">Checked on every session from {session(daily.dates[0])} to {session(last)}. Volatility rules use {MODELS[model].name}, on consecutive sessions that both have a prediction.</span>
           </div>
           {rules.length === 0 && (
             <div className="rounded-lg border border-border bg-surface-1">

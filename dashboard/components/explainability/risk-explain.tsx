@@ -2,11 +2,11 @@ import Link from "next/link";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { Legend, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
 import { Panel } from "@/components/data/panel";
-import { DateControls, pickDate } from "@/components/risk-ranking/date-controls";
 import { RiskLightTag } from "@/components/risk-ranking/risk-light";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BusinessView, RankingCheck } from "@/components/explainability/business-view";
+import { RankChange } from "@/components/explainability/rank-change";
 import { getRiskDay, getRiskExplanation, getRiskScorecard, getRiskSummary } from "@/lib/data";
 import type { ExplainedModel, RiskExplanation, RiskLight } from "@/lib/data";
 import { DASH, egp, int, num, pct, session } from "@/lib/format";
@@ -21,9 +21,9 @@ const CALMER = "var(--div-pos)";
 const pts = (v: number) => num(v * 100, 1, true);
 
 const VERDICT: Record<RiskLight, string> = {
-  red: "High risk. Expect wider price swings than most peers over the next 20 sessions, in either direction.",
-  yellow: "Medium risk. Expect price swings close to the peer average over the next 20 sessions.",
-  green: "Low risk. Expect smaller price swings than most peers over the next 20 sessions. It can still fall.",
+  red: "High expected volatility. Expect wider price swings than most peers over the next 20 sessions, in either direction.",
+  yellow: "Medium expected volatility. Expect price swings close to the peer average over the next 20 sessions.",
+  green: "Low expected volatility. Expect smaller price swings than most peers over the next 20 sessions. It can still fall.",
 };
 
 type Unit = RiskExplanation["features"][number]["unit"];
@@ -41,7 +41,20 @@ const standing = (place: number | null, total: number) => (place == null ? DASH 
 const INPUTS: Record<ExplainedModel, string> = {
   price: "The model uses prices and trading only, no news.",
   sentiment: "The model uses prices and trading plus six measures of the tone of the news, from Laya.",
+  analysis: "The model uses prices and trading plus six measures of news tone from Laya and four measures of the news events the JAIS LLM found in approved articles.",
+  newsOnly: "The model uses no prices: only six measures of news tone from Laya and four measures of the news events the JAIS LLM found in approved articles.",
 };
+
+/** Why the biggest factor matters, said in one clause after "… carries 40% of the model:". */
+const DRIVER: Record<string, string> = {
+  usual: "companies that have been volatile for months are expected to stay volatile",
+  recent: "the last week's price swings weigh most",
+  month: "the last month's price swings weigh most",
+  trading: "how heavily a company is traded weighs most",
+  news: "the tone of each company's news weighs most",
+  events: "what the news reports, and how much of it, weighs most",
+};
+const isNews = (group: string) => group === "news" || group === "events";
 
 const groupPush = (c: Company, ex: RiskExplanation, group: string) => {
   const ids = new Set(ex.features.filter((f) => f.group === group).map((f) => f.id));
@@ -51,20 +64,22 @@ const groupPush = (c: Company, ex: RiskExplanation, group: string) => {
 const directionLegend = (
   <Legend
     items={[
-      { key: "up", label: "Raises the risk score", marker: <SwatchKey color={RISKIER} /> },
-      { key: "down", label: "Lowers the risk score", marker: <SwatchKey color={CALMER} /> },
+      { key: "up", label: "Raises the volatility score", marker: <SwatchKey color={RISKIER} /> },
+      { key: "down", label: "Lowers the volatility score", marker: <SwatchKey color={CALMER} /> },
     ]}
   />
 );
 
-/** Explains the real price model or price + sentiment model. It is linear, so every push is exact, not estimated. */
-export async function RiskExplain({ model = "price", date, ticker, metric = DEFAULT_METRIC }: { model?: ExplainedModel; date?: string; ticker?: string; metric?: MetricId }) {
-  const [summary, card] = await Promise.all([getRiskSummary(model), getRiskScorecard(model)]);
+/** Explains any of the four real models. Each is linear, so every push is exact, not estimated. */
+export type ChangeOptions = { from: string | null; fromDates: string[]; fromMoved: string | null; defaultFrom: boolean; query: string };
+
+/** `date` is already one of the model's prediction days (resolved by the shared context). */
+export async function RiskExplain({ model = "price", date, ticker, metric = DEFAULT_METRIC, change }: { model?: ExplainedModel; date: string; ticker?: string; metric?: MetricId; change: ChangeOptions }) {
+  const current = date;
+  const [summary, card, result, day] = await Promise.all([getRiskSummary(model), getRiskScorecard(model), getRiskExplanation(current, model), getRiskDay(current)]);
   const scorecard = card.ok ? card.data : null;
   if (!summary.ok) return <RiskUnavailable problem={summary.problem} />;
   const { dates } = summary.data;
-  const { index, current } = pickDate(date, dates);
-  const [result, day] = await Promise.all([getRiskExplanation(current, model), getRiskDay(current)]);
   // Prices and outcomes are the same whichever model ranked the day.
   const dayRows = day.ok ? day.data.rows : [];
   if (!result.ok) return <RiskUnavailable problem={result.problem} />;
@@ -79,17 +94,15 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
   const feature = new Map(ex.features.map((f) => [f.id, f]));
   const view = MODEL_PARAM[model];
   const mp = metricParam(metric);
-  const keep: Record<string, string> = { ...(view ? { view } : {}), ticker: company.ticker, ...mp };
   const rankingHref = `/risk-ranking?${new URLSearchParams({ ...(view ? { model: view } : {}), date: current, ...mp })}`;
 
   return (
     <div className="grid grid-cols-12 gap-6">
       <div className="col-span-12 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p className="text-body text-text-2">
-          Explaining the {MODELS[model].label.toLowerCase()}&rsquo;s ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
+          Explaining {MODELS[model].name}&rsquo;s ranking of <span className="font-semibold text-foreground">{session(current)}</span>.{" "}
           <Link href={rankingHref} className="font-medium text-link hover:underline">See the full ranking</Link>
         </p>
-        <DateControls path="/explainability" dates={dates} index={index} keep={keep} />
       </div>
 
       <BusinessView ticker={company.ticker} rank={company.rank} total={ex.companies.length} light={company.light}
@@ -101,9 +114,9 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         id="why"
         className="col-span-12 scroll-mt-20"
         title={`Why ${company.ticker} ranks ${company.rank} of ${ex.companies.length}: the reasons in plain words`}
-        description="What the model saw on this day, compared with the other companies, and how much each factor moved the risk score."
+        description="What the model saw on this day, compared with the other companies, and how much each factor moved the volatility score."
         provenance={result.provenance}
-        footnote={`Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the risk scale.${model === "sentiment" ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""} This is not investment advice.`}
+        footnote={`${MODELS[model].inputs.includes("prices") ? "Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. " : ""}Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the volatility score scale.${MODELS[model].inputs.includes("tone") ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""}${MODELS[model].inputs.includes("events") ? " News events: events the JAIS LLM found in articles the Evaluation Layer approved, over the last 20 sessions; pending means proposed, announced or approved but not yet done." : ""} This is not investment advice.`}
       >
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
           <RiskLightTag light={company.light} />
@@ -119,10 +132,10 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
                 <p className="mt-1 text-dense text-text-2">{n.evidence}</p>
                 <p className="mt-2 text-dense text-muted-foreground">
                   {Math.abs(push) < 0.0005 ? (
-                    "No effect on the risk score"
+                    "No effect on the volatility score"
                   ) : (
                     <>
-                      {push > 0 ? "Raises" : "Lowers"} the risk score by <span className="num font-semibold text-foreground">{num(Math.abs(push) * 100, 1)} points</span>
+                      {push > 0 ? "Raises" : "Lowers"} the volatility score by <span className="num font-semibold text-foreground">{num(Math.abs(push) * 100, 1)} points</span>
                     </>
                   )}
                 </p>
@@ -131,10 +144,12 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         </ul>
       </Panel>
 
+      <RankChange model={model} ticker={company.ticker} to={current} groups={ex.groups} {...change} />
+
       <ChartPanel
         id="breakdown"
         className="col-span-12 lg:col-span-7"
-        title={`How the risk score of ${company.ticker} adds up`}
+        title={`How the volatility score of ${company.ticker} adds up`}
         description={`${company.ticker} scores ${num(Math.abs(company.fromAverage) * 100, 1)} points ${company.fromAverage >= 0 ? "above" : "below"} that day's average company. The biggest part comes from "${main.label}" (${pts(main.push)}).`}
         provenance={result.provenance}
         legend={directionLegend}
@@ -154,7 +169,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         id="drivers"
         className="col-span-12 lg:col-span-5"
         title="What drives the model overall"
-        description={`${top.label} carries ${pct(top.share, 0)} of the model: companies that have been volatile for months are expected to stay volatile.`}
+        description={`${top.label} carries ${pct(top.share, 0)} of the model: ${DRIVER[top.id] ?? "it weighs most"}.`}
         provenance={result.provenance}
         table={
           <DataTable
@@ -173,7 +188,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
                 <span className="num font-semibold text-foreground">{pct(g.share, 0)}</span>
               </div>
               <div className="h-3">
-                <div className="h-full rounded-r-[4px]" style={{ width: `${(g.share / top.share) * 100}%`, background: g.id === "news" ? "var(--series-news)" : "var(--series-price)" }} />
+                <div className="h-full rounded-r-[4px]" style={{ width: `${(g.share / top.share) * 100}%`, background: isNews(g.id) ? "var(--series-news)" : "var(--series-price)" }} />
               </div>
               <p className="mt-1 text-caption text-muted-foreground">{MEANING[g.id]}</p>
             </li>
@@ -185,7 +200,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         id="all-companies"
         className="col-span-12"
         title="All companies on this day"
-        description="How many points each factor added to or took off the risk score, compared with the average company. Choose a company to see its detail above."
+        description="How many points each factor added to or took off the volatility score, compared with the average company. Choose a company to see its detail above."
         provenance={result.provenance}
       >
         <AllCompanies ex={ex} selected={company.ticker} view={view} metric={metric} />
@@ -200,6 +215,7 @@ const MEANING: Record<string, string> = {
   month: "Daily volatility, downside volatility and the largest one-day move over 10 to 20 sessions",
   trading: "Average daily trading value (EGP) over 20 sessions",
   news: "Tone of the day's articles from Laya: net tone, negative probability, number of articles, disagreement, change and surprise",
+  events: "Events the JAIS LLM found in approved articles over the last 20 sessions: how many, how many still pending, how many strongly negative, and their tone",
 };
 
 /** Bar from a centre line: right = riskier, left = calmer. */
@@ -280,7 +296,7 @@ function AllCompanies({ ex, selected, view, metric }: { ex: RiskExplanation; sel
           <tr>
             <th scope="col" className={th}>Rank</th>
             <th scope="col" className={th}>Company</th>
-            <th scope="col" className={th}>Risk</th>
+            <th scope="col" className={th}>Volatility group</th>
             {ex.groups.map((g) => <th key={g.id} scope="col" className="px-3 py-2 align-bottom text-caption font-medium text-muted-foreground">{g.label}</th>)}
             <th scope="col" className={`${th} text-right`}>Total</th>
           </tr>
@@ -291,7 +307,7 @@ function AllCompanies({ ex, selected, view, metric }: { ex: RiskExplanation; sel
               <td className="num px-3 py-2 font-semibold text-foreground">{c.rank}</td>
               <th scope="row" className="px-3 py-2 text-left">
                 <Link
-                  href={`/explainability?${new URLSearchParams({ ...(view ? { view } : {}), date: ex.date, ticker: c.ticker, ...metricParam(metric) })}#business`}
+                  href={`/explainability?${new URLSearchParams({ ...(view ? { model: view } : {}), date: ex.date, company: c.ticker, ...metricParam(metric) })}#business`}
                   aria-current={c.ticker === selected ? "true" : undefined}
                   className="font-semibold text-link hover:underline"
                 >

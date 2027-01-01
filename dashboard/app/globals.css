@@ -51,6 +51,15 @@
   --series-news: #4652e0;
   --series-price: #b86a1c;
   --series-bench: #8a8aa0;
+  /* one colour per model (A, B, C, D), validated on the adjacent pair list; always shown with its letter and label */
+  --model-a: #c0560f;
+  --model-b: #4652e0;
+  --model-c: #00918a;
+  --model-d: #c29400;
+  /* compared companies (1, 2, 3): hues no model uses, validated as a set; always with a line style and a label */
+  --co-1: #7a3fe0;
+  --co-2: #c2337a;
+  --co-3: #4f8a10;
   --on-series: #ffffff; /* label ink inside a series fill */
   --div-neg: #d4553f;
   --div-mid: #efeff4;
@@ -125,6 +134,13 @@
   --series-news: #7c86ff;
   --series-price: #d9822b;
   --series-bench: #8a8aa0;
+  --model-a: #e8703a;
+  --model-b: #7c86ff;
+  --model-c: #2fa6a6;
+  --model-d: #c4951a;
+  --co-1: #a77bff;
+  --co-2: #e8609f;
+  --co-3: #74a52c;
   --on-series: #0e0e14;
   --div-neg: #e86a55;
   --div-mid: #383842;

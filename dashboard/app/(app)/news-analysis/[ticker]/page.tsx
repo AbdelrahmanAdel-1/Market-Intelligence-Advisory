@@ -51,7 +51,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
       </Link>
       <PageHeader
         title={<>{company.ticker} <span className="font-normal text-muted-foreground">· {name}</span></>}
-        description="Risk rank, news and events for one company on one timeline. The price model sets the rank; the news layer shows what was happening around it."
+        description="Volatility rank, news and events for one company on one timeline. The price model sets the rank; the news layer shows what was happening around it."
       />
       <nav aria-label="Other companies" className="mb-6 flex flex-wrap gap-1.5">
         {tickers.map((t) => (
@@ -64,7 +64,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
 
       <div className="grid gap-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiTile label="Latest risk rank" provenance={blocks.research} value={latest ? `#${latest.rank} of 15` : DASH} sub={latest ? `After the close of ${session(latest.date)}, for the next 20 sessions.` : undefined} />
+          <KpiTile label="Latest volatility rank" provenance={blocks.research} value={latest ? `#${latest.rank} of 15` : DASH} sub={latest ? `After the close of ${session(latest.date)}, for the next 20 sessions.` : undefined} />
           <KpiTile label="News coverage" provenance={blocks.pulse} value={`${int(profile.articles)} articles`} sub={`on ${int(profile.newsDays)} of ${int(days.length)} ranked days.`} />
           <KpiTile label="Negative articles" provenance={blocks.pulse} value={pct(profile.negativeShare, 0)} sub="Share of this company's articles that Laya read as negative." />
           <KpiTile label="Pending developments" provenance={blocks.events} value={int(profile.pendingEvents)} sub={`${int(profile.events)} events extracted, ${int(profile.riskSignals)} flagged as risk signals.`} />
@@ -72,8 +72,8 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
 
         <ChartPanel
           id="timeline"
-          title="Risk rank and news sentiment"
-          description="Top: the price model's risk rank and what actually happened. Bottom: Laya's net sentiment on days with news."
+          title="Volatility rank and news sentiment"
+          description="Top: the price model's volatility rank and what actually happened. Bottom: Laya's net sentiment on days with news."
           provenance={blocks.pulse}
           table={<DataTable caption="Daily rank and sentiment" head={["Session", "Predicted rank", "Actual rank", "Articles", "Net sentiment"]}
             rows={[...days].reverse().map((d) => [date(d.date), `#${d.rank}`, d.actualRank == null ? DASH : `#${d.actualRank}`, d.articles ? int(d.articles) : DASH, num(d.netSentiment, 2, true)])} />}
@@ -115,14 +115,14 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
 function CalmWatch({ profile, provenance }: { profile: NewsCompany["profile"]; provenance: Provenance }) {
   const { calmNewsDays, calmNewsNextDayRiskiest3: withNews, calmQuietNextDayRiskiest3: quiet } = profile;
   return (
-    <Panel id="calm-watch" title="When the model says calm but there is news" description="Days the price model ranked this company 8th to 15th (calm). How often it was among the 3 riskiest the next session, with and without news that day." provenance={provenance}
-      footnote="Across all 15 companies, news on a calm-ranked day meant about half a place more next-session risk than the model said. Per company the counts are small, so read this as context, not a forecast.">
+    <Panel id="calm-watch" title="When the model says calm but there is news" description="Days the price model ranked this company 8th to 15th (calm). How often it was among the 3 most volatile the next session, with and without news that day." provenance={provenance}
+      footnote="Across all 15 companies, news on a calm-ranked day meant about half a place higher in the next session's volatility ranking than the model said. Per company the counts are small, so read this as context, not a forecast.">
       {calmNewsDays === 0 ? (
         <p className="text-dense text-muted-foreground">The model never ranked this company calm on a day with news, so there is nothing to compare.</p>
       ) : (
         <dl className="grid gap-4 sm:grid-cols-3">
           <div><dt className="text-caption text-muted-foreground">Calm-ranked days with news</dt><dd className="num text-[20px] font-semibold text-foreground">{int(calmNewsDays)}</dd></div>
-          <div><dt className="text-caption text-muted-foreground">Next session among the 3 riskiest, with news</dt><dd className="num text-[20px] font-semibold text-foreground">{pct(withNews, 0)}</dd></div>
+          <div><dt className="text-caption text-muted-foreground">Next session among the 3 most volatile, with news</dt><dd className="num text-[20px] font-semibold text-foreground">{pct(withNews, 0)}</dd></div>
           <div><dt className="text-caption text-muted-foreground">Same, on calm days without news</dt><dd className="num text-[20px] font-semibold text-foreground">{pct(quiet, 0)}</dd></div>
         </dl>
       )}

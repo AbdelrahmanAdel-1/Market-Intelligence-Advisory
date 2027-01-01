@@ -4,30 +4,42 @@ import { PageHeader } from "@/components/data/page-header";
 import { PanelSkeleton } from "@/components/data/states";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { AlertsView } from "@/components/workspace/alerts-view";
-import { getPocDaily } from "@/lib/data";
+import { ContextBar } from "@/components/context/context-bar";
+import { getModelHistory, getPocDaily } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
+import { resolveContext, type SearchParams } from "@/lib/model-context";
+import { withModelRanks } from "@/lib/watch";
 
 export const metadata: Metadata = { title: "Alerts" };
 
 const REAL: Provenance = {
   kind: "real",
-  note: "Rules are checked against the real daily data of the 15 POC companies (risk ranks and Laya news tone), replayed over the POC year. Rules are stored in this browser.",
+  note: "Rules are checked against the real daily data of the 15 POC companies (volatility ranks and Laya news tone), replayed over the POC year. Rules are stored in this browser.",
   sources: ["PostgreSQL: model_runs, predictions", "Laya output"],
 };
 
-export default function AlertsPage() {
+export default function AlertsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Alerts" description="Rules that flag risk changes and news for the companies you follow, and every time they would have fired during the POC year." provenance={REAL} />
+      <PageHeader title="Alerts" description="Rules that flag volatility rank changes and news for the companies you follow, and every time they would have fired during the POC year." provenance={REAL} />
       <Suspense fallback={<PanelSkeleton height={360} />}>
-        <Alerts />
+        <Alerts searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Alerts() {
-  const result = await getPocDaily();
+async function Alerts({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
+  const ctx = await resolveContext(params);
+  if (!ctx.ok) return <RiskUnavailable problem={ctx.problem} />;
+  const [result, history] = await Promise.all([getPocDaily(), getModelHistory(ctx.model)]);
   if (!result.ok) return <RiskUnavailable problem={result.problem} />;
-  return <AlertsView daily={result.data} />;
+  if (!history.ok) return <RiskUnavailable problem={history.problem} />;
+  return (
+    <>
+      <ContextBar ctx={ctx} path="/alerts" params={params} showDate={false} />
+      <AlertsView daily={withModelRanks(result.data, history.data)} model={ctx.model} />
+    </>
+  );
 }

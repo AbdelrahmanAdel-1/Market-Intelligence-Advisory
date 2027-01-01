@@ -56,9 +56,18 @@ def past_features(returns: pd.DataFrame, high_low: pd.DataFrame, value: pd.DataF
     return features
 
 
+def trailing_volatility(returns: pd.DataFrame, horizon: int = HORIZON) -> pd.DataFrame:
+    """Std of the last ``horizon`` daily returns up to and including t (returns t-horizon+1 ... t).
+
+    Known at the close of t. The target below is this same quantity, read ``horizon + 1`` sessions
+    later, so a ranking by it is the naive "recent volatility persists" baseline.
+    """
+    return returns.rolling(horizon).std()
+
+
 def future_volatility(returns: pd.DataFrame, horizon: int = HORIZON) -> pd.DataFrame:
     """Std of the ``horizon`` daily returns after entry at t+1 (returns t+2 ... t+1+horizon)."""
-    return returns.rolling(horizon).std().shift(-(horizon + 1))
+    return trailing_volatility(returns, horizon).shift(-(horizon + 1))
 
 
 def future_drawdown(returns: pd.DataFrame, horizon: int = HORIZON) -> pd.DataFrame:
@@ -108,7 +117,8 @@ def build_frame(horizon: int = HORIZON, last_date: str | None = None) -> tuple[p
     raw = {f: read_field(qlib_dir, names, f, last) for f in ("high", "low", "close", "volume")}
     features = past_features(returns, np.log(raw["high"] / raw["low"]), raw["close"] * raw["volume"])
     dates = returns.index[returns.index >= panel["trade_date"].min()]
-    frame = to_long({**features, "future_vol": future_volatility(returns, horizon),
+    frame = to_long({**features, "trailing_vol": trailing_volatility(returns, horizon),
+                     "future_vol": future_volatility(returns, horizon),
                      "future_drawdown": future_drawdown(returns, horizon)}, dates)
     return frame.dropna(subset=["future_vol"]).reset_index(drop=True), list(features)
 

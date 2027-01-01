@@ -2,13 +2,17 @@ import { ShieldCheck, TriangleAlert, Waves, type LucideIcon } from "lucide-react
 import type { RiskLight } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils";
 
+/**
+ * The three volatility groups, on the app's one sequential scale (stronger colour = more volatility expected),
+ * never green / red. The stored keys stay red / yellow / green; only the display changed.
+ */
 export const LIGHTS: Record<RiskLight, { label: string; meaning: string; icon: LucideIcon; className: string }> = {
-  red: { label: "High", meaning: "The 5 companies expected to swing the most", icon: TriangleAlert, className: "bg-neg-bg text-neg" },
-  yellow: { label: "Medium", meaning: "The 5 companies in the middle", icon: Waves, className: "bg-warn-bg text-warn" },
-  green: { label: "Low", meaning: "The 5 companies expected to be calmest", icon: ShieldCheck, className: "bg-pos-bg text-pos" },
+  red: { label: "High", meaning: "The 5 companies expected to move the most", icon: TriangleAlert, className: "bg-[var(--seq-5)] text-white dark:text-[#0e0e14]" },
+  yellow: { label: "Medium", meaning: "The 5 companies in the middle", icon: Waves, className: "bg-[var(--seq-3)] text-[#14163a] dark:text-white" },
+  green: { label: "Low", meaning: "The 5 companies expected to move the least", icon: ShieldCheck, className: "bg-[var(--seq-1)] text-foreground" },
 };
 
-/** Risk level as colour + icon + word, so it never depends on colour alone. */
+/** Volatility group as colour + icon + word, so it never depends on colour alone. */
 export function RiskLightTag({ light }: { light: RiskLight }) {
   const { label, icon: Icon, className } = LIGHTS[light];
   return (

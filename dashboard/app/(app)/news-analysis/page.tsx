@@ -16,7 +16,7 @@ import type { NewsAnalysis, Provenance } from "@/lib/data/schemas";
 import { date, int, monthShort, pct } from "@/lib/format";
 import { llmIsReal } from "@/lib/llm";
 
-export const metadata: Metadata = { title: "News analysis" };
+export const metadata: Metadata = { title: "News insights" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type View = "sentiment" | "events";
@@ -24,7 +24,7 @@ type View = "sentiment" | "events";
 export default function NewsAnalysisPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="News analysis" description="What the news says about the 15 companies, August 2021 to July 2022." />
+      <PageHeader title="News insights: what the news says" description="What the news says about the 15 companies, August 2021 to July 2022." />
       <PhaseTabs active={1} />
       <Suspense fallback={<PanelSkeleton height={720} />}>
         <Switchable searchParams={searchParams} />

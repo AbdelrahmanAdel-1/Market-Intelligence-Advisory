@@ -13,7 +13,7 @@ import { getGuardrails, getNewsFeed } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int } from "@/lib/format";
 
-export const metadata: Metadata = { title: "News" };
+export const metadata: Metadata = { title: "Articles" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -32,7 +32,7 @@ export default function NewsPage({ searchParams }: { searchParams: Promise<Searc
   return (
     <>
       <PageHeader
-        title="News"
+        title="Articles"
         description="Every article the POC uses: the 15 companies, one year, with Laya's sentiment and the guardrail check. Titles and short excerpts only, with a link to the source."
         provenance={HEADER}
       />

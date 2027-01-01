@@ -8,7 +8,7 @@ import { Wordmark } from "@/components/brand/logo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { withContext } from "@/lib/context";
 import { cn } from "@/lib/utils";
-import { NAV_GROUPS, type NavItem, WORKSPACE_NAV, isActive } from "./nav";
+import { NAV_GROUPS, type NavItem, isActive } from "./nav";
 
 // ── collapsed state: a per-viewer convenience kept in localStorage ───────────
 const KEY = "mia.sidebar.collapsed";
@@ -91,24 +91,19 @@ function NavLink({ item, active, collapsed, search, onNavigate }: { item: NavIte
 
 function NavList({ collapsed, pathname, search, onNavigate }: { collapsed: boolean; pathname: string; search: URLSearchParams | null; onNavigate?: () => void }) {
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4">
-      {NAV_GROUPS.map((group) => (
-        <div key={group.label} className="flex flex-col gap-0.5">
-          {collapsed ? (
+    <nav aria-label="Main" className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
+      {NAV_GROUPS.map((group, i) => (
+        <div key={group.label ?? `group-${i}`} className="flex flex-col gap-0.5">
+          {group.label && (collapsed ? (
             <div aria-hidden className="mx-auto mb-1 h-px w-6 bg-border" />
           ) : (
             <div className="px-2.5 pb-1.5 text-[12px] font-medium text-subtle">{group.label}</div>
-          )}
+          ))}
           {group.items.map((item) => (
-            <NavLink key={item.href} item={item} active={isActive(pathname, item.href)} collapsed={collapsed} search={search} onNavigate={onNavigate} />
+            <NavLink key={item.href} item={item} active={isActive(pathname, item)} collapsed={collapsed} search={search} onNavigate={onNavigate} />
           ))}
         </div>
       ))}
-      <div className="mt-auto flex flex-col gap-0.5 border-t border-border pt-4">
-        {WORKSPACE_NAV.map((item) => (
-          <NavLink key={item.href} item={item} active={isActive(pathname, item.href)} collapsed={collapsed} search={search} onNavigate={onNavigate} />
-        ))}
-      </div>
     </nav>
   );
 }
@@ -119,7 +114,7 @@ function NavListWithParams(props: { collapsed: boolean; onNavigate?: () => void 
   return <NavList {...props} pathname={pathname} search={search} />;
 }
 
-/** Nav that keeps the URL context (?asof, model, k, period) when switching pages. */
+/** Nav that keeps the URL context (?model, date, company, metric) when switching pages. */
 export function SidebarNav(props: { collapsed: boolean; onNavigate?: () => void }) {
   return (
     <Suspense fallback={<NavList {...props} pathname="" search={null} />}>

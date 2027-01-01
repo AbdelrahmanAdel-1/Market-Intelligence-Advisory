@@ -92,9 +92,9 @@ def test_ablation_arm_labels():
     from egx_mi.models.news_analysis import arm_added
 
     assert arm_added("M0", []) is None
-    assert arm_added("M1_fixed", []) == "Net sentiment"  # older summaries list no features
-    assert arm_added("M3_fixed", ["net_sentiment", "negative_sentiment", "news_intensity"]) == "News intensity"
-    assert arm_added("X1_fixed", ["news_intensity", "news_x_quiet"]) == "Only: News intensity, News on calm companies"
+    assert arm_added("M1_fixed", []) == "Net tone"  # older summaries list no features
+    assert arm_added("M3_fixed", ["net_sentiment", "negative_sentiment", "news_intensity"]) == "Number of articles"
+    assert arm_added("X1_fixed", ["news_intensity", "news_x_quiet"]) == "Only: Number of articles, News on calm companies"
 
 
 def test_model_comparison():

@@ -160,9 +160,20 @@ npm run prepare-data      # needs data/raw/EGX_News_100MB_Sample.json inside das
 npm run dev               # http://localhost:3100
 ```
 
-Model results reach the dashboard through PostgreSQL (`model_runs` + `predictions`), never
-by reading files from `data/` directly. Until a page is wired to real results, it shows
-generated numbers tagged *Illustrative*.
+**One command for the whole app** (database, API and production dashboard), once setup and
+data loading are done:
+
+```powershell
+.\scripts\start_app.ps1             # add -SkipBuild to reuse the last production build
+.\scripts\stop_app.ps1              # stops the API and dashboard; the database keeps running
+```
+
+It starts the `db` container and waits until it is healthy. It then starts the API on
+http://localhost:8000 and the production dashboard on http://localhost:3100. Logs and process
+ids are in `.run/`, which git ignores.
+
+Model results reach the dashboard through the API, which reads PostgreSQL and the saved
+research outputs. The dashboard never reads files from `data/` directly.
 
 ## Reset the database
 

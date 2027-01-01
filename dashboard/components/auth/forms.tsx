@@ -1,13 +1,23 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { authClient } from "@/lib/auth/client";
+import { oauthError } from "@/lib/auth/oauth-errors";
 import { fieldErrors, signInSchema, signUpSchema, type FieldErrors } from "@/lib/auth/rules";
 import { GoogleButton } from "./google-button";
 import { Divider, Field, FormAlert, PasswordField, SubmitButton } from "./parts";
 
-type Props = { googleEnabled: boolean; initialError?: string };
+type Props = { googleEnabled: boolean };
+
+/**
+ * The ?error= code Google sign-in leaves on the address, read in the browser. The form is part of the page's
+ * static shell (no request data on the server), so it is never streamed in twice.
+ */
+const noop = () => () => {};
+function useUrlError(): string {
+  return useSyncExternalStore(noop, () => oauthError(new URLSearchParams(window.location.search).get("error") ?? undefined), () => "");
+}
 
 const linkCls = "font-semibold text-[#9AA2FF] underline-offset-2 hover:text-[#B8BEFF] hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C86FF]";
 
@@ -21,9 +31,11 @@ function serverMessage(status: number | undefined, fallback: string) {
   return fallback;
 }
 
-export function SignInForm({ googleEnabled, initialError = "" }: Props) {
+export function SignInForm({ googleEnabled }: Props) {
   const [errors, setErrors] = useState<FieldErrors<"email" | "password">>({});
-  const [alert, setAlert] = useState(initialError);
+  const urlError = useUrlError();
+  const [touched, setTouched] = useState(false);
+  const [alert, setAlert] = useState("");
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
@@ -33,6 +45,7 @@ export function SignInForm({ googleEnabled, initialError = "" }: Props) {
     const form = new FormData(e.currentTarget);
     const parsed = signInSchema.safeParse({ email: form.get("email"), password: form.get("password") });
     setAlert("");
+    setTouched(true);
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error));
       return;
@@ -52,7 +65,7 @@ export function SignInForm({ googleEnabled, initialError = "" }: Props) {
     <div className="grid gap-6">
       <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.02em] text-white">Sign in</h1>
       <form onSubmit={submit} noValidate className="grid gap-4" aria-describedby="signin-alert">
-        <div id="signin-alert"><FormAlert>{alert || undefined}</FormAlert></div>
+        <div id="signin-alert"><FormAlert>{alert || (touched ? "" : urlError) || undefined}</FormAlert></div>
         <Field id="email" label="Email" type="email" autoComplete="email" inputMode="email" spellCheck={false} placeholder="you@example.com" error={errors.email} autoFocus />
         <PasswordField id="password" label="Password" autoComplete="current-password" placeholder="Your password" error={errors.password} />
         <SubmitButton pending={pending} pendingText="Signing in…">Sign in</SubmitButton>
@@ -68,9 +81,11 @@ export function SignInForm({ googleEnabled, initialError = "" }: Props) {
 
 type SignUpField = "name" | "email" | "password" | "confirm";
 
-export function SignUpForm({ googleEnabled, initialError = "" }: Props) {
+export function SignUpForm({ googleEnabled }: Props) {
   const [errors, setErrors] = useState<FieldErrors<SignUpField>>({});
-  const [alert, setAlert] = useState(initialError);
+  const urlError = useUrlError();
+  const [touched, setTouched] = useState(false);
+  const [alert, setAlert] = useState("");
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
@@ -80,6 +95,7 @@ export function SignUpForm({ googleEnabled, initialError = "" }: Props) {
     const form = new FormData(e.currentTarget);
     const parsed = signUpSchema.safeParse({ name: form.get("name"), email: form.get("email"), password: form.get("password"), confirm: form.get("confirm") });
     setAlert("");
+    setTouched(true);
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error));
       return;
@@ -103,7 +119,7 @@ export function SignUpForm({ googleEnabled, initialError = "" }: Props) {
     <div className="grid gap-6">
       <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.02em] text-white">Create your account</h1>
       <form onSubmit={submit} noValidate className="grid gap-4" aria-describedby="signup-alert">
-        <div id="signup-alert"><FormAlert>{alert || undefined}</FormAlert></div>
+        <div id="signup-alert"><FormAlert>{alert || (touched ? "" : urlError) || undefined}</FormAlert></div>
         <Field id="name" label="Full name" autoComplete="name" placeholder="Your name" error={errors.name} autoFocus />
         <Field id="email" label="Email" type="email" autoComplete="email" inputMode="email" spellCheck={false} placeholder="you@example.com" error={errors.email} />
         <PasswordField id="password" label="Password" autoComplete="new-password" placeholder="At least 8 characters" error={errors.password} />

@@ -38,21 +38,22 @@ export function Sparkline({ values, className }: { values: number[]; className?:
 }
 
 /** One company on the list page: everything a first look needs, the rest one click away. */
-export function CompanyCard({ c }: { c: PocCompany }) {
+/** `query` carries the model and date context (for example "?model=b&date=…") to the company page. */
+export function CompanyCard({ c, query = "" }: { c: PocCompany; query?: string }) {
   return (
     <Link
-      href={`/companies/${c.ticker}`}
+      href={`/companies/${c.ticker}${query}`}
       className="group flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface-1 p-4 transition-colors hover:border-border-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             <span className="num text-[15px] font-semibold text-foreground">{c.ticker}</span>
             <span className="truncate text-caption text-muted-foreground">{c.industry}</span>
           </div>
           <div className="truncate text-dense text-text-2 group-hover:text-foreground">{c.nameEn}</div>
           {c.nameAr && (
-            <div dir="rtl" lang="ar" className="ar truncate text-caption text-subtle">
+            <div dir="rtl" lang="ar" className="ar truncate text-left text-caption text-subtle">
               {c.nameAr}
             </div>
           )}
@@ -72,7 +73,7 @@ export function CompanyCard({ c }: { c: PocCompany }) {
           <dd><Change value={c.yearChange} /></dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-caption text-muted-foreground">Risk rank</dt>
+          <dt className="text-caption text-muted-foreground">Volatility rank</dt>
           <dd className="num text-foreground">{c.riskRank == null ? DASH : `#${c.riskRank}`}<span className="text-muted-foreground"> of 15</span></dd>
         </div>
       </dl>
