@@ -92,11 +92,30 @@ Reread both files after any interruption and continue from the first unchecked s
   header on 13 pages and in Settings, same numbers in the Rankings table, Arabic-source label
 - [x] 4.9 back-translation pass: docs/arabic-review.md
 - [x] checks: pytest 1,654 / 3 skipped; ruff, tsc, eslint clean; production build OK; Playwright 127/127
-## Part 5: design audit
+## Part 5: design audit (in progress; details in docs/design-audit.md)
+- [x] 5.1 audit script dashboard/scripts/design-audit.mjs: production build, signed in, real data, 877 states (widths
+  360-2560, 1366x768, zoom 125/150/200 %, Dalil closed/min/default/max/full, sidebar open/collapsed, EN dark full
+  matrix, EN light, AR dark/light, Dalil open). Checks: sideways scroll, hidden under header/footer/Dalil, clipped,
+  overlapping, second scrollbar, unequal cards, tap targets, layout shift, console errors, axe WCAG 2.2 AA.
+  Screenshots outside git: D:/MIA-screenshots/ (before/, audit/).
+- [x] 5.2 round 1 (a9bd1cc): 44 px controls on touch widths, 24 px standalone links, primary buttons darkened to pass
+  AA contrast, sidebar width drawn by the server (CLS 0.13-0.68 -> 0), collapsed-sidebar links named, page dimmed
+  when Dalil covers it, Chart/Table switch 26 px and translated.
+  Found on the way (bugs, fixed): rare wrong-language text / hydration error when English and Arabic visitors load
+  pages at the same time (language kept in one shared variable); API "database not reachable" when about a dozen
+  page loads happen at once (over PostgreSQL's 100 connections): request connections now capped at 30 (async wait).
+- [ ] 5.3 round 2 audit, screenshots reviewed, remaining fixes
+- [ ] 5.4 scores before/after, both languages
 ## Part 6: bug hunt
 ## Part 7: final check
 
 ## Decisions (for review)
+- Part 5: tap targets are 44 px on widths up to 1024 px and on any coarse pointer, through one shared CSS rule
+  (globals.css) instead of per-component sizes; desktop keeps the compact 32-36 px controls (WCAG 2.5.8 AA needs 24).
+- Part 5: when Dalil's panel covers the page (tablets, or a wide panel at 1280 px), the page is dimmed instead of
+  reflowed; pushing would leave the page under 700 px.
+- Part 5: the API's database connections are capped at 30 for page requests and 10 for Dalil (PostgreSQL allows 100);
+  more requests wait up to 20 s for a slot.
 - 0.1: outside companies are recognised by ticker (3-5 letters; word-like tickers such as UNIT or SPIN only in capitals) and
   by full official name. Short forms the database does not hold (e.g. "Fawry") are not recognised; such a question goes to
   the language model and, if its company cannot be matched, gets the "not in our data" reply with the companies button.

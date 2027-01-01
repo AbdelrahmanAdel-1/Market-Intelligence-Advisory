@@ -20,12 +20,12 @@ test("old addresses still work", async ({ page }) => {
 test("a ranking row opens why the rank changed, and compare", async ({ page }) => {
   const done = watchErrors(page);
   await open(page, "/risk-ranking?model=b&date=2022-05-26");
-  await page.getByRole("link", { name: /Why did the rank of ABUK change\?/ }).first().click();
+  await page.getByRole("link", { name: "Why did the rank change? (ABUK)" }).first().click();
   await page.waitForURL(/explainability.*company=ABUK/);
   await expect(page.locator("#change")).toBeVisible();
 
   await open(page, "/risk-ranking?model=b&date=2022-05-26");
-  await page.getByRole("link", { name: "Compare ABUK with other companies" }).click();
+  await page.getByRole("link", { name: "Compare (ABUK)" }).click();
   await page.waitForURL(/companies\/compare/);
   await expect(page.locator("#differences-title")).toBeVisible();
   done();

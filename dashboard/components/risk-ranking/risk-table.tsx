@@ -67,9 +67,9 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, mode
                 <span className="font-medium text-foreground">{reasonIn(r.reason, locale)}</span>
                 <span className="block text-caption text-muted-foreground">{r.evidence}</span>
                 <span className="flex flex-wrap gap-x-3">
-                  <Link href={`${explain(r.ticker)}#why`} className="text-caption font-medium text-link hover:underline" aria-label={t("whyLabel", { ticker: r.ticker })}>{t("why")}</Link>
-                  <Link href={`${explain(r.ticker)}#change`} className="text-caption font-medium text-link hover:underline" aria-label={t("changeLabel", { ticker: r.ticker })}>{t("change")}</Link>
-                  <Link href={compare(r.ticker)} className="text-caption font-medium text-link hover:underline" aria-label={t("compareLabel", { ticker: r.ticker })}>{t("compare")}</Link>
+                  <Link href={`${explain(r.ticker)}#why`} className="relative text-caption font-medium text-link hover:underline">{t("why")}<span className="sr-only"> ({r.ticker})</span></Link>
+                  <Link href={`${explain(r.ticker)}#change`} className="relative text-caption font-medium text-link hover:underline">{t("change")}<span className="sr-only"> ({r.ticker})</span></Link>
+                  <Link href={compare(r.ticker)} className="relative text-caption font-medium text-link hover:underline">{t("compare")}<span className="sr-only"> ({r.ticker})</span></Link>
                 </span>
               </td>
               <td className={cn(td, "num text-end")}><bdi>{r.dailyMove20 == null ? DASH : `±${pct(r.dailyMove20)}`}</bdi></td>

@@ -834,22 +834,24 @@ tr[data-evidence-highlight] > * {
   scale: -1 1;
 }
 
-/* Everywhere: standalone links are at least 24 px tall (WCAG 2.5.8). */
-.tap { display: inline-flex; align-items: center; min-block-size: 24px; }
+/* Everywhere: every control and every standalone link is at least 24 px tall (WCAG 2.5.8). min-block-size has no
+   effect on inline boxes, so links inside running text keep the line height. `.tap` makes a plain text link a box. */
+.tap { display: inline-flex; align-items: center; }
+:is(a[href], button, [role="button"], summary):not([role="grid"] *, [data-tap-exempt]) { min-block-size: 24px; }
 
 /* Touch widths (phones and tablets, up to 1024 px) and any coarse pointer: every control is at least 44 px tall and
    wide, so a finger hits it reliably (Part 5 design audit). Standalone links opt in with the `tap` class; links in
    running text stay inline. */
 @media (max-width: 1024px), (pointer: coarse) {
-  :is(button, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), [role="tab"],
-    [role="radio"], [role="button"], summary, a.inline-flex):not([role="grid"] *, [data-tap-exempt]) {
+  :is(a[href], button, select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]),
+    [role="tab"], [role="radio"], [role="button"], summary):not([role="grid"] *, [data-tap-exempt]) {
     min-block-size: 44px;
   }
-  :is([data-slot="button"][data-size="icon"], [data-app-header] button, [role="radio"]) {
+  :is(button, [role="button"], [role="tab"], [role="radio"]):not([role="grid"] *, [data-tap-exempt]) {
     min-inline-size: 44px;
   }
   summary { display: flex; align-items: center; }
-  .tap { display: inline-flex; align-items: center; min-block-size: 44px; min-inline-size: 44px; }
+  .tap { min-inline-size: 44px; }
 }
 /* Dalil's side panel covers the page (tablets, or a wide panel): dim the page behind it. Clicks still reach the page. */
 html[data-dalil-cover] [data-dalil-shell]::after {

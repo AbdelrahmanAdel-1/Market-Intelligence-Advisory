@@ -461,11 +461,8 @@
     "news": "News, last 5 sessions",
     "actual": "Actual rank later",
     "fall": "Largest fall later",
-    "whyLabel": "Why {ticker} ranks here",
     "why": "Why here?",
-    "changeLabel": "Why did the rank of {ticker} change?",
     "change": "Why did the rank change?",
-    "compareLabel": "Compare {ticker} with other companies",
     "compare": "Compare",
     "emptyLater": "The last two columns are empty because {n} sessions have not passed yet in the data."
   },

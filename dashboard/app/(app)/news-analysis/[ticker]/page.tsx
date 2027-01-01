@@ -162,7 +162,7 @@ function ArticleList({ articles }: { articles: NewsCompany["articles"] }) {
               )}
             </div>
             {a.events.length > 0 && (
-              <ul className={cn("grid gap-2 border-s-2 ps-3", a.decision && a.decision !== "PASS" ? "border-dashed border-warn/60 opacity-80" : "border-border")}>
+              <ul className={cn("grid gap-2 border-s-2 ps-3", a.decision && a.decision !== "PASS" ? "border-dashed border-warn/60" : "border-border")}>
                 {a.events.map((e, i) => <li key={i}><EventLine event={e} hideEvidence={e.evidence.trim() === a.title.trim()} /></li>)}
               </ul>
             )}

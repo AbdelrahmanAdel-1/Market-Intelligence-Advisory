@@ -123,7 +123,9 @@ function inspect({ touch }) {
   // scrolls under them on purpose). Dalil as a full overlay (phones) covers the page by design.
   const where = (l) => {
     const r = l.getBoundingClientRect();
-    if (l.matches("[data-dalil-panel]") && r.width >= vw * 0.9) return "overlay";
+    // Dalil covering the page (phones, tablets, a wide panel at 1280 px) dims the page on purpose: reported as a design
+    // decision, not as hidden content.
+    if (l.matches("[data-dalil-panel]") && (r.width >= vw * 0.9 || document.documentElement.hasAttribute("data-dalil-cover"))) return "overlay";
     return r.top <= 1 && r.bottom < vh * 0.5 ? "top" : r.bottom >= vh - 1 && r.top > vh * 0.5 ? "bottom" : "side";
   };
   const hits = (el, allowed) => {
