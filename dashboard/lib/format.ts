@@ -4,6 +4,8 @@
  *  - Returns in %, differences between strategies in pp, small spreads in bps.
  *  - null → "—" (no data / no news — never 0 or "Neutral").
  */
+import { currentLocale } from "@/lib/locale";
+
 export const DASH = "—";
 const MINUS = "−";
 
@@ -49,34 +51,40 @@ export function rankDelta(x: Num): string {
   return x === 0 ? "0" : fixed(x, 0, true);
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// Arabic month and day names as used in Egypt; digits stay 0-9 ("26 مايو 2022").
+const MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+const DAYS_AR = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const ar = () => currentLocale() === "ar";
+const MONTH = (i: number) => (ar() ? MONTHS_AR : MONTHS_EN)[i];
+const DAY = (i: number) => (ar() ? DAYS_AR : DAYS_EN)[i];
 
 /** "2023-06-04" → "4 Jun 2023" */
 export function date(iso: string | null | undefined): string {
   if (!iso) return DASH;
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
-  return `${d} ${MONTHS[m - 1]} ${y}`;
+  return `${d} ${MONTH(m - 1)} ${y}`;
 }
 
 /** "2023-06-04" → "Sun 4 Jun 2023" (an EGX session) */
 export function session(iso: string | null | undefined): string {
   if (!iso) return DASH;
   const dt = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
-  return `${DAYS[dt.getUTCDay()]} ${date(iso)}`;
+  return `${DAY(dt.getUTCDay())} ${date(iso)}`;
 }
 
 /** "2023-06" or "2023-06-04" → "Jun 2023" */
 export function month(iso: string | null | undefined): string {
   if (!iso) return DASH;
   const [y, m] = iso.split("-").map(Number);
-  return `${MONTHS[m - 1]} ${y}`;
+  return `${MONTH(m - 1)} ${y}`;
 }
 
 /** "2023-06" → "Jun ’23" (compact axis label) */
 export function monthShort(iso: string): string {
   const [y, m] = iso.split("-").map(Number);
-  return `${MONTHS[m - 1]} ’${String(y).slice(2)}`;
+  return ar() ? `${MONTH(m - 1)} ${String(y).slice(2)}` : `${MONTH(m - 1)} ’${String(y).slice(2)}`;
 }
 
 /** UTC timestamp → Cairo local time, e.g. "4 Jun 2023, 16:10" */
@@ -93,7 +101,8 @@ export function cairoTime(isoUtc: string | null | undefined): string {
     hour12: false,
   }).formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return `${get("day")} ${get("month")} ${get("year")}, ${get("hour")}:${get("minute")}`;
+  const mon = ar() ? MONTHS_AR[Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", month: "numeric" }).format(d)) - 1] : get("month");
+  return `${get("day")} ${mon} ${get("year")}${ar() ? "، " : ", "}${get("hour")}:${get("minute")}`;
 }
 
 export type Polarity = "pos" | "neg" | "zero" | "none";
@@ -109,5 +118,5 @@ export function polarity(x: Num, epsilon = 1e-9): Polarity {
  */
 export function ciRange(lo: Num, hi: Num, fmt: (x: number) => string, unit = ""): string {
   if (lo == null || hi == null) return DASH;
-  return `${fmt(lo)} to ${fmt(hi)}${unit ? ` ${unit}` : ""}`;
+  return `${fmt(lo)} ${ar() ? "إلى" : "to"} ${fmt(hi)}${unit ? ` ${unit}` : ""}`;
 }

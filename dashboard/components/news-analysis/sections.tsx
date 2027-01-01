@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArabicSource } from "@/components/news/arabic-source";
 import { ArrowUpRight, Clock, TriangleAlert } from "lucide-react";
 import { Panel } from "@/components/data/panel";
 import type { NewsAgreement, NewsAnalysis, NewsResearch, NewsCompanyRow, NewsEvent, Provenance } from "@/lib/data/schemas";
@@ -218,6 +219,7 @@ export function DisagreementList({ items }: { items: NewsAnalysis["disagreements
           <div className="flex items-center gap-2 text-caption text-muted-foreground">
             <Link href={`/news-analysis/${d.ticker}`} className="num font-semibold text-link hover:underline">{d.ticker}</Link>
             <span>{date(d.date)}</span>
+            <ArabicSource />
             <a href={d.url} target="_blank" rel="noopener noreferrer" className="ms-auto inline-flex items-center gap-0.5 hover:text-link">
               Source <ArrowUpRight className="size-3.5" aria-hidden />
             </a>

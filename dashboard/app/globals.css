@@ -680,15 +680,15 @@
 /* Desktop (1280 px and wider): the open side panel pushes the page instead of covering it. */
 @media (min-width: 1280px) {
   [data-dalil-shell] {
-    padding-right: var(--dalil-push, 0px);
-    transition: padding-right 250ms ease;
+    padding-inline-end: var(--dalil-push, 0px);
+    transition: padding-inline-end 250ms ease;
   }
   html[data-dalil-resizing] [data-dalil-shell] {
     transition: none;
   }
   /* While Dalil pushes the page its launcher is hidden, so the main area does not keep the launcher's gutter. */
   html[data-dalil-push] main#main {
-    padding-right: 1.5rem;
+    padding-inline-end: 1.5rem;
   }
 }
 .dalil-panel {
@@ -827,4 +827,9 @@ tr[data-evidence-highlight] > * {
   .dalil-panel.dalil-min {
     transition: none !important;
   }
+}
+
+/* Arabic (RTL): arrows that point along the reading direction flip. The play button, number axes and time charts do not. */
+[dir="rtl"] :is(.lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right, .lucide-chevrons-left, .lucide-chevrons-right, .lucide-arrow-up-right, .lucide-move-right, .lucide-corner-down-left) {
+  scale: -1 1;
 }

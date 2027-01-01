@@ -5,6 +5,8 @@ import Link from "next/link";
 import { authClient } from "@/lib/auth/client";
 import { oauthError } from "@/lib/auth/oauth-errors";
 import { fieldErrors, signInSchema, signUpSchema, type FieldErrors } from "@/lib/auth/rules";
+import { useTranslations } from "next-intl";
+import { useAuthMessage, useFieldErrors } from "@/lib/auth/messages";
 import { GoogleButton } from "./google-button";
 import { Divider, Field, FormAlert, PasswordField, SubmitButton } from "./parts";
 
@@ -25,13 +27,16 @@ const linkCls = "font-semibold text-[#9AA2FF] underline-offset-2 hover:text-[#B8
 // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load on purpose: router.push would keep the signed-out server render.
 const goHome = () => window.location.assign("/");
 
-function serverMessage(status: number | undefined, fallback: string) {
-  if (status === 429) return "Too many attempts. Wait a minute, then try again.";
-  if (!status || status >= 500) return "We couldn't reach the server. Check your connection and try again.";
+function serverMessage(t: (key: "err.tooMany" | "err.server") => string, status: number | undefined, fallback: string) {
+  if (status === 429) return t("err.tooMany");
+  if (!status || status >= 500) return t("err.server");
   return fallback;
 }
 
 export function SignInForm({ googleEnabled }: Props) {
+  const t = useTranslations("auth");
+  const tr = useAuthMessage();
+  const trErrors = useFieldErrors();
   const [errors, setErrors] = useState<FieldErrors<"email" | "password">>({});
   const urlError = useUrlError();
   const [touched, setTouched] = useState(false);
@@ -47,7 +52,7 @@ export function SignInForm({ googleEnabled }: Props) {
     setAlert("");
     setTouched(true);
     if (!parsed.success) {
-      setErrors(fieldErrors(parsed.error));
+      setErrors(trErrors(fieldErrors(parsed.error)));
       return;
     }
     setErrors({});
@@ -58,22 +63,22 @@ export function SignInForm({ googleEnabled }: Props) {
     busy.current = false;
     setPending(false);
     // One message for a wrong email or a wrong password, so the form never reveals which accounts exist.
-    setAlert(error.status === 401 || error.code === "INVALID_EMAIL_OR_PASSWORD" || error.code === "INVALID_EMAIL" ? "Wrong email or password." : serverMessage(error.status, error.message ?? "Sign-in failed. Try again."));
+    setAlert(error.status === 401 || error.code === "INVALID_EMAIL_OR_PASSWORD" || error.code === "INVALID_EMAIL" ? t("err.wrong") : serverMessage(t, error.status, error.message ?? t("err.signInFailed")));
   };
 
   return (
     <div className="grid gap-6">
-      <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.02em] text-white">Sign in</h1>
+      <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.02em] text-white">{t("signIn.title")}</h1>
       <form onSubmit={submit} noValidate className="grid gap-4" aria-describedby="signin-alert">
-        <div id="signin-alert"><FormAlert>{alert || (touched ? "" : urlError) || undefined}</FormAlert></div>
-        <Field id="email" label="Email" type="email" autoComplete="email" inputMode="email" spellCheck={false} placeholder="you@example.com" error={errors.email} autoFocus />
-        <PasswordField id="password" label="Password" autoComplete="current-password" placeholder="Your password" error={errors.password} />
-        <SubmitButton pending={pending} pendingText="Signing in…">Sign in</SubmitButton>
+        <div id="signin-alert"><FormAlert>{alert || (touched ? "" : tr(urlError)) || undefined}</FormAlert></div>
+        <Field id="email" label={t("field.email")} type="email" dir="ltr" autoComplete="email" inputMode="email" spellCheck={false} placeholder="you@example.com" error={errors.email} autoFocus />
+        <PasswordField id="password" label={t("field.password")} autoComplete="current-password" placeholder={t("field.passwordPlaceholder")} error={errors.password} />
+        <SubmitButton pending={pending} pendingText={t("signIn.pending")}>{t("signIn.submit")}</SubmitButton>
       </form>
       <Divider />
       <GoogleButton errorPath="/sign-in" enabled={googleEnabled} onError={setAlert} />
       <p className="text-center text-[13.5px] text-[#A0A0B8]">
-        New here? <Link href="/sign-up" className={linkCls}>Create an account</Link>
+        {t("signIn.newHere")} <Link href="/sign-up" className={linkCls}>{t("signIn.create")}</Link>
       </p>
     </div>
   );
@@ -82,6 +87,9 @@ export function SignInForm({ googleEnabled }: Props) {
 type SignUpField = "name" | "email" | "password" | "confirm";
 
 export function SignUpForm({ googleEnabled }: Props) {
+  const t = useTranslations("auth");
+  const tr = useAuthMessage();
+  const trErrors = useFieldErrors();
   const [errors, setErrors] = useState<FieldErrors<SignUpField>>({});
   const urlError = useUrlError();
   const [touched, setTouched] = useState(false);
@@ -97,7 +105,7 @@ export function SignUpForm({ googleEnabled }: Props) {
     setAlert("");
     setTouched(true);
     if (!parsed.success) {
-      setErrors(fieldErrors(parsed.error));
+      setErrors(trErrors(fieldErrors(parsed.error)));
       return;
     }
     setErrors({});
@@ -108,28 +116,28 @@ export function SignUpForm({ googleEnabled }: Props) {
     busy.current = false;
     setPending(false);
     const code = error.code ?? "";
-    if (code.startsWith("USER_ALREADY_EXISTS") || error.status === 422) setErrors({ email: "An account with this email already exists. Sign in instead." });
-    else if (code === "INVALID_EMAIL") setErrors({ email: "Enter a valid email address, such as you@example.com." });
-    else if (code === "PASSWORD_TOO_SHORT" || code === "PASSWORD_TOO_LONG") setErrors({ password: "Use 8 to 128 characters." });
+    if (code.startsWith("USER_ALREADY_EXISTS") || error.status === 422) setErrors({ email: t("err.exists") });
+    else if (code === "INVALID_EMAIL") setErrors({ email: t("err.invalidEmail") });
+    else if (code === "PASSWORD_TOO_SHORT" || code === "PASSWORD_TOO_LONG") setErrors({ password: t("err.passwordLength") });
     else if (error.status === 400 && error.message) setAlert(error.message);
-    else setAlert(serverMessage(error.status, "We couldn't create your account. Try again."));
+    else setAlert(serverMessage(t, error.status, t("err.createFailed")));
   };
 
   return (
     <div className="grid gap-6">
-      <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.02em] text-white">Create your account</h1>
+      <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.02em] text-white">{t("signUp.title")}</h1>
       <form onSubmit={submit} noValidate className="grid gap-4" aria-describedby="signup-alert">
-        <div id="signup-alert"><FormAlert>{alert || (touched ? "" : urlError) || undefined}</FormAlert></div>
-        <Field id="name" label="Full name" autoComplete="name" placeholder="Your name" error={errors.name} autoFocus />
-        <Field id="email" label="Email" type="email" autoComplete="email" inputMode="email" spellCheck={false} placeholder="you@example.com" error={errors.email} />
-        <PasswordField id="password" label="Password" autoComplete="new-password" placeholder="At least 8 characters" error={errors.password} />
-        <PasswordField id="confirm" label="Confirm password" autoComplete="new-password" placeholder="Type it again" error={errors.confirm} />
-        <SubmitButton pending={pending} pendingText="Creating account…">Create account</SubmitButton>
+        <div id="signup-alert"><FormAlert>{alert || (touched ? "" : tr(urlError)) || undefined}</FormAlert></div>
+        <Field id="name" label={t("field.name")} autoComplete="name" placeholder={t("field.namePlaceholder")} error={errors.name} autoFocus />
+        <Field id="email" label={t("field.email")} type="email" dir="ltr" autoComplete="email" inputMode="email" spellCheck={false} placeholder="you@example.com" error={errors.email} />
+        <PasswordField id="password" label={t("field.password")} autoComplete="new-password" placeholder={t("field.newPasswordPlaceholder")} error={errors.password} />
+        <PasswordField id="confirm" label={t("field.confirm")} autoComplete="new-password" placeholder={t("field.confirmPlaceholder")} error={errors.confirm} />
+        <SubmitButton pending={pending} pendingText={t("signUp.pending")}>{t("signUp.submit")}</SubmitButton>
       </form>
       <Divider />
       <GoogleButton errorPath="/sign-up" enabled={googleEnabled} onError={setAlert} />
       <p className="text-center text-[13.5px] text-[#A0A0B8]">
-        Already have an account? <Link href="/sign-in" className={linkCls}>Sign in</Link>
+        {t("signUp.haveAccount")} <Link href="/sign-in" className={linkCls}>{t("signUp.signIn")}</Link>
       </p>
     </div>
   );

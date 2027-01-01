@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { PageHeader } from "@/components/data/page-header";
@@ -13,7 +14,9 @@ import type { Provenance } from "@/lib/data/schemas";
 import { date, int, num, pct } from "@/lib/format";
 import { llmIsReal } from "@/lib/llm";
 
-export const metadata: Metadata = { title: "News analysis: how the market reacts" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("market.title") };
+}
 
 const TONE: Record<string, React.ReactNode> = {
   negative: <span className="inline-flex items-center gap-1"><PolarityTag polarity="negative" className="text-dense" /> news</span>,
@@ -21,12 +24,13 @@ const TONE: Record<string, React.ReactNode> = {
   mixed_neutral: "Neutral or mixed news",
 };
 
-export default function NewsMarketPage() {
+export default async function NewsMarketPage() {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="News analysis: how the market reacts"
-        description="Does the market behave differently when there is news?"
+        title={tp("market.title")}
+        description={tp("market.description")}
       />
       <PhaseTabs active={2} />
       <Suspense fallback={<PanelSkeleton height={720} />}>

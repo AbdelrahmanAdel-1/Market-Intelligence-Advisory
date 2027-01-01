@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { getTranslations } from "next-intl/server";
+import { LocaleSwitch } from "@/components/shell/locale-switch";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { Footer } from "@/components/shell/footer";
 import { Sidebar } from "@/components/shell/sidebar";
@@ -48,11 +50,12 @@ async function Account() {
   return <UserMenu user={{ name: user.name, email: user.email, image: user.image ?? null }} />;
 }
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const t = await getTranslations("shell");
   return (
     <div data-dalil-shell className="flex min-h-dvh">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary-hover focus:px-3 focus:py-2 focus:text-primary-foreground">
-        Skip to content
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-50 focus:rounded-md focus:bg-primary-hover focus:px-3 focus:py-2 focus:text-primary-foreground">
+        {t("skip")}
       </a>
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -66,6 +69,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-1">
             {/* Phones and tablets: Dalil's launcher sits here, in the header, so it never covers the page. */}
             <div id="dalil-slot" className="flex lg:hidden" />
+            <LocaleSwitch />
             <ThemeToggle />
             <Suspense fallback={<span className="size-8 rounded-full bg-surface-3" aria-hidden />}>
               <Account />
@@ -73,7 +77,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         {/* Large screens: a right gutter keeps Dalil's floating launcher off the data. Phones: it is in the header. */}
-        <main id="main" className="@container/main min-w-0 flex-1 px-4 pt-6 pb-8 lg:pr-24 lg:pl-6">
+        <main id="main" className="@container/main min-w-0 flex-1 px-4 pt-6 pb-8 lg:ps-6 lg:pe-24">
           {/* Phones and tablets: Dalil's first-visit note, in the page flow (it pushes content, never covers it). */}
           <div id="dalil-note" className="lg:hidden" />
           <Suspense fallback={<PanelSkeleton height={420} />}>

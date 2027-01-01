@@ -185,9 +185,12 @@ test.describe("evidence links, phone", () => {
     await expect(page.getByRole("button", { name: "Back to conversation" })).toHaveCount(0);
   });
 
-  test("Arabic: the bar reads العودة إلى المحادثة", async ({ page }) => {
+  test("Arabic app: the bar reads العودة إلى المحادثة", async ({ page, context }) => {
+    // Dalil's interface follows the app language, so the bar is Arabic when the app is.
+    await context.addCookies([{ name: "locale", value: "ar", url: process.env.BASE_URL ?? "http://localhost:3100" }]);
     await page.goto(START);
-    const panel = await openDalil(page);
+    await page.getByRole("button", { name: "افتح دليل" }).first().click();
+    const panel = page.getByRole("dialog").first();
     await panel.getByRole("textbox").fill("ما أعلى 3 شركات في التذبذب المتوقع؟");
     await panel.getByRole("textbox").press("Enter");
     const ar = panel.locator('article[lang="ar"]').first();

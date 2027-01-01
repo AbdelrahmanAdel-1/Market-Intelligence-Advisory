@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
 /** Colours of the auth pages (the mock-up): input surface, accent, main button gradient. */
@@ -25,18 +26,19 @@ export function Field({ id, label, error, action, className, ...input }: InputPr
 
 export function PasswordField({ id, label, error, ...input }: Omit<InputProps, "type">) {
   const [shown, setShown] = useState(false);
+  const t = useTranslations("auth");
   return (
     <div className="grid gap-1.5">
       <label htmlFor={id} className="text-[13px] font-medium text-[#E6E6EE]">{label}</label>
       <div className="relative">
-        <input id={id} name={id} type={shown ? "text" : "password"} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} className={cn(INPUT, "pr-11")} {...input} />
+        <input id={id} name={id} type={shown ? "text" : "password"} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} className={cn(INPUT, "pe-11")} {...input} />
         <button
           type="button"
           onClick={() => setShown(!shown)}
-          aria-label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          aria-label={t(shown ? "field.hide" : "field.show", { field: label.toLowerCase() })}
           aria-pressed={shown}
           aria-controls={id}
-          className="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-[#A0A0B8] hover:text-white focus-visible:outline-2 focus-visible:outline-[#7C86FF]"
+          className="absolute top-1/2 end-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-[#A0A0B8] hover:text-white focus-visible:outline-2 focus-visible:outline-[#7C86FF]"
         >
           {shown ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
         </button>
@@ -81,10 +83,11 @@ export function SubmitButton({ pending, children, pendingText }: { pending: bool
 }
 
 export function Divider() {
+  const t = useTranslations("auth");
   return (
-    <div className="flex items-center gap-3 text-[13px] text-[#8A8AA0]" role="separator" aria-label="Or continue with">
+    <div className="flex items-center gap-3 text-[13px] text-[#8A8AA0]" role="separator" aria-label={t("orContinue")}>
       <span className="h-px flex-1 bg-white/10" aria-hidden />
-      <span aria-hidden>Or continue with</span>
+      <span aria-hidden>{t("orContinue")}</span>
       <span className="h-px flex-1 bg-white/10" aria-hidden />
     </div>
   );

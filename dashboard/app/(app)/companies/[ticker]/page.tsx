@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { ArabicSource } from "@/components/news/arabic-source";
+import { getLocale, getTranslations } from "next-intl/server";
+import { industryIn } from "@/i18n/data-ar";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -24,7 +27,9 @@ import { resolveContext, type ModelContext } from "@/lib/model-context";
 import { DASH, date, egp, int, month, pct, session } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Company" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("company.title") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -79,18 +84,21 @@ async function CompanyBody({ params, searchParams }: { params: Promise<{ ticker:
     ? await Promise.all([getRiskDay(ctx.date, ctx.model), tab === "risk" ? getModelHistory(ctx.model) : null, tab === "risk" ? getRiskExplanation(ctx.date, ctx.model) : null])
     : [null, null, null];
   const row = day?.ok ? day.data.rows.find((r) => r.ticker === c.ticker) ?? null : null;
+  const [tn, locale] = await Promise.all([getTranslations("nav"), getLocale()]);
+  // Arabic mode leads with the official Arabic name from our data, and shows the English one beside it.
+  const [mainName, otherName, otherLang] = locale === "ar" && c.nameAr ? [c.nameAr, c.nameEn, "en"] : [c.nameEn, c.nameAr, "ar"];
 
   return (
     <>
       <Link href="/companies" className="mb-3 inline-flex items-center gap-1 text-dense text-muted-foreground hover:text-link">
-        <ArrowLeft className="size-3.5" aria-hidden /> All companies
+        <ArrowLeft className="size-3.5" aria-hidden /> {tn("allCompanies")}
       </Link>
       <PageHeader
-        title={<>{c.ticker} <span className="font-normal text-muted-foreground">· {c.nameEn}</span></>}
+        title={<>{c.ticker} <span className="font-normal text-muted-foreground">· {mainName}</span></>}
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>{c.industry}</span>
-            {c.nameAr && <span dir="rtl" lang="ar" className="ar">{c.nameAr}</span>}
+            <span>{industryIn(c.industry, locale)}</span>
+            {otherName && <span dir={otherLang === "ar" ? "rtl" : "ltr"} lang={otherLang} className={otherLang === "ar" ? "ar" : undefined}>{otherName}</span>}
             <span className="num text-caption text-subtle">ISIN {c.isin}</span>
           </span>
         }
@@ -308,6 +316,7 @@ function Headlines({ items }: { items: PocCompanyDetail["news"]["latest"] }) {
         <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0">
           <ToneTag tone={a.tone} />
           <span className="num text-caption whitespace-nowrap text-muted-foreground">{date(a.date)} · {a.source}</span>
+          <ArabicSource />
           <a href={a.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar group ms-auto flex min-w-0 max-w-full flex-1 basis-[280px] items-center justify-end gap-1.5 text-right text-dense text-text-2 hover:text-link">
             <span className="truncate group-hover:underline" title={a.title}>{a.title}</span>
             <ExternalLink className="size-3.5 shrink-0" aria-hidden />

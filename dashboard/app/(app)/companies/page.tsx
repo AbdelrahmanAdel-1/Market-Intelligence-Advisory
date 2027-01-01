@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { CompanyCard } from "@/components/company/poc-parts";
 import { PageHeader } from "@/components/data/page-header";
@@ -13,7 +14,9 @@ import { resolveContext } from "@/lib/model-context";
 import type { PocCompany, Provenance } from "@/lib/data/schemas";
 import { session } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Companies" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("companies.title") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -38,12 +41,13 @@ const ORDER: Record<Sort, (a: PocCompany, b: PocCompany) => number> = {
   news: (a, b) => b.articles - a.articles,
 };
 
-export default function CompaniesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function CompaniesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Companies"
-        description="The 15 companies in this prototype. Each card shows the price over the year, the volatility group for the selected model and day and how much news there was. Open one for the details."
+        title={tp("companies.title")}
+        description={tp("companies.description")}
         provenance={REAL}
       />
       <Suspense fallback={<CardsSkeleton />}>

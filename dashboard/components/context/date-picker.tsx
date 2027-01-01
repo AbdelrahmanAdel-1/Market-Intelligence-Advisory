@@ -7,6 +7,8 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { date as fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useLocale, useTranslations } from "next-intl";
+import { ar } from "date-fns/locale/ar";
 
 const control =
   "inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2.5 text-[13px] font-medium text-foreground transition-colors hover:border-border-strong disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:border-border";
@@ -21,8 +23,11 @@ const fromIso = (s: string) => {
  * Pick a day from the selected model's prediction days only: previous / next step through valid days, and
  * the calendar disables every other day. The choice goes in ?date= so it survives a reload or a shared link.
  */
-export function DatePicker({ path, query, dates, current, label = "Prediction date", param = "date", hash = "" }: { path: string; query: string; dates: string[]; current: string; label?: string; param?: string; hash?: string }) {
+export function DatePicker({ path, query, dates, current, label: labelProp, param = "date", hash = "" }: { path: string; query: string; dates: string[]; current: string; label?: string; param?: string; hash?: string }) {
   const router = useRouter();
+  const t = useTranslations("context");
+  const label = labelProp ?? t("predictionDate");
+  const arabic = useLocale() === "ar";
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const valid = useMemo(() => new Set(dates), [dates]);
@@ -36,12 +41,12 @@ export function DatePicker({ path, query, dates, current, label = "Prediction da
   const next = index >= 0 && index < dates.length - 1 ? dates[index + 1] : null;
   return (
     <div className="flex flex-wrap items-center gap-1.5" aria-busy={pending || undefined}>
-      <button type="button" className={control} disabled={!prev} onClick={() => prev && go(prev)} aria-label={prev ? `${label}: previous prediction day, ${fmtDate(prev)}` : `${label}: no earlier prediction day`}>
+      <button type="button" className={control} disabled={!prev} onClick={() => prev && go(prev)} aria-label={prev ? t("prev", { label, date: fmtDate(prev) }) : t("noPrev", { label })}>
         <ChevronLeft className="size-4" aria-hidden />
       </button>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button type="button" className={cn(control, "min-w-[10.5rem] justify-between")} aria-label={`${label}: ${fmtDate(current)}. Choose another day`}>
+          <button type="button" className={cn(control, "min-w-[10.5rem] justify-between")} aria-label={t("choose", { label, date: fmtDate(current) })}>
             <span className="flex items-center gap-1.5">
               <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
               <span className="num">{fmtDate(current)}</span>
@@ -52,6 +57,9 @@ export function DatePicker({ path, query, dates, current, label = "Prediction da
         <PopoverContent align="start" className="w-auto p-0">
           <Calendar
             mode="single"
+            locale={arabic ? ar : undefined}
+            dir={arabic ? "rtl" : "ltr"}
+            numerals="latn"
             selected={fromIso(current)}
             defaultMonth={fromIso(current)}
             startMonth={fromIso(dates[0])}
@@ -64,10 +72,10 @@ export function DatePicker({ path, query, dates, current, label = "Prediction da
               go(toIso(d));
             }}
           />
-          <p className="border-t border-border px-3 py-2 text-caption text-muted-foreground">Only {dates.length} prediction days of this model can be chosen here.</p>
+          <p className="border-t border-border px-3 py-2 text-caption text-muted-foreground">{t("onlyDays", { count: dates.length })}</p>
         </PopoverContent>
       </Popover>
-      <button type="button" className={control} disabled={!next} onClick={() => next && go(next)} aria-label={next ? `${label}: next prediction day, ${fmtDate(next)}` : `${label}: no later prediction day`}>
+      <button type="button" className={control} disabled={!next} onClick={() => next && go(next)} aria-label={next ? t("next", { label, date: fmtDate(next) }) : t("noNext", { label })}>
         <ChevronRight className="size-4" aria-hidden />
       </button>
     </div>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
 import { PageHeader } from "@/components/data/page-header";
@@ -18,18 +19,21 @@ import { getBaseline, getModelCompare, getNewsValue } from "@/lib/data";
 import type { ModelCompare } from "@/lib/data";
 import { date, int, pct } from "@/lib/format";
 import { compareMetric, DEFAULT_METRIC, fmtMetric, METRICS, metricFromParam, metricParam, metricUnit, type MetricId } from "@/lib/metrics";
-import { CHALLENGERS, challengerFromParam, MODEL_ORDER, MODELS, MODEL_PARAM, NO_EVIDENCE, UNSEEN_NOTE, type ChallengerKey, type ModelKey } from "@/lib/models";
+import { CHALLENGERS, challengerFromParam, MODEL_ORDER, MODELS, MODEL_PARAM, noEvidence, unseenNote, type ChallengerKey, type ModelKey } from "@/lib/models";
 
-export const metadata: Metadata = { title: "Model comparison" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("comparison.title") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
-export default function ModelComparisonPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function ModelComparisonPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Model comparison"
-        description="Which model gives the best volatility ranking? All four models rank the same 15 companies on the same days, trained the same way; only what they learn from changes."
+        title={tp("comparison.title")}
+        description={tp("comparison.description")}
       />
       <Suspense fallback={<PanelSkeleton height={720} />}>
         <Comparison searchParams={searchParams} />
@@ -127,7 +131,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
               <>{names(beatPrice)} beat{beatPrice.length === 1 ? "s" : ""} {P} by more than chance on these days.</>
             ) : (
               <>
-                Adding news: {NO_EVIDENCE}. No news model scores above {P} on the unseen days
+                Adding news: {noEvidence()}. No news model scores above {P} on the unseen days
                 {metric === DEFAULT_METRIC && lowerEverywhere.length ? <>; {names(lowerEverywhere)} {lowerEverywhere.length === 1 ? "scores" : "score"} lower under every bootstrap setting in the interval check below</> : null}.
               </>
             ),
@@ -140,7 +144,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
               ? [<>{cap(P)} scores {f(baselineOf("final_test")!.price)} against {f(baselineOf("final_test")!.baseline)} for a naive rule that ranks by the last 20 sessions&apos; volatility: {lower(baselineVerdict(baselineOf("final_test")!, metric))}.</>]
               : []),
           ]}
-          note={UNSEEN_NOTE}
+          note={unseenNote()}
         />
       )}
 
@@ -149,7 +153,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         title="All four models at a glance"
         description={`Each news model against ${P}, on the same days and the same ${info.name}. A difference counts only when its 95% range stays on one side of zero.`}
         provenance={{ kind: "real", note: "Real walk-forward results for all four models, scored the same way on the same days.", sources: ["PostgreSQL: model_runs, predictions"] }}
-        footnote={`The simple rule ranks companies by how much they moved recently; it is a reference, not a model. ${UNSEEN_NOTE}`}
+        footnote={`The simple rule ranks companies by how much they moved recently; it is a reference, not a model. ${unseenNote()}`}
       >
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="All four models at a glance">
           <table className="w-full min-w-[760px] border-collapse text-body">
@@ -265,7 +269,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         title="Head to head"
         description="The design was fixed on the development days; the unseen days were scored once, afterwards. A difference counts only when its 95% range stays on one side of zero."
         provenance={chosen.provenance}
-        footnote={`${UNSEEN_NOTE} ${cap(S)} ${vs === "newsOnly" ? "learns from news only, no prices," : "learns from past prices plus"} ${features.length} news measures: ${features.join(", ").toLowerCase()}. ${int(dates.length)} days in all. No model is a trading signal.`}
+        footnote={`${unseenNote()} ${cap(S)} ${vs === "newsOnly" ? "learns from news only, no prices," : "learns from past prices plus"} ${features.length} news measures: ${features.join(", ").toLowerCase()}. ${int(dates.length)} days in all. No model is a trading signal.`}
       >
         <CompareScores periods={periods} metric={metric} challenger={vs} />
         {devPeriod && unseenPeriod && (

@@ -1,7 +1,7 @@
 import { CircleSlash, Compass } from "lucide-react";
 import { getDataSummary, getModels, getPocDaily } from "@/lib/data";
 import { date as fmtDate, int } from "@/lib/format";
-import { MODELS, NO_EVIDENCE } from "@/lib/models";
+import { MODELS, noEvidence } from "@/lib/models";
 
 /**
  * "Limits and next steps": what this study can and cannot tell, with every number read from the API.
@@ -28,7 +28,7 @@ export async function Limits() {
       ? `A short unseen test: ${unseen.dates} days (${fmtDate(unseen.first)} to ${fmtDate(unseen.last)}), only about ${windows} independent ${c.horizonSessions}-session windows, so every interval is approximate.`
       : null,
     dev ? `The development period (${dev.dates} days) was used to build the models, so its scores flatter them; only the unseen days count as a test.` : null,
-    `${MODELS.sentiment.name}, ${MODELS.analysis.name} and ${MODELS.newsOnly.name} are early research, tested on the ${c.sharedDates.length} days all four models share: ${NO_EVIDENCE}.`,
+    `${MODELS.sentiment.name}, ${MODELS.analysis.name} and ${MODELS.newsOnly.name} are early research, tested on the ${c.sharedDates.length} days all four models share: ${noEvidence()}.`,
     `News coverage is uneven: between ${fewest} and ${most} of the ${sessions} ranked sessions have at least one article, depending on the company.`,
     `It ranks volatility, not returns: a high place means larger expected moves in either direction. It is a historical study, not trading advice.`,
   ].filter((x): x is string => x != null);
@@ -36,7 +36,7 @@ export async function Limits() {
   const next = [
     s ? `Test on later, unseen data: the database already holds prices for ${int(s.securities)} companies up to ${fmtDate(s.prices.last)} and news up to ${fmtDate(s.news.last)}, far beyond this study.` : "Test on a later and longer unseen period, with more companies.",
     `Fix the models and settings before looking at the new period, and report every model against the simple rule and a random order, as here.`,
-    `Only then judge whether news adds anything beyond prices. The verdict so far: ${NO_EVIDENCE}.`,
+    `Only then judge whether news adds anything beyond prices. The verdict so far: ${noEvidence()}.`,
   ];
 
   return (

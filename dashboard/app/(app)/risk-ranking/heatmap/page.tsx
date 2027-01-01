@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ContextBar } from "@/components/context/context-bar";
@@ -15,7 +16,9 @@ import { MODEL_PARAM, MODELS } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Volatility heatmap" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("heatmap.metaTitle") };
+}
 
 const VIEWS: Record<HeatView, { label: string; follows: boolean; unit: HeatUnit; valueLabel: string; how: string; invert: boolean }> = {
   actual: {
@@ -44,10 +47,11 @@ const VIEWS: Record<HeatView, { label: string; follows: boolean; unit: HeatUnit;
   },
 };
 
-export default function HeatmapPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function HeatmapPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
-      <PageHeader title="Rankings" description="The volatility ranking: which of the 15 companies each model expected to move the most over the next 20 sessions. A high place means large moves up or down, not a forecast of losses." />
+      <PageHeader title={tp("rankings.title")} description={tp("rankings.heatmapDescription")} />
       <Suspense fallback={<PanelSkeleton height={620} />}>
         <View searchParams={searchParams} />
       </Suspense>

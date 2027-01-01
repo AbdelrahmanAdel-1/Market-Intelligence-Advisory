@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { Newspaper } from "lucide-react";
 import { PageHeader } from "@/components/data/page-header";
@@ -13,7 +14,9 @@ import { getGuardrails, getNewsFeed } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Articles" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("articles.title") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -28,12 +31,13 @@ const HEADER: Provenance = {
   sources: ["Amwal Al Ghad", "Al Mal", "Laya output", "Evaluation Layer v1.3"],
 };
 
-export default function NewsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function NewsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Articles"
-        description="Every article this prototype uses: the 15 companies, one year, with each article's news tone and quality-check result. Titles and short excerpts only, with a link to the source."
+        title={tp("articles.title")}
+        description={tp("articles.description")}
         provenance={HEADER}
       />
       <Suspense fallback={<PanelSkeleton height={600} />}>

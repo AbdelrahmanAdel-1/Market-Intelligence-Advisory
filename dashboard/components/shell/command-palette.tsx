@@ -3,13 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Grid3x3, Search, Star } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { toggleTicker, useWatchlists } from "@/lib/local-store";
 import { ACCOUNT_NAV, NAV_GROUPS, type NavItem } from "./nav";
 
 /** Pages reached through a tab rather than the sidebar, so search finds them by name too. */
-const EXTRA_PAGES: (NavItem & { group: string })[] = [
-  { href: "/risk-ranking/heatmap", label: "Volatility heatmap", icon: Grid3x3, keywords: "heatmap weekly volatility calendar", group: "Rankings" },
+const EXTRA_PAGES: (NavItem & { group: string | null })[] = [
+  { href: "/risk-ranking/heatmap", id: "heatmap", label: "Volatility heatmap", icon: Grid3x3, keywords: "heatmap weekly volatility calendar rankings", group: null },
 ];
 
 export interface PaletteCompany {
@@ -24,6 +25,8 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
   const [query, setQuery] = useState("");
   const router = useRouter();
   const { lists, setLists } = useWatchlists();
+  const t = useTranslations();
+  const ar = useLocale() === "ar";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -49,16 +52,16 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
         className="flex h-8 w-full min-w-9 max-w-[280px] items-center gap-2 rounded-lg border border-border bg-surface-1 px-2.5 text-[13px] text-muted-foreground hover:border-border-strong hover:text-foreground"
       >
         <Search className="size-4 text-subtle" />
-        <span className="truncate">Search companies, pages…</span>
-        <kbd className="ml-auto hidden shrink-0 rounded border border-border px-1.5 font-sans text-[11px] leading-[18px] whitespace-nowrap text-subtle sm:inline">Ctrl K</kbd>
+        <span className="truncate">{t("palette.button")}</span>
+        <kbd dir="ltr" className="ms-auto hidden shrink-0 rounded border border-border px-1.5 font-sans text-[11px] leading-[18px] whitespace-nowrap text-subtle sm:inline">Ctrl K</kbd>
       </button>
-      <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Jump to a company or a page">
+      <CommandDialog open={open} onOpenChange={setOpen} title={t("palette.title")} description={t("palette.description")}>
         {/* cmdk needs its <Command> root (store context); this shadcn CommandDialog doesn't add one. */}
         <Command>
-          <CommandInput placeholder="Ticker, English or Arabic name, or page…" value={query} onValueChange={setQuery} />
+          <CommandInput placeholder={t("palette.placeholder")} value={query} onValueChange={setQuery} />
           <CommandList>
-            <CommandEmpty>No company or page matches. Try a ticker such as COMI.</CommandEmpty>
-            <CommandGroup heading="Companies">
+            <CommandEmpty>{t("palette.empty")}</CommandEmpty>
+            <CommandGroup heading={t("palette.companies")}>
               {companies.map((c) => (
                 <CommandItem
                   key={c.ticker}
@@ -66,9 +69,9 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
                   onSelect={() => go(`/companies/${c.ticker}`)}
                 >
                   <span className="num w-14 shrink-0 font-semibold">{c.ticker}</span>
-                  <span className="truncate">{c.nameEn ?? ""}</span>
-                  {c.nameAr && (
-                    <span dir="rtl" lang="ar" className="ar ml-auto truncate text-muted-foreground">
+                  <span className="truncate">{(ar ? c.nameAr : c.nameEn) ?? c.nameEn ?? ""}</span>
+                  {!ar && c.nameAr && (
+                    <span dir="rtl" lang="ar" className="ar ms-auto truncate text-muted-foreground">
                       {c.nameAr}
                     </span>
                   )}
@@ -77,7 +80,7 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
             </CommandGroup>
             {/* Watchlist actions appear once a search is typed, so the empty palette stays short. */}
             {query.trim().length >= 2 && lists.length > 0 && (
-              <CommandGroup heading="Watchlists">
+              <CommandGroup heading={t("palette.watchlists")}>
                 {lists.flatMap((l) =>
                   companies.map((c) => {
                     const has = l.tickers.includes(c.ticker);
@@ -92,7 +95,7 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
                       >
                         <Star className={has ? "size-4 fill-current text-accent-ink" : "size-4 text-subtle"} />
                         <span className="truncate">
-                          {has ? "Remove" : "Add"} <span className="num font-semibold">{c.ticker}</span> {has ? "from" : "to"} {l.name}
+                          {t.rich(has ? "palette.remove" : "palette.add", { ticker: () => <span className="num font-semibold">{c.ticker}</span>, list: l.name })}
                         </span>
                       </CommandItem>
                     );
@@ -100,11 +103,11 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
                 )}
               </CommandGroup>
             )}
-            <CommandGroup heading="Pages">
-              {NAV_GROUPS.flatMap((g) => g.items.map((item) => ({ ...item, group: g.label }))).concat(EXTRA_PAGES).concat(ACCOUNT_NAV.map((item) => ({ ...item, group: null as string | null }))).map((item) => (
-                <CommandItem key={item.href} value={`page ${item.group ?? ""} ${item.label} ${item.keywords ?? ""}`} onSelect={() => go(item.href)}>
+            <CommandGroup heading={t("palette.pages")}>
+              {NAV_GROUPS.flatMap((g) => g.items.map((item) => ({ ...item, group: g.id ? t(`nav.groups.${g.id}`) : null }))).concat(EXTRA_PAGES).concat(ACCOUNT_NAV.map((item) => ({ ...item, group: null as string | null }))).map((item) => (
+                <CommandItem key={item.href} value={`page ${item.group ?? ""} ${t(`nav.${item.id}`)} ${item.label} ${item.keywords ?? ""}`} onSelect={() => go(item.href)}>
                   <item.icon className="size-4 text-subtle" />
-                  {item.group ? <span><span className="text-muted-foreground">{item.group} · </span>{item.label}</span> : item.label}
+                  {item.group ? <span><span className="text-muted-foreground">{item.group} · </span>{t(`nav.${item.id}`)}</span> : t(`nav.${item.id}`)}
                 </CommandItem>
               ))}
             </CommandGroup>

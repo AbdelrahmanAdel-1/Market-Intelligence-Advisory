@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { TechnicalDetails } from "@/components/data/technical";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -14,7 +15,9 @@ import { getGuardrails } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { int, num, pct } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Quality checks" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("quality.title") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const HELD_PAGE = 20;
@@ -26,12 +29,13 @@ const HEADER: Provenance = {
   sources: ["Evaluation Layer v1.9", "JAIS event output", "Laya output", "PostgreSQL"],
 };
 
-export default function NlpQualityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function NlpQualityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Quality checks"
-        description="Can the AI reading of the news be trusted? Every article goes through eight automatic quality checks on its news tone and news events. Each article ends as Approved, Needs review or Rejected."
+        title={tp("quality.title")}
+        description={tp("quality.description")}
         provenance={HEADER}
       />
       <Suspense fallback={<PanelSkeleton height={520} />}>

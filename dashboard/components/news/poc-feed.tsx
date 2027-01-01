@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArabicSource } from "@/components/news/arabic-source";
 import { ExternalLink, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { PolarityTag } from "@/components/news-analysis/parts";
 import type { FeedItem, Guardrails } from "@/lib/data/schemas";
@@ -119,6 +120,7 @@ export function FeedArticle({ a, names, info = FLAG_LABEL }: { a: FeedItem; name
     <article className="flex flex-col gap-2 py-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
         <span className="font-medium text-text-2">{a.source}</span>
+        <ArabicSource />
         <time dateTime={a.publishedAt} title="Published, Cairo time">
           {cairoTime(a.publishedAt)} Cairo
         </time>

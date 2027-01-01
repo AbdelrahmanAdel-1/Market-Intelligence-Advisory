@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { ArabicSource } from "@/components/news/arabic-source";
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Minus } from "lucide-react";
 import { ModelTag } from "@/components/context/model-tag";
 import { PolarityTag } from "@/components/news-analysis/parts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Baseline, FeedItem, RiskRow } from "@/lib/data";
 import { date as fmtDate, num, session } from "@/lib/format";
-import { BASELINE_COLOR, MODEL_COLOR, MODELS, NO_EVIDENCE, UNSEEN_NOTE, type ModelKey } from "@/lib/models";
+import { BASELINE_COLOR, MODEL_COLOR, MODELS, noEvidence, unseenNote, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
 // ── dominant block: the selected model's top 3 and the biggest moves ─────────
@@ -144,7 +145,7 @@ export function ModelScores({ rows, days, first, last }: { rows: ScoreRow[]; day
       </ul>
       <p className="mt-auto text-caption text-muted-foreground">
         <Term term="NDCG@3" text="Top-3 ranking score: 1.00 means the three companies that turned out most volatile were ranked 1, 2 and 3. Random order scores about 0.35." />{" "}
-        on the {days} unseen test days, {fmtDate(first)} to {fmtDate(last)}. {UNSEEN_NOTE}
+        on the {days} unseen test days, {fmtDate(first)} to {fmtDate(last)}. {unseenNote()}
       </p>
     </section>
   );
@@ -183,7 +184,7 @@ export function NewsVerdict({ baseline }: { baseline: Baseline }) {
         <header>
           <p className="text-caption text-muted-foreground">Does news help?</p>
           <h2 id="news-help-title" className="mt-1 text-[22px] leading-7 font-semibold tracking-[-0.01em] text-foreground first-letter:uppercase">
-            {anyBetter ? "Some evidence of improvement in this test period" : NO_EVIDENCE}
+            {anyBetter ? "Some evidence of improvement in this test period" : noEvidence()}
           </h2>
           <p className="mt-2 text-dense text-muted-foreground">
             Each bar is how much a news model&rsquo;s top-3 score differs from model A&rsquo;s on the same {days} unseen days, with its 95% range. A range entirely left of zero means a lower score than prices alone.
@@ -222,7 +223,7 @@ export function NewsVerdict({ baseline }: { baseline: Baseline }) {
             Development ({dev[0]?.days ?? "—"} days): {dev.map((d, i) => d && `${MODELS[NEWS_MODELS[i]].letter} ${num(d.mean, 3, true)} [${num(d.intervals.block_20?.[0], 3, true)}, ${num(d.intervals.block_20?.[1], 3, true)}]`).filter(Boolean).join("; ")}.
           </p>
           <p>Ranges come from a circular block bootstrap of the daily differences: 20-day blocks, {baseline.samples.toLocaleString("en-US")} resamples. Other block sizes are on the Comparison page.</p>
-          <p>{UNSEEN_NOTE}</p>
+          <p>{unseenNote()}</p>
         </div>
       </details>
     </section>
@@ -247,6 +248,7 @@ export function Headlines({ items, from, to }: { items: FeedItem[]; from: string
                 {h.tickers.slice(0, 3).map((t) => <Link key={t} href={`/news-analysis/${t}`} className="num font-semibold text-link hover:underline">{t}</Link>)}
                 <span>{fmtDate(h.date)}</span>
                 <span>{h.source}</span>
+                <ArabicSource />
                 <PolarityTag polarity={h.sentiment} className="ms-auto" />
               </div>
               <a href={h.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar line-clamp-2 text-right text-dense text-foreground hover:text-link">

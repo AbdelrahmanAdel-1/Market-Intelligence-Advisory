@@ -9,6 +9,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Building2, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Layers } from "lucide-react";
 import { MODEL_COLOR, MODELS, MODEL_ORDER, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
+import { date as fmtDay, month as fmtMonth } from "@/lib/format";
+import { useLocale } from "next-intl";
 import type { Company, DalilCalendar, DalilContext } from "./types";
 
 /** The server accepts these model values in the context (the page URL uses the same ones). */
@@ -22,8 +24,15 @@ export function modelOf(ctx: DalilContext): ModelKey {
   return FROM_RAW[ctx.model?.toLowerCase() ?? ""] ?? "price";
 }
 
-const FMT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-export const dayLabel = (iso: string) => FMT.format(new Date(`${iso}T00:00:00Z`));
+/** "26 May 2022" / "26 مايو 2022": the app's one date format, in the app language. */
+export const dayLabel = (iso: string) => fmtDay(iso);
+
+/** Interface text of the chips, in the app language. */
+const CHIP = {
+  en: { about: "What the next question is about", model: "Model", modelN: "Model {l}", latest: "Latest day", all: "All companies", day: "Prediction day", company: "Company", early: " · Early research", prevMonth: "Previous month", nextMonth: "Next month", none: "No prediction days are loaded for this model.", week: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"], count: (n: number) => `${n} prediction ${n === 1 ? "day" : "days"} this month` },
+  ar: { about: "موضوع السؤال التالي", model: "النموذج", modelN: "النموذج {l}", latest: "آخر يوم", all: "كل الشركات", day: "يوم التوقع", company: "الشركة", early: " · بحث مبكر", prevMonth: "الشهر السابق", nextMonth: "الشهر التالي", none: "لا توجد أيام توقع محمّلة لهذا النموذج.", week: ["أحد", "إثن", "ثلا", "أرب", "خمي", "جمع", "سبت"], count: (n: number) => (n === 1 ? "يوم توقع واحد هذا الشهر" : n === 2 ? "يوما توقع هذا الشهر" : n >= 3 && n <= 10 ? `${n} أيام توقع هذا الشهر` : `${n} يوم توقع هذا الشهر`) },
+} as const;
+export const useChipText = () => CHIP[useLocale() === "ar" ? "ar" : "en"];
 
 /** The day the next question uses: the chosen one, else the model's latest prediction day. */
 export function dayOf(ctx: DalilContext, calendar: DalilCalendar): string | null {
@@ -52,6 +61,8 @@ export function ContextChips({
   const model = modelOf(ctx);
   const day = dayOf(ctx, calendar);
   const company = companies.find((c) => c.ticker === ctx.company);
+  const t = useChipText();
+  const arabic = useLocale() === "ar";
 
   const show = (w: Which) => {
     setOpen(w);
@@ -73,27 +84,27 @@ export function ContextChips({
   };
 
   return (
-    <div ref={root} className="relative flex flex-wrap items-center gap-1.5" role="group" aria-label="What the next question is about">
+    <div ref={root} className="relative flex flex-wrap items-center gap-1.5" role="group" aria-label={t.about}>
       <Chip which="model" open={open === "model"} onToggle={() => show(open === "model" ? null : "model")} icon={<span aria-hidden className="size-2 rounded-full" style={{ background: MODEL_COLOR[model] }} />}>
-        <span className="sr-only">Model: </span>Model {MODELS[model].letter}
+        <span className="sr-only">{t.model}: </span>{t.modelN.replace("{l}", MODELS[model].letter)}
       </Chip>
       <Chip which="date" open={open === "date"} onToggle={() => show(open === "date" ? null : "date")} icon={<CalendarDays className="size-3.5 max-[420px]:hidden" aria-hidden />}>
-        {day ? dayLabel(day) : "Latest day"}
+        {day ? dayLabel(day) : t.latest}
       </Chip>
       <Chip which="company" open={open === "company"} onToggle={() => show(open === "company" ? null : "company")} icon={<Building2 className="size-3.5 max-[420px]:hidden" aria-hidden />}>
-        {company ? company.ticker : "All companies"}
+        {company ? company.ticker : t.all}
       </Chip>
 
       {open === "model" && (
-        <Popover label="Model" onClose={() => close("model")}>
-          <ul role="listbox" aria-label="Model" className="grid gap-0.5">
+        <Popover label={t.model} onClose={() => close("model")}>
+          <ul role="listbox" aria-label={t.model} className="grid gap-0.5">
             {MODEL_ORDER.map((k) => (
               <li key={k}>
                 <Option selected={k === model} onClick={() => { onChange({ model: TO_SERVER[k], date: ctx.date && calendar[k]?.includes(ctx.date) ? ctx.date : null }); close("model"); }}>
                   <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: MODEL_COLOR[k] }} />
                   <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-foreground">Model {MODELS[k].letter} · {MODELS[k].label}</span>
-                    <span className="block text-[12px] text-muted-foreground">{MODELS[k].hint}{MODELS[k].early ? " · Early research" : ""}</span>
+                    <span className="block font-medium text-foreground">{t.modelN.replace("{l}", MODELS[k].letter)} · {MODELS[k].label}</span>
+                    <span className="block text-[12px] text-muted-foreground">{MODELS[k].hint}{MODELS[k].early ? t.early : ""}</span>
                   </span>
                 </Option>
               </li>
@@ -102,7 +113,7 @@ export function ContextChips({
         </Popover>
       )}
       {open === "date" && (
-        <Popover label="Prediction day" onClose={() => close("date")} wide>
+        <Popover label={t.day} onClose={() => close("date")} wide>
           <DayPicker
             dates={calendar[model] ?? []}
             value={day}
@@ -112,19 +123,19 @@ export function ContextChips({
         </Popover>
       )}
       {open === "company" && (
-        <Popover label="Company" onClose={() => close("company")}>
-          <ul role="listbox" aria-label="Company" className="grid max-h-72 gap-0.5 overflow-y-auto overscroll-contain">
+        <Popover label={t.company} onClose={() => close("company")}>
+          <ul role="listbox" aria-label={t.company} className="grid max-h-72 gap-0.5 overflow-y-auto overscroll-contain">
             <li>
               <Option selected={!company} onClick={() => { onChange({ company: null }); close("company"); }}>
                 <Layers className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="font-medium text-foreground">All companies</span>
+                <span className="font-medium text-foreground">{t.all}</span>
               </Option>
             </li>
             {companies.map((c) => (
               <li key={c.ticker}>
                 <Option selected={c.ticker === company?.ticker} onClick={() => { onChange({ company: c.ticker }); close("company"); }}>
                   <span className="num w-12 shrink-0 font-semibold text-foreground">{c.ticker}</span>
-                  <span className="min-w-0 truncate text-[12.5px] text-muted-foreground">{c.nameEn}</span>
+                  <span className="min-w-0 truncate text-[12.5px] text-muted-foreground">{arabic ? c.nameAr ?? c.nameEn : c.nameEn}</span>
                 </Option>
               </li>
             ))}
@@ -196,12 +207,11 @@ function Option({ selected, onClick, children }: { selected: boolean; onClick: (
   );
 }
 
-const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTH = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** A month calendar where only prediction days can be picked. */
 function DayPicker({ dates, value, onPick, onLatest }: { dates: string[]; value: string | null; onPick: (d: string) => void; onLatest: () => void }) {
   const valid = useMemo(() => new Set(dates), [dates]);
+  const t = useChipText();
   const months = useMemo(() => [...new Set(dates.map((d) => d.slice(0, 7)))], [dates]);
   const [month, setMonth] = useState(() => (value ?? dates[dates.length - 1] ?? "2022-06-01").slice(0, 7));
   const titleId = useId();
@@ -212,20 +222,20 @@ function DayPicker({ dates, value, onPick, onLatest }: { dates: string[]; value:
   const cells: (string | null)[] = [...Array(first.getUTCDay()).fill(null), ...Array.from({ length: daysIn }, (_, d) => `${month}-${String(d + 1).padStart(2, "0")}`)];
   const count = dates.filter((d) => d.startsWith(month)).length;
 
-  if (!dates.length) return <p className="p-3 text-[13px] text-muted-foreground">No prediction days are loaded for this model.</p>;
+  if (!dates.length) return <p className="p-3 text-[13px] text-muted-foreground">{t.none}</p>;
   return (
     <div className="p-1.5">
       <div className="mb-1 flex items-center justify-between">
-        <button type="button" aria-label="Previous month" disabled={i <= 0} onClick={() => setMonth(months[i - 1])} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-30 pointer-coarse:size-11">
+        <button type="button" aria-label={t.prevMonth} disabled={i <= 0} onClick={() => setMonth(months[i - 1])} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-30 pointer-coarse:size-11">
           <ChevronLeft className="size-4" aria-hidden />
         </button>
-        <p id={titleId} className="text-[13px] font-semibold text-foreground" aria-live="polite">{MONTH.format(first)}</p>
-        <button type="button" aria-label="Next month" disabled={i < 0 || i >= months.length - 1} onClick={() => setMonth(months[i + 1])} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-30 pointer-coarse:size-11">
+        <p id={titleId} className="text-[13px] font-semibold text-foreground" aria-live="polite">{fmtMonth(month)}</p>
+        <button type="button" aria-label={t.nextMonth} disabled={i < 0 || i >= months.length - 1} onClick={() => setMonth(months[i + 1])} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-30 pointer-coarse:size-11">
           <ChevronRight className="size-4" aria-hidden />
         </button>
       </div>
       <div role="grid" aria-labelledby={titleId} className="grid grid-cols-7 gap-0.5 text-center">
-        {WEEK.map((w) => <span key={w} role="columnheader" className="py-1 text-[11px] font-medium text-muted-foreground">{w.slice(0, 2)}</span>)}
+        {t.week.map((w) => <span key={w} role="columnheader" className="py-1 text-[11px] font-medium text-muted-foreground">{w}</span>)}
         {cells.map((d, k) =>
           d === null ? <span key={`e${k}`} /> : valid.has(d) ? (
             <button
@@ -245,9 +255,9 @@ function DayPicker({ dates, value, onPick, onLatest }: { dates: string[]; value:
         )}
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-border pt-1.5">
-        <p className="ps-1 text-[11.5px] text-muted-foreground">{count} prediction {count === 1 ? "day" : "days"} this month</p>
+        <p className="ps-1 text-[11.5px] text-muted-foreground">{t.count(count)}</p>
         <button type="button" onClick={onLatest} className="min-h-9 rounded-lg px-2.5 text-[12.5px] font-medium text-link hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:min-h-11">
-          Latest day
+          {t.latest}
         </button>
       </div>
     </div>

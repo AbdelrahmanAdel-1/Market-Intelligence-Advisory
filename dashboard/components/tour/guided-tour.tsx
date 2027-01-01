@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { date as fmtDate } from "@/lib/format";
 import { DEMO_DATE, TOUR, tourHref, tourStep } from "@/lib/tour";
 import { cn } from "@/lib/utils";
+import { useLocale, useTranslations } from "next-intl";
 
 type Box = { top: number; left: number; width: number; height: number };
 
@@ -18,6 +19,8 @@ export function GuidedTour() {
   const params = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
+  const t = useTranslations("tour");
+  const locale = useLocale();
   const n = tourStep(params?.get("tour") ?? null);
   const step = n ? TOUR[n - 1] : null;
   const onPage = !!step && step.path === pathname;
@@ -110,8 +113,12 @@ export function GuidedTour() {
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [contenteditable=true], [role=slider], [role=grid], [role=menu], [role=listbox], [role=tablist], [cmdk-root]")) return;
       if (document.querySelector("[role=dialog][data-state=open]")) return;
-      if (e.key === "ArrowRight" && n < TOUR.length) go(n + 1);
-      else if (e.key === "ArrowLeft" && n > 1) go(n - 1);
+      // In Arabic (right to left) the arrow keys follow the reading direction too.
+      const rtl = document.documentElement.dir === "rtl";
+      const forward = rtl ? "ArrowLeft" : "ArrowRight";
+      const backward = rtl ? "ArrowRight" : "ArrowLeft";
+      if (e.key === forward && n < TOUR.length) go(n + 1);
+      else if (e.key === backward && n > 1) go(n - 1);
       else if (e.key === "Escape") exit();
       else return;
       e.preventDefault();
@@ -122,6 +129,8 @@ export function GuidedTour() {
 
   if (!step || !n) return null;
   const last = n === TOUR.length;
+  const rtl = locale === "ar";
+  const title = (i: number) => t(`steps.${i}.title` as "steps.1.title");
   return (
     <>
       {box && (
@@ -137,40 +146,40 @@ export function GuidedTour() {
         aria-labelledby="tour-title"
         aria-describedby="tour-text"
         data-tour-card
-        className="fixed inset-x-3 bottom-3 z-50 rounded-xl border border-border bg-surface-1 p-4 shadow-xl sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[24rem]"
+        className="fixed inset-x-3 bottom-3 z-50 rounded-xl border border-border bg-surface-1 p-4 shadow-xl sm:inset-x-auto sm:end-5 sm:bottom-5 sm:w-[24rem]"
       >
         <div className="flex items-start justify-between gap-3">
           <p className="text-caption text-muted-foreground">
-            Guided demo · step {n} of {TOUR.length} · {fmtDate(DEMO_DATE)}
+            {t("header", { n, total: TOUR.length, date: fmtDate(DEMO_DATE) })}
           </p>
-          <button type="button" onClick={exit} className="-m-1 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-3 hover:text-foreground" aria-label="Exit the demo (Esc)">
+          <button type="button" onClick={exit} className="-m-1 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-3 hover:text-foreground" aria-label={t("exit")}>
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        <h2 id="tour-title" ref={heading} tabIndex={-1} className="mt-1 text-lead font-semibold text-foreground outline-none">{step.title}</h2>
+        <h2 id="tour-title" ref={heading} tabIndex={-1} className="mt-1 text-lead font-semibold text-foreground outline-none">{title(n)}</h2>
         <p id="tour-text" className="mt-1 text-dense text-text-2">
-          {step.text}
-          {missing && <span className="mt-1 block text-muted-foreground">This block did not load. Check that the API is running, or go on to the next step.</span>}
+          {t(`steps.${n}.text` as "steps.1.text")}
+          {missing && <span className="mt-1 block text-muted-foreground">{t("missing")}</span>}
         </p>
         <div className="mt-3 flex items-center justify-between gap-3">
-          <ol className="flex gap-1.5" aria-label="Progress">
+          <ol className="flex gap-1.5" aria-label={t("progress")}>
             {TOUR.map((s, i) => (
               <li key={s.title} aria-current={i + 1 === n ? "step" : undefined} className={cn("h-1.5 w-5 rounded-full", i + 1 <= n ? "bg-primary" : "bg-surface-3")}>
-                <span className="sr-only">{`Step ${i + 1}: ${s.title}${i + 1 === n ? " (current)" : ""}`}</span>
+                <span className="sr-only">{t("stepSr", { n: i + 1, title: title(i + 1) }) + (i + 1 === n ? t("current") : "")}</span>
               </li>
             ))}
           </ol>
           <div className="flex gap-2">
-            <button type="button" disabled={n === 1} onClick={() => go(n - 1)} className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-[13px] font-medium text-foreground hover:border-border-strong disabled:cursor-not-allowed disabled:text-muted-foreground" aria-label="Back (Left arrow)">
-              <ArrowLeft className="size-3.5" aria-hidden />Back
+            <button type="button" disabled={n === 1} onClick={() => go(n - 1)} className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-[13px] font-medium text-foreground hover:border-border-strong disabled:cursor-not-allowed disabled:text-muted-foreground" aria-label={t("backLabel", { key: t(rtl ? "rightArrow" : "leftArrow") })}>
+              <ArrowLeft className="size-3.5" aria-hidden />{t("back")}
             </button>
             {last ? (
               <button type="button" onClick={exit} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover">
-                Finish
+                {t("finish")}
               </button>
             ) : (
-              <button type="button" onClick={() => go(n + 1)} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover" aria-label="Next (Right arrow)">
-                Next<ArrowRight className="size-3.5" aria-hidden />
+              <button type="button" onClick={() => go(n + 1)} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover" aria-label={t("nextLabel", { key: t(rtl ? "leftArrow" : "rightArrow") })}>
+                {t("next")}<ArrowRight className="size-3.5" aria-hidden />
               </button>
             )}
           </div>

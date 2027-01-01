@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ArabicSource } from "@/components/news/arabic-source";
+import { getLocale, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -17,7 +19,9 @@ import { DASH, date, int, num, pct, session } from "@/lib/format";
 import { llmIsReal } from "@/lib/llm";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Company news profile" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("newsProfile.title") };
+}
 
 const ARTICLES_SHOWN = 40;
 
@@ -37,7 +41,8 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
   const { company, blocks, days, articles, profile } = result.data;
   const tickers = overview.ok ? overview.data.companies.map((c) => c.ticker).sort() : [];
   const latest = days.at(-1);
-  const name = company.nameEn ?? company.nameAr ?? company.ticker;
+  const [tp, tn, locale] = await Promise.all([getTranslations("pages"), getTranslations("nav"), getLocale()]);
+  const name = (locale === "ar" ? company.nameAr ?? company.nameEn : company.nameEn ?? company.nameAr) ?? company.ticker;
   const real = llmIsReal(blocks.events);
   const held = articles.filter((a) => a.decision && a.decision !== "PASS" && a.events.length > 0).length;
   const mixed: Provenance = real
@@ -47,11 +52,11 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
   return (
     <>
       <Link href="/news-analysis" className="mb-3 inline-flex items-center gap-1 text-dense text-muted-foreground hover:text-link">
-        <ArrowLeft className="size-3.5" aria-hidden /> News analysis
+        <ArrowLeft className="size-3.5" aria-hidden /> {tn("insights")}
       </Link>
       <PageHeader
         title={<>{company.ticker} <span className="font-normal text-muted-foreground">· {name}</span></>}
-        description="Volatility rank, news and events for one company on one timeline. The price model sets the rank; the news layer shows what was happening around it."
+        description={tp("newsProfile.description")}
       />
       <nav aria-label="Other companies" className="mb-6 flex flex-wrap gap-1.5">
         {tickers.map((t) => (
@@ -139,6 +144,7 @@ function ArticleList({ articles }: { articles: NewsCompany["articles"] }) {
           <div className="text-caption text-muted-foreground">
             <div className="num text-dense text-foreground">{date(a.date)}</div>
             {a.source}
+            <ArabicSource className="ms-1.5" />
           </div>
           <div className="grid gap-2">
             <a href={a.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar flex items-start justify-end gap-1 text-right text-body text-foreground hover:text-link hover:underline">

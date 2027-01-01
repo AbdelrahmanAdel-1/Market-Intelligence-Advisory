@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRight, GitCompareArrows } from "lucide-react";
@@ -21,17 +22,20 @@ import { MODEL_PARAM, MODELS } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Compare companies" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("compare.title") };
+}
 
 const RAISES = "var(--div-neg)";
 const LOWERS = "var(--div-pos)";
 
-export default function ComparePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function ComparePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Compare companies"
-        description="Two or three companies side by side: where the selected model placed them in the volatility ranking, what drove it, and what actually happened to their volatility, price and news."
+        title={tp("compare.title")}
+        description={tp("compare.description")}
       />
       <Suspense fallback={<PanelSkeleton height={640} />}>
         <View searchParams={searchParams} />

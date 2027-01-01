@@ -4,6 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useSyncExternalStore } from "react";
 import { Loader2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { Wordmark } from "@/components/brand/logo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { withContext } from "@/lib/context";
@@ -64,21 +65,25 @@ function useCollapsed(): [boolean, () => void] {
  */
 function Pending({ collapsed }: { collapsed: boolean }) {
   const { pending } = useLinkStatus();
+  const t = useTranslations("shell");
   if (!pending) return null;
   return (
     <>
-      <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-primary/70" />
+      <span aria-hidden className="absolute inset-y-2 start-0 w-[3px] rounded-e-full bg-primary/70" />
       <Loader2
         aria-hidden
-        className={cn("size-3.5 shrink-0 text-accent-ink motion-safe:animate-spin", collapsed ? "absolute top-1 right-1 size-3" : "ml-auto")}
+        className={cn("size-3.5 shrink-0 text-accent-ink motion-safe:animate-spin", collapsed ? "absolute top-1 end-1 size-3" : "ms-auto")}
       />
-      <span className="sr-only">Loading</span>
+      <span className="sr-only">{t("loading")}</span>
     </>
   );
 }
 
 function NavLink({ item, active, collapsed, search, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; search: URLSearchParams | null; onNavigate?: () => void }) {
   const Icon = item.icon;
+  const t = useTranslations("nav");
+  const rtl = useLocale() === "ar";
+  const label = t(item.id);
   const link = (
     <Link
       href={withContext(item.href, search)}
@@ -91,9 +96,9 @@ function NavLink({ item, active, collapsed, search, onNavigate }: { item: NavIte
         collapsed && "justify-center px-0",
       )}
     >
-      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-primary" />}
+      {active && <span aria-hidden className="absolute inset-y-2 start-0 w-[3px] rounded-e-full bg-primary" />}
       <Icon className={cn("size-[18px] shrink-0", active ? "text-accent-ink" : "text-subtle group-hover:text-muted-foreground")} />
-      {!collapsed && <span className="truncate">{item.label}</span>}
+      {!collapsed && <span className="truncate">{label}</span>}
       <Pending collapsed={collapsed} />
     </Link>
   );
@@ -101,20 +106,21 @@ function NavLink({ item, active, collapsed, search, onNavigate }: { item: NavIte
   return (
     <Tooltip>
       <TooltipTrigger asChild>{link}</TooltipTrigger>
-      <TooltipContent side="right">{item.label}</TooltipContent>
+      <TooltipContent side={rtl ? "left" : "right"}>{label}</TooltipContent>
     </Tooltip>
   );
 }
 
 function NavList({ collapsed, pathname, search, onNavigate }: { collapsed: boolean; pathname: string; search: URLSearchParams | null; onNavigate?: () => void }) {
+  const t = useTranslations();
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
+    <nav aria-label={t("shell.mainNav")} className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
       {NAV_GROUPS.map((group, i) => (
         <div key={group.label ?? `group-${i}`} className="flex flex-col gap-0.5">
           {group.label && (collapsed ? (
             <div aria-hidden className="mx-auto mb-1 h-px w-6 bg-border" />
           ) : (
-            <div className="px-2.5 pb-1.5 text-[12px] font-medium text-subtle">{group.label}</div>
+            <div className="px-2.5 pb-1.5 text-[12px] font-medium text-subtle">{group.id ? t(`nav.groups.${group.id}`) : group.label}</div>
           ))}
           {group.items.map((item) => (
             <NavLink key={item.href} item={item} active={isActive(pathname, item)} collapsed={collapsed} search={search} onNavigate={onNavigate} />
@@ -142,15 +148,16 @@ export function SidebarNav(props: { collapsed: boolean; onNavigate?: () => void 
 
 export function Sidebar() {
   const [collapsed, toggle] = useCollapsed();
+  const t = useTranslations("shell");
   return (
     <aside
       className={cn(
-        "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-surface-1 transition-[width] duration-150 lg:flex",
+        "sticky top-0 hidden h-dvh shrink-0 flex-col border-e border-border bg-surface-1 transition-[width] duration-150 lg:flex",
         collapsed ? "w-16" : "w-[232px]",
       )}
     >
       <div className={cn("flex h-[52px] items-center border-b border-border", collapsed ? "justify-center" : "px-4")}>
-        <Link href="/" className="rounded-md focus-visible:outline-offset-4" aria-label="Market Intelligence & Advisory, home">
+        <Link href="/" className="rounded-md focus-visible:outline-offset-4" aria-label={t("home")}>
           <Wordmark collapsed={collapsed} />
         </Link>
       </div>
@@ -162,10 +169,10 @@ export function Sidebar() {
           "flex h-10 items-center gap-3 border-t border-border px-5 text-[13px] text-muted-foreground hover:bg-surface-2 hover:text-foreground",
           collapsed && "justify-center px-0",
         )}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
       >
-        {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-        {!collapsed && <span>Collapse</span>}
+        {collapsed ? <PanelLeftOpen className="size-4 rtl:-scale-x-100" /> : <PanelLeftClose className="size-4 rtl:-scale-x-100" />}
+        {!collapsed && <span>{t("collapse")}</span>}
       </button>
     </aside>
   );

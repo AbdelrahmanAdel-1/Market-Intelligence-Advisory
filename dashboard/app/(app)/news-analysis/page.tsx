@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { MessageSquareText, Zap } from "lucide-react";
 import { ChartPanel, DataTable } from "@/components/charts/chart-panel";
@@ -16,15 +17,18 @@ import type { NewsAnalysis, Provenance } from "@/lib/data/schemas";
 import { date, int, monthShort, pct } from "@/lib/format";
 import { llmIsReal } from "@/lib/llm";
 
-export const metadata: Metadata = { title: "News insights" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("insights.metaTitle") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type View = "sentiment" | "events";
 
-export default function NewsAnalysisPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function NewsAnalysisPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
-      <PageHeader title="News insights: what the news says" description="What the news says about the 15 companies, August 2021 to July 2022." />
+      <PageHeader title={tp("insights.title")} description={tp("insights.description")} />
       <PhaseTabs active={1} />
       <Suspense fallback={<PanelSkeleton height={720} />}>
         <Switchable searchParams={searchParams} />

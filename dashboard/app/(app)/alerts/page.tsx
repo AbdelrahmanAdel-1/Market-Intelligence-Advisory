@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
 import { PanelSkeleton } from "@/components/data/states";
@@ -10,7 +11,9 @@ import type { Provenance } from "@/lib/data/schemas";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 import { withModelRanks } from "@/lib/watch";
 
-export const metadata: Metadata = { title: "Alerts" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("alerts.title") };
+}
 
 const REAL: Provenance = {
   kind: "real",
@@ -18,10 +21,11 @@ const REAL: Provenance = {
   sources: ["PostgreSQL: model_runs, predictions", "Laya output"],
 };
 
-export default function AlertsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function AlertsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
-      <PageHeader title="Alerts" description="Rules that flag volatility rank changes and news for the companies you follow, and every time they would have fired during the study year." provenance={REAL} />
+      <PageHeader title={tp("alerts.title")} description={tp("alerts.description")} provenance={REAL} />
       <Suspense fallback={<PanelSkeleton height={360} />}>
         <Alerts searchParams={searchParams} />
       </Suspense>

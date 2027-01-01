@@ -1,8 +1,9 @@
 import { CalendarRange, Info, MoveHorizontal } from "lucide-react";
 import { date as fmtDate } from "@/lib/format";
-import { MODELS, OUTSIDE_LABEL, PERIOD_LABEL, STUDY_LABEL } from "@/lib/models";
+import { MODELS, outsideLabel, PERIOD_LABEL, studyLabel } from "@/lib/models";
 import type { ModelContext, SearchParams } from "@/lib/model-context";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "next-intl";
 import { DatePicker } from "./date-picker";
 import { ModelSwitch } from "./model-switch";
 
@@ -20,14 +21,15 @@ function queryOf(params: SearchParams) {
 export function StudyChips({ ctx, className }: { ctx: ModelContext; className?: string }) {
   const m = MODELS[ctx.model];
   const period = ctx.period ? ctx.entry.periods.find((p) => p.key === ctx.period) : null;
+  const t = useTranslations("context");
   return (
-    <ul className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground", className)} aria-label="What these results cover">
-      <li className="inline-flex items-center gap-1"><CalendarRange className="size-3.5" aria-hidden />{STUDY_LABEL}</li>
+    <ul className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground", className)} aria-label={t("covers")}>
+      <li className="inline-flex items-center gap-1"><CalendarRange className="size-3.5" aria-hidden />{studyLabel()}</li>
       <li aria-hidden>·</li>
-      <li>Model {m.letter}: {ctx.entry.dates.length} prediction days</li>
+      <li>{t("modelDays", { letter: m.letter, count: ctx.entry.dates.length })}</li>
       <li aria-hidden>·</li>
       <li>
-        {period ? `${PERIOD_LABEL[period.key]} period, ${fmtDate(period.first)} to ${fmtDate(period.last)} (${period.dates} days)` : OUTSIDE_LABEL}
+        {period ? t("period", { period: PERIOD_LABEL[period.key], from: fmtDate(period.first), to: fmtDate(period.last), count: period.dates }) : outsideLabel()}
       </li>
     </ul>
   );
@@ -39,14 +41,15 @@ export function StudyChips({ ctx, className }: { ctx: ModelContext; className?: 
  */
 export function ContextBar({ ctx, path, params, showDate = true, dates, children }: { ctx: ModelContext; path: string; params: SearchParams; showDate?: boolean; dates?: string[]; children?: React.ReactNode }) {
   const m = MODELS[ctx.model];
+  const t = useTranslations("context");
   return (
     <div className="mb-6 grid gap-3" data-tour="context">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <ModelSwitch path={path} params={params} value={ctx.model} />
         {showDate && (
           <div className="grid gap-1">
-            <span className="text-caption text-muted-foreground">Prediction date</span>
-            <DatePicker path={path} query={queryOf(params)} dates={dates ?? ctx.entry.dates} current={ctx.date} />
+            <span className="text-caption text-muted-foreground">{t("predictionDate")}</span>
+            <DatePicker path={path} query={queryOf(params)} dates={dates ?? ctx.entry.dates} current={ctx.date} label={t("predictionDate")} />
           </div>
         )}
       </div>
@@ -58,7 +61,7 @@ export function ContextBar({ ctx, path, params, showDate = true, dates, children
         <p role="status" className="flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-dense text-text-2">
           <MoveHorizontal className="mt-0.5 size-4 shrink-0 text-accent-ink" aria-hidden />
           <span>
-            Model {m.letter} has no prediction for {fmtDate(ctx.moved.from)}, so the nearest prediction day, <span className="font-semibold text-foreground">{fmtDate(ctx.moved.to)}</span>, is shown.
+            {t.rich("moved", { letter: m.letter, from: fmtDate(ctx.moved.from), to: fmtDate(ctx.moved.to), b: (c) => <span className="font-semibold text-foreground">{c}</span> })}
           </span>
         </p>
       )}

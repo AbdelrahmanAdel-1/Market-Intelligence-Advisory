@@ -2,7 +2,7 @@ import { More } from "@/components/news-analysis/ux";
 import type { Baseline } from "@/lib/data/schemas";
 import { date, int, num } from "@/lib/format";
 import { fmtMetric, METRICS, metricUnit, type MetricId } from "@/lib/metrics";
-import { MODELS, UNSEEN_NOTE } from "@/lib/models";
+import { MODELS, unseenNote } from "@/lib/models";
 
 type BaselineMetric = Baseline["periods"][number]["metrics"][string];
 
@@ -75,7 +75,7 @@ export function BaselineSection({ baseline, metric }: { baseline: Baseline; metr
           </tbody>
         </table>
       </div>
-      <p className="text-caption text-muted-foreground">{UNSEEN_NOTE}</p>
+      <p className="text-caption text-muted-foreground">{unseenNote()}</p>
 
       <More label="Show how the intervals change with the bootstrap settings">
         <p className="mb-3 max-w-[80ch] text-dense text-text-2">
@@ -127,7 +127,7 @@ export function BaselineSection({ baseline, metric }: { baseline: Baseline; metr
           </table>
         </div>
         <p className="mt-3 text-caption text-muted-foreground">
-          Differences are the first model minus the second, per day, then averaged. {UNSEEN_NOTE}
+          Differences are the first model minus the second, per day, then averaged. {unseenNote()}
         </p>
       </More>
     </div>

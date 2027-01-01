@@ -15,6 +15,7 @@
  * Progress shows only the steps the server reports as they really start (streamed), nothing invented.
  */
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useLocale } from "next-intl";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, Info, Maximize2, Minimize2, SendHorizontal, Square, SquarePen, X } from "lucide-react";
@@ -53,11 +54,19 @@ const UI = {
     placeholder: "Ask about rankings, news or models…", footnote: "Answers come only from this app's data", notice: "About Dalil's answers",
     full: "Full screen", exitFull: "Exit full screen", backToChat: "Back to conversation", backToFull: "Back to full screen", opening: "Opening the page…", evidenceMissing: "That part of the page is not shown here, so nothing is highlighted.", evidenceFailed: "The page did not open. Try the link again.", newChat: "New chat", close: "Close Dalil", send: "Send", stop: "Stop", jump: "Jump to latest",
     ready: "Ready", working: "Working", unavailable: "Unavailable",
+    open: "Open Dalil", resize: "Resize Dalil", newConversation: "New conversation.", hi: "Hi, I’m Dalil. Ask me about the rankings.",
+    ask: "Ask Dalil", dismiss: "Dismiss", context: "Context and suggestions", sessionEnded: "Your session has ended. Sign in again to use Dalil.",
+    stopped: "Stopped.", askLabel: "Ask Dalil about the data in this app",
+    gotIt: "Got it", askingAbout: "Asking about", model: "Model", day: "Day", company: "Company", latest: "Latest", allCompanies: "All companies", changeHint: "Change these with the chips above the conversation.", suggested: "Suggested questions",
   },
   ar: {
     placeholder: "اسأل عن الترتيب أو الأخبار أو النماذج…", footnote: "الإجابات من بيانات هذا التطبيق فقط", notice: "عن إجابات دليل",
     full: "ملء الشاشة", exitFull: "الخروج من ملء الشاشة", backToChat: "العودة إلى المحادثة", backToFull: "العودة إلى ملء الشاشة", opening: "جارٍ فتح الصفحة…", evidenceMissing: "هذا الجزء غير معروض في الصفحة، لذلك لم يُميَّز شيء.", evidenceFailed: "لم تُفتح الصفحة. جرّب الرابط مرة أخرى.", newChat: "محادثة جديدة", close: "أغلق دليل", send: "أرسل", stop: "أوقف", jump: "انتقل إلى الأحدث",
     ready: "جاهز", working: "يعمل", unavailable: "غير متاح",
+    open: "افتح دليل", resize: "غيّر عرض دليل", newConversation: "محادثة جديدة.", hi: "أهلًا، أنا دليل. اسألني عن الترتيب.",
+    ask: "اسأل دليل", dismiss: "إغلاق", context: "السياق والاقتراحات", sessionEnded: "انتهت جلستك. سجّل الدخول مرة أخرى لاستخدام دليل.",
+    stopped: "توقف.", askLabel: "اسأل دليل عن بيانات هذا التطبيق",
+    gotIt: "حسنًا", askingAbout: "موضوع السؤال", model: "النموذج", day: "اليوم", company: "الشركة", latest: "الأحدث", allCompanies: "كل الشركات", changeHint: "غيّرها من الأزرار أعلى المحادثة.", suggested: "أسئلة مقترحة",
   },
 } as const;
 
@@ -167,6 +176,7 @@ function firstName(name: string | null): string | null {
 }
 
 export function Dalil({ companies, calendar, tops, user }: { companies: Company[]; calendar: DalilCalendar; tops: Partial<Record<string, string>>; user: DalilUser }) {
+  const appLang: "en" | "ar" = useLocale() === "ar" ? "ar" : "en";
   const pathname = usePathname() ?? "/";
   const params = useSearchParams();
   const touring = !!params?.get("tour");
@@ -230,7 +240,8 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
   const setCtx = (patch: Partial<DalilContext>) => setEdited({ key: urlKey, ctx: { ...ctx, ...patch } });
   const isFull = full || tier === "mobile";
   const lastMsg = messages[messages.length - 1];
-  const uiLang: "en" | "ar" = lastMsg ? (lastMsg.role === "user" ? (ARABIC.test(lastMsg.text) ? "ar" : "en") : lastMsg.answer.language) : "en";
+  // Dalil's interface (header, chips, side column, bars) follows the app language; replies follow the message.
+  const uiLang = appLang;
   const t = UI[uiLang];
   const unavailable = !busy && lastMsg?.role === "dalil" && (lastMsg.answer.status === "unavailable" || lastMsg.answer.status === "limited");
   const shown: MascotState = busy ? "thinking" : sleepy ? "sleepy" : typing ? "listening" : mood;
@@ -524,7 +535,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     document.documentElement.setAttribute("data-dalil-resizing", "");
     let w = startW;
     const move = (ev: PointerEvent) => {
-      w = Math.max(MIN_W, Math.min(MAX_W, startW + (startX - ev.clientX)));
+      w = Math.max(MIN_W, Math.min(MAX_W, startW + (startX - ev.clientX) * (document.documentElement.dir === "rtl" ? -1 : 1)));
       setWidth(w);
     };
     const up = () => {
@@ -567,7 +578,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
         signal: controller.signal,
       });
       if (res.status === 401) {
-        reply = { answer: { ...UNAVAILABLE, text: "Your session has ended. Sign in again to use Dalil.", mascot: "idle" }, query: null };
+        reply = { answer: { ...UNAVAILABLE, language: appLang, text: UI[appLang].sessionEnded, mascot: "idle" }, query: null };
       } else if ((res.headers.get("content-type") ?? "").includes("ndjson") && res.body) {
         reply = (await readStream(res.body, (st) => setSteps((x) => [...x, st]))) ?? { answer: UNAVAILABLE, query: null };
       } else {
@@ -580,7 +591,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
         if (req.question) setInput(req.question); // stopped by the user: the question was taken back, so return it
         setBusy(false);
         setMood("idle");
-        setAnnounce("Stopped.");
+        setAnnounce(UI[appLang].stopped);
         return;
       }
       reply = { answer: UNAVAILABLE, query: null };
@@ -638,7 +649,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     talkMemo.current = { last: null, unclear: 0, named: false };
     setFailed(false);
     setMood("idle");
-    setAnnounce("New conversation.");
+    setAnnounce(UI[appLang].newConversation);
     field.current?.focus();
   };
 
@@ -646,7 +657,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
   const model = modelOf(ctx);
   const day = dayOf(ctx, calendar);
-  const cards = welcomeCards(ctx, !ctx.date ? tops[model] ?? null : null);
+  const cards = welcomeCards(ctx, !ctx.date ? tops[model] ?? null : null, uiLang);
   const showSide = isFull && tier === "desktop";
   const column = isFull ? "mx-auto w-full max-w-[820px]" : "w-full";
 
@@ -656,12 +667,12 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
       {/* Large screens: bottom-right inside the right gutter (main and footer keep it empty). Hidden while open. */}
       {!open && (
-        <div data-dalil-launcher className="fixed right-4 bottom-5 z-40 hidden w-16 flex-col items-center gap-2 lg:flex">
+        <div data-dalil-launcher className="fixed end-4 bottom-5 z-40 hidden w-16 flex-col items-center gap-2 lg:flex">
           {bubble && (
             <div role="note" data-dalil-bubble className="dalil-rise w-[4.75rem] rounded-xl border border-border bg-surface-1 p-1.5 text-center text-[12px] leading-4 text-foreground shadow-lg">
-              <p className="px-0.5 pt-0.5">Hi, I&rsquo;m Dalil. Ask me about the rankings.</p>
+              <p className="px-0.5 pt-0.5">{t.hi}</p>
               <button type="button" onClick={dismissBubble} className="mt-1 inline-flex min-h-11 w-full items-center justify-center rounded-md text-[12px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-                Got it
+                {t.gotIt}
               </button>
             </div>
           )}
@@ -675,15 +686,15 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
               onClick={openPanel}
               onMouseEnter={hopOnHover}
               onFocus={hopOnHover}
-              aria-label="Open Dalil"
+              aria-label={t.open}
               aria-haspopup="dialog"
               aria-controls={panelId}
               className={cn("dalil-launcher flex size-16 items-center justify-center rounded-full border border-border bg-surface-1 shadow-lg transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none", floating && "dalil-launcher-float")}
             >
               <DalilMascot state={sleepy ? "sleepy" : "idle"} size={34} hop={hop} gaze={launcherGaze} />
             </button>
-            <span role="tooltip" className="pointer-events-none absolute right-0 bottom-full mb-2 hidden rounded-md bg-foreground px-2 py-1 text-[12px] whitespace-nowrap text-background group-hover:block group-focus-within:block">
-              Open Dalil
+            <span role="tooltip" className="pointer-events-none absolute end-0 bottom-full mb-2 hidden rounded-md bg-foreground px-2 py-1 text-[12px] whitespace-nowrap text-background group-hover:block group-focus-within:block">
+              {t.open}
             </span>
           </span>
         </div>
@@ -695,10 +706,10 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
           ref={launcherMob}
           type="button"
           onClick={openPanel}
-          aria-label="Open Dalil"
+          aria-label={t.open}
           aria-haspopup="dialog"
           aria-controls={panelId}
-          title="Open Dalil"
+          title={t.open}
           data-dalil-launcher
           className="dalil-launcher inline-flex size-11 items-center justify-center rounded-full border border-border bg-surface-1 transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none"
         >
@@ -710,11 +721,11 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
       {/* Phones and tablets: the first-visit note sits in the page flow and pushes content down. */}
       {noteSlot && bubble && !open && createPortal(
         <div role="note" data-dalil-bubble className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-surface-1 py-1 ps-3 pe-1 text-dense text-foreground">
-          <p className="min-w-0 flex-1">Hi, I&rsquo;m Dalil. Ask me about the rankings.</p>
+          <p className="min-w-0 flex-1">{t.hi}</p>
           <button type="button" onClick={openPanel} className="inline-flex min-h-11 items-center rounded-md px-3 font-medium text-link hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-            Ask Dalil
+            {t.ask}
           </button>
-          <button type="button" onClick={dismissBubble} aria-label="Dismiss" className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+          <button type="button" onClick={dismissBubble} aria-label={t.dismiss} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
             <X className="size-4" aria-hidden />
           </button>
         </div>,
@@ -753,7 +764,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
           onKeyDown={wake}
           className={cn(
             "dalil-panel dalil-panel-enter fixed z-50 flex flex-col overflow-hidden bg-background",
-            isFull && tier === "mobile" ? "inset-0" : isFull ? "inset-y-0 right-0" : "inset-y-0 right-0 border-l border-border shadow-2xl xl:shadow-none",
+            isFull && tier === "mobile" ? "inset-0" : isFull ? "inset-y-0 end-0" : "inset-y-0 end-0 border-s border-border shadow-2xl xl:shadow-none",
             minimized && "dalil-min",
           )}
           // Full screen is the full width (not inset-0), so shrinking to the side panel animates the width.
@@ -763,19 +774,22 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
             <div
               role="separator"
               aria-orientation="vertical"
-              aria-label="Resize Dalil"
+              aria-label={t.resize}
               aria-valuemin={MIN_W}
               aria-valuemax={MAX_W}
               aria-valuenow={width}
               tabIndex={0}
               onPointerDown={startResize}
               onKeyDown={(e) => {
-                if (e.key === "ArrowLeft") { e.preventDefault(); resizeBy(20); }
-                if (e.key === "ArrowRight") { e.preventDefault(); resizeBy(-20); }
+                // The handle is on the page side: towards the page grows the panel (left in English, right in Arabic).
+                const grow = document.documentElement.dir === "rtl" ? "ArrowRight" : "ArrowLeft";
+                const shrink = grow === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+                if (e.key === grow) { e.preventDefault(); resizeBy(20); }
+                if (e.key === shrink) { e.preventDefault(); resizeBy(-20); }
               }}
-              className="group absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize focus-visible:outline-none"
+              className="group absolute inset-y-0 start-0 z-10 w-2 cursor-col-resize focus-visible:outline-none"
             >
-              <span className="absolute inset-y-0 left-0 w-0.5 bg-transparent transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary" />
+              <span className="absolute inset-y-0 start-0 w-0.5 bg-transparent transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary" />
             </div>
           )}
 
@@ -833,7 +847,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
               <div ref={log} data-dalil-log onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) follow.current = false; }} onTouchMove={() => { follow.current = false; }} role="log" aria-label="Conversation with Dalil" aria-live="off" className="dalil-log min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <div className={cn(column, "px-4 pt-4 pb-6")}>
                   {messages.length === 0 && !busy && (
-                    <Welcome cards={cards} mood={shown} wide={isFull} onPick={(c) => void send({ action: c.action, shown: c.text })} />
+                    <Welcome lang={uiLang} cards={cards} mood={shown} wide={isFull} onPick={(c) => void send({ action: c.action, shown: c.text })} />
                   )}
                   <ol className="grid gap-5">
                     {messages.map((m, i) => {
@@ -887,7 +901,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
                       submit();
                     }}
                   >
-                    <label htmlFor={`${panelId}-q`} className="sr-only">Ask Dalil about the data in this app</label>
+                    <label htmlFor={`${panelId}-q`} className="sr-only">{t.askLabel}</label>
                     <textarea
                       id={`${panelId}-q`}
                       ref={field}
@@ -939,20 +953,20 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
             {/* Full screen on wide screens: suggested questions and the current context. */}
             {showSide && (
-              <aside className="hidden w-[300px] shrink-0 flex-col gap-5 overflow-hidden border-l border-border bg-surface-1/60 p-4 xl:flex" aria-label="Context and suggestions">
+              <aside className="hidden w-[300px] shrink-0 flex-col gap-5 overflow-hidden border-s border-border bg-surface-1/60 p-4 xl:flex" aria-label={t.context}>
                 <section>
-                  <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">Asking about</h3>
+                  <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">{t.askingAbout}</h3>
                   <dl className="mt-2 grid gap-2 text-[13px]">
-                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Model</dt><dd className="text-end font-medium text-foreground">{MODELS[model].letter} · {MODELS[model].label}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Day</dt><dd className="num font-medium text-foreground">{day ? dayLabel(day) : "Latest"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Company</dt><dd className="font-medium text-foreground">{ctx.company ?? "All companies"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{t.model}</dt><dd className="text-end font-medium text-foreground">{MODELS[model].letter} · {MODELS[model].label}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{t.day}</dt><dd className="num font-medium text-foreground">{day ? dayLabel(day) : t.latest}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{t.company}</dt><dd className="font-medium text-foreground">{ctx.company ?? t.allCompanies}</dd></div>
                   </dl>
-                  <p className="mt-2 text-[11.5px] text-muted-foreground">Change these with the chips above the conversation.</p>
+                  <p className="mt-2 text-[11.5px] text-muted-foreground">{t.changeHint}</p>
                 </section>
                 <section className="min-h-0">
-                  <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">Suggested questions</h3>
+                  <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">{t.suggested}</h3>
                   <ul className="mt-2 grid gap-1.5">
-                    {suggestionsFor(ctx).map((s) => (
+                    {suggestionsFor(ctx, uiLang).map((s) => (
                       <li key={s.text}>
                         <button type="button" disabled={busy} dir={s.lang === "ar" ? "rtl" : "ltr"} lang={s.lang} onClick={() => void send({ action: s.action, shown: s.text })} className={cn("min-h-11 w-full rounded-xl border border-border bg-surface-1 px-3 py-2 text-start text-[13px] text-foreground transition-colors hover:border-primary/40 hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50", s.lang === "ar" && "font-arabic")}>
                           {s.text}
@@ -976,7 +990,7 @@ function IconButton({ label, onClick, disabled, pressed, children }: { label: st
       <button type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={pressed} className="inline-flex size-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40 pointer-coarse:size-11">
         {children}
       </button>
-      <span role="tooltip" className="pointer-events-none absolute top-full right-0 z-30 mt-1 hidden rounded-md bg-foreground px-2 py-1 text-[12px] whitespace-nowrap text-background group-hover:block group-has-focus-visible:block">
+      <span role="tooltip" className="pointer-events-none absolute top-full end-0 z-30 mt-1 hidden rounded-md bg-foreground px-2 py-1 text-[12px] whitespace-nowrap text-background group-hover:block group-has-focus-visible:block">
         {label}
       </span>
     </span>

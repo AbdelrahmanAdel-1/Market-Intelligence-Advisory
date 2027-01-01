@@ -6,8 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns2, Pause, Play, Target, ListOrdered } from "lucide-react";
 import { ModelLetter } from "@/components/context/model-tag";
 import { date as fmtDate } from "@/lib/format";
-import { MODEL_COLOR, MODEL_ORDER, MODEL_PARAM, MODELS, OUTSIDE_LABEL, PERIOD_LABEL, type ModelKey } from "@/lib/models";
+import { MODEL_COLOR, MODEL_ORDER, MODEL_PARAM, MODELS, outsideLabel, PERIOD_LABEL, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "next-intl";
 
 export type ReplaySeries = {
   dates: string[];
@@ -198,7 +199,7 @@ export function Replay({ model, series, tickers, names, initialDate, initialView
           <p className="ms-auto text-right" aria-live="polite">
             <span className="num block text-[15px] font-semibold text-foreground">{fmtDate(date)}</span>
             <span className="block text-caption text-muted-foreground">
-              {period ? `${PERIOD_LABEL[period]} period` : OUTSIDE_LABEL} · day {index + 1} of {shared.length}
+              {period ? `${PERIOD_LABEL[period]} period` : outsideLabel()} · day {index + 1} of {shared.length}
             </span>
           </p>
         </div>
@@ -252,8 +253,10 @@ function Timeline({ dates, periods, index, onChange }: { dates: string[]; period
     else segments.push({ from: i, to: i, period: p });
   });
   const gaps = dates.flatMap((d, i) => (i > 0 && days(dates[i - 1], d) > GAP_DAYS ? [i] : []));
+  const t = useTranslations("replay");
+  // Time runs left to right in both languages: the bar, the slider and the dates are never mirrored.
   return (
-    <div className="grid gap-1">
+    <div dir="ltr" className="grid gap-1">
       <div className="relative h-2 overflow-hidden rounded-full bg-surface-2" aria-hidden>
         {segments.map((s) => (
           <span key={s.from} className={cn("absolute inset-y-0", s.period === "final_test" ? "bg-[var(--seq-4)]" : s.period === "development" ? "bg-[var(--seq-2)]" : "hatch")}
@@ -262,15 +265,15 @@ function Timeline({ dates, periods, index, onChange }: { dates: string[]; period
         {gaps.map((g) => <span key={g} className="absolute inset-y-0 w-[3px] -translate-x-1/2 bg-background" style={{ left: `${((g - 0.5) / n) * 100}%` }} />)}
       </div>
       <input type="range" min={0} max={dates.length - 1} step={1} value={index} onChange={(e) => onChange(Number(e.target.value))}
-        aria-label="Prediction day" aria-valuetext={`${fmtDate(dates[index])}, ${periods[index] ? PERIOD_LABEL[periods[index]!] : OUTSIDE_LABEL}`}
+        aria-label={t("day")} aria-valuetext={`${fmtDate(dates[index])}, ${periods[index] ? PERIOD_LABEL[periods[index]!] : outsideLabel()}`}
         className="w-full accent-[var(--primary)]" />
       <div className="flex flex-wrap justify-between gap-2 text-[11px] text-muted-foreground">
         <span className="num">{fmtDate(dates[0])}</span>
         <span className="flex flex-wrap gap-3">
-          <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-[var(--seq-2)]" aria-hidden />Development</span>
-          <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-[var(--seq-4)]" aria-hidden />Unseen test</span>
-          <span className="inline-flex items-center gap-1"><span className="hatch inline-block h-2 w-3 rounded-sm" aria-hidden />Outside both</span>
-          {gaps.length > 0 && <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-[3px] bg-foreground/50" aria-hidden />gap in dates</span>}
+          <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-[var(--seq-2)]" aria-hidden />{PERIOD_LABEL.development}</span>
+          <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-[var(--seq-4)]" aria-hidden />{PERIOD_LABEL.final_test}</span>
+          <span className="inline-flex items-center gap-1"><span className="hatch inline-block h-2 w-3 rounded-sm" aria-hidden />{outsideLabel()}</span>
+          {gaps.length > 0 && <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-[3px] bg-foreground/50" aria-hidden />{t("gap")}</span>}
         </span>
         <span className="num">{fmtDate(dates[dates.length - 1])}</span>
       </div>

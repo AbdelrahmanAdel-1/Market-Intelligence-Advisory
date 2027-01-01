@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useTheme } from "next-themes";
+import { useLocale, useTranslations } from "next-intl";
 import { useState, useSyncExternalStore } from "react";
 import { Keyboard, LogOut, Menu, Moon, Sun, User } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
@@ -30,6 +31,7 @@ const useMounted = () =>
 // ── theme ──────────────────────────────────────────────────────────────────
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
+  const t = useTranslations("shell");
   const mounted = useMounted();
   const dark = !mounted || resolvedTheme !== "light";
   return (
@@ -37,8 +39,8 @@ export function ThemeToggle() {
       variant="ghost"
       size="icon"
       onClick={() => setTheme(dark ? "light" : "dark")}
-      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-      title={dark ? "Light theme" : "Dark theme"}
+      aria-label={dark ? t("toLight") : t("toDark")}
+      title={dark ? t("lightTheme") : t("darkTheme")}
     >
       {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </Button>
@@ -71,13 +73,14 @@ export function Avatar({ user, className }: { user: MenuUser; className?: string
 
 export function UserMenu({ user }: { user: MenuUser }) {
   const { resolvedTheme, setTheme } = useTheme();
+  const t = useTranslations("shell");
   const [leaving, setLeaving] = useState(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button type="button" className="rounded-full hover:ring-2 hover:ring-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]">
           <Avatar user={user} />
-          <span className="sr-only">Account menu for {user.name}</span>
+          <span className="sr-only">{t("accountMenu", { name: user.name })}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
@@ -91,20 +94,20 @@ export function UserMenu({ user }: { user: MenuUser }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link href="/settings">
-            <User className="size-4" /> Profile and settings
+            <User className="size-4" /> {t("profile")}
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setTheme(resolvedTheme === "light" ? "dark" : "light")}>
           {resolvedTheme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
-          {resolvedTheme === "light" ? "Dark theme" : "Light theme"}
+          {resolvedTheme === "light" ? t("darkTheme") : t("lightTheme")}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => window.setTimeout(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true })), 0)}>
-          <Keyboard className="size-4" /> Search
-          <span className="ml-auto text-[12px] text-subtle">Ctrl K</span>
+          <Keyboard className="size-4" /> {t("search")}
+          <span className="ms-auto text-[12px] text-subtle" dir="ltr">Ctrl K</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={leaving} onSelect={(e) => { e.preventDefault(); setLeaving(true); void signOutNow(); }}>
-          <LogOut className="size-4" /> {leaving ? "Signing out…" : "Sign out"}
+          <LogOut className="size-4" /> {leaving ? t("signingOut") : t("signOut")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -114,14 +117,16 @@ export function UserMenu({ user }: { user: MenuUser }) {
 // ── mobile / tablet navigation drawer ──────────────────────────────────────
 export function MobileNav() {
   const [open, setOpen] = useState(false);
+  const t = useTranslations("shell");
+  const rtl = useLocale() === "ar";
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
+        <Button variant="ghost" size="icon" className="lg:hidden" aria-label={t("openNav")}>
           <Menu className="size-5" />
         </Button>
       </SheetTrigger>
-      <SheetContent side="left" className="w-[260px] gap-0 bg-surface-1 p-0">
+      <SheetContent side={rtl ? "right" : "left"} className="w-[260px] gap-0 bg-surface-1 p-0">
         <SheetTitle className="flex h-[52px] items-center border-b border-border px-4">
           <Wordmark />
         </SheetTitle>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRight } from "lucide-react";
@@ -18,19 +19,22 @@ import type { RiskDay, RiskLight, RiskScorecard, RiskSummary } from "@/lib/data"
 import { one } from "@/lib/context";
 import { fmtMetric, METRICS, metricFromParam, metricUnit, type MetricId } from "@/lib/metrics";
 import { DASH, date as fmtDate, pct, session } from "@/lib/format";
-import { MODEL_ORDER, MODELS, modelFromParam, UNSEEN_NOTE, type ModelKey } from "@/lib/models";
+import { MODEL_ORDER, MODELS, modelFromParam, unseenNote, type ModelKey } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 
-export const metadata: Metadata = { title: "Rankings" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("rankings.title") };
+}
 
 const ORDER: RiskLight[] = ["red", "yellow", "green"];
 
-export default function RankingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function RankingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Rankings"
-        description="The volatility ranking: which of the 15 companies each model expected to move the most over the next 20 sessions, day by day. A high place means large moves up or down, not a forecast of losses."
+        title={tp("rankings.title")}
+        description={tp("rankings.description")}
       />
       <Suspense fallback={<PanelSkeleton height={720} />}>
         <View searchParams={searchParams} />
@@ -142,7 +146,7 @@ function Reliability({ model, summary, scorecard, metric }: { model: ModelKey; s
       id="risk-reliability"
       title={`How reliable is model ${MODELS[model].letter}?`}
       description={`What happened next: how often companies in each group fell more than ${pct(largeFall, 0)} from a peak within the next ${summary.horizonSessions} sessions, and the ranking score.`}
-      footnote={`${UNSEEN_NOTE} The unseen test fell in a falling market. A low place does not mean safe, and it does not mean a higher return.`}
+      footnote={`${unseenNote()} The unseen test fell in a falling market. A low place does not mean safe, and it does not mean a higher return.`}
     >
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Reliability table">
         <table className="w-full min-w-[620px] border-collapse text-body">

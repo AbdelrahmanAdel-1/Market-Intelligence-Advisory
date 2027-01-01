@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -12,22 +13,25 @@ import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { getBaseline, getModelHistory, getNewsFeed, getRiskDay, getRiskScorecard, getWeeklyVolatility, listPocCompanies } from "@/lib/data";
 import { hrefWith, one } from "@/lib/context";
 import { actualGrid, predictedGrid, steps } from "@/lib/heatmap";
-import { MODEL_ORDER, MODEL_PARAM, MODELS, STUDY_LABEL } from "@/lib/models";
+import { MODEL_ORDER, MODEL_PARAM, MODELS } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 import { TOUR, tourHref } from "@/lib/tour";
 
-export const metadata: Metadata = { title: "Overview" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("overview.title") };
+}
 
 /** "What changed" compares with the ranking 5 prediction days earlier. */
 const STEP_BACK = 5;
 const DAY = 86_400_000;
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Overview"
-        description={`${STUDY_LABEL}: four models rank the 15 companies in this prototype by how much their prices are expected to move over the next 20 sessions. Choose a model and a day.`}
+        title={tp("overview.title")}
+        description={tp("overview.description", { study: (await getTranslations("common"))("study") })}
         actions={
           <Link
             href={tourHref(1)}
@@ -35,7 +39,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover"
           >
             <Play className="size-4" aria-hidden />
-            Start demo<span className="sr-only">: a {TOUR.length}-step guided tour of the real pages</span>
+            {tp("overview.startDemo")}<span className="sr-only">{tp("overview.startDemoSr", { steps: TOUR.length })}</span>
           </Link>
         }
       />

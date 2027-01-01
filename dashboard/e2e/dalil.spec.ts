@@ -88,7 +88,8 @@ test.describe("Dalil", () => {
     await expect(panel).toBeVisible();
     await expect(launcher).toBeHidden();
     await expect(panel).toContainText("Every answer comes with its evidence.");
-    await expect(panel).toContainText("كل إجابة ومعها دليلها.");
+    // The welcome follows the app language: the Arabic line is checked in Arabic mode (i18n.spec.ts).
+    await expect(panel).not.toContainText("كل إجابة ومعها دليلها.");
     await expect(panel).toContainText("Answers come only from this app's data");
     await expect(panel).not.toContainText("personal information");   // the full notice is behind the info button
     await panel.getByRole("button", { name: "About Dalil's answers" }).click();

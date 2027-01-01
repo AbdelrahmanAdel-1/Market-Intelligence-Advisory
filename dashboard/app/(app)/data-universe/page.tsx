@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
@@ -15,7 +16,9 @@ import { getDataSummary, getDataUniverse, getNewsCoverage, listPocCompanies } fr
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int, month } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Data & universe" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("data.title") };
+}
 
 const PAGE_PROVENANCE: Provenance = {
   kind: "real",
@@ -23,12 +26,13 @@ const PAGE_PROVENANCE: Provenance = {
   sources: ["PostgreSQL"],
 };
 
-export default function DataUniversePage() {
+export default async function DataUniversePage() {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Data & universe"
-        description="What the research stands on: the data in the project database, who was in the EGX100 at each review, and how much news covers each company."
+        title={tp("data.title")}
+        description={tp("data.description")}
         provenance={PAGE_PROVENANCE}
       />
       <Suspense fallback={<PanelSkeleton height={640} />}>

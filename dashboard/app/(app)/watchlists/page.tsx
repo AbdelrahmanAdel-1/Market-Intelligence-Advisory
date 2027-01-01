@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
 import { PanelSkeleton } from "@/components/data/states";
@@ -10,7 +11,9 @@ import type { Provenance } from "@/lib/data/schemas";
 import { resolveContext } from "@/lib/model-context";
 import { withModelRanks } from "@/lib/watch";
 
-export const metadata: Metadata = { title: "Watchlists" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("watchlists.title") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -20,10 +23,11 @@ const REAL: Provenance = {
   sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
 
-export default function WatchlistsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function WatchlistsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
-      <PageHeader title="Watchlists" description="Your own lists of companies to follow, with their price, volatility group and news on any trading day of the study year." provenance={REAL} />
+      <PageHeader title={tp("watchlists.title")} description={tp("watchlists.description")} provenance={REAL} />
       <Suspense fallback={<PanelSkeleton height={360} />}>
         <Watchlists searchParams={searchParams} />
       </Suspense>

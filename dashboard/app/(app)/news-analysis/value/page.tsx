@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
 import { Panel } from "@/components/data/panel";
@@ -6,21 +7,24 @@ import { PanelSkeleton } from "@/components/data/states";
 import { NewsUnavailable } from "@/components/news-analysis/parts";
 import { ResearchPanel } from "@/components/news-analysis/sections";
 import { GLOSSARY, InShort, More, PhaseTabs, Term } from "@/components/news-analysis/ux";
-import { UNSEEN_NOTE } from "@/lib/models";
+import { unseenNote } from "@/lib/models";
 import { AblationRun, FlagChip, LlmResidualTable, ScreeningTable } from "@/components/news-analysis/value";
 import { getModelCompare, getNewsValue } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int, num, pct } from "@/lib/format";
 import { llmIsReal } from "@/lib/llm";
 
-export const metadata: Metadata = { title: "News analysis: value beyond prices" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("value.title") };
+}
 
-export default function NewsValuePage() {
+export default async function NewsValuePage() {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="News analysis: value beyond prices"
-        description="Does the news tell us anything about future volatility that past prices do not already?"
+        title={tp("value.title")}
+        description={tp("value.description")}
       />
       <PhaseTabs active={3} />
       <Suspense fallback={<PanelSkeleton height={720} />}>
@@ -61,7 +65,7 @@ async function ValueBody() {
             So news is most useful beside the ranking: it explains what happened and what is pending.
           </>,
         ]}
-        note={UNSEEN_NOTE}
+        note={unseenNote()}
       />
 
       <ResearchPanel research={research} provenance={blocks.research} />
@@ -94,7 +98,7 @@ async function ValueBody() {
         title="Adding news inputs one at a time (steps 0 to 6)"
         description={<>M0 ranks on prices only. M1 to M6 each add one more sentiment feature. Scored with <Term define={GLOSSARY.ndcg}>NDCG@3</Term>: does the model put the truly most volatile 3 on top?</>}
         provenance={ablationProv}
-        footnote={`Rule, fixed before testing: ${ablation.rule} The unseen test was looked at only once, after the choice. ${UNSEEN_NOTE} A random order scores about ${ranker ? num(ranker.randomNdcgAt3, 2) : "0.35"}; ${ranker ? pct(ranker.newsCoverage, 0) : "—"} of company-days had any news.`}
+        footnote={`Rule, fixed before testing: ${ablation.rule} The unseen test was looked at only once, after the choice. ${unseenNote()} A random order scores about ${ranker ? num(ranker.randomNdcgAt3, 2) : "0.35"}; ${ranker ? pct(ranker.newsCoverage, 0) : "—"} of company-days had any news.`}
       >
         <div className="grid gap-6">
           {ranker && <AblationRun run={ranker} />}

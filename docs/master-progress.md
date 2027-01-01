@@ -64,7 +64,32 @@ Reread both files after any interruption and continue from the first unchecked s
 - [x] 3.7 tests: e2e/evidence.spec.ts (12): full screen, side panel, company row, why section, Ctrl-click, slow page,
   missing evidence, refresh, phone bar, phone Back, Arabic bar; Back/Forward
 - [x] 3.8 checks: pytest 1,654 / 3 skipped; ruff, tsc, eslint clean; Playwright 99/99
-## Part 4: English and Arabic
+## Part 4: English and Arabic (first pass committed; coverage partial, see 4.2)
+- [x] 4.1 English / العربية in the top bar, Settings (Language panel) and sign-in / sign-up; a `locale` cookie (1 year,
+  no DB change); the same URL re-renders in place (router.refresh), so page, model, date, company, filters, sign-in and
+  Dalil's conversation stay; `<html lang dir>` rendered on the server, so no flash; first visit: Arabic if the browser's
+  Accept-Language starts with "ar", otherwise English
+- [~] 4.2 next-intl 4.17.5; messages/en.json + ar.json (233 keys) plus typed Arabic tables in i18n/data-ar.ts (model
+  names, inputs, periods, study labels, industries) and Dalil's own two-language interface table. Translated: shell
+  (sidebar, top bar, footer, search, skip link), Settings, sign-in / sign-up / errors, not-found, every page title and
+  header, the model switch, date picker + calendar, study chips, provenance badges, loading labels, the guided demo,
+  Dalil's interface (chips, calendar, side column, welcome, suggestions), the replay timeline legend, company page header.
+  NOT yet translated: the body text of the deeper pages (about 1,000 strings by a rough count: data-universe, quality
+  checks, company tabs, news insights, explainability, compare, watchlists, alerts, charts) and API-supplied notes
+  (provenance notes, verdict sentences). In Arabic mode those parts show English.
+- [x] 4.3 Modern Standard Arabic, terms from docs/glossary.md; warnings kept as strong (checked in docs/arabic-review.md)
+- [x] 4.4 headlines, excerpts, source names, tickers, emails and technical names untranslated; "Arabic source" label next
+  to Arabic headlines in English mode (Articles, Overview, News insights, company pages)
+- [x] 4.5 0-9 digits in both languages (test); dates "26 May 2022" / "26 مايو 2022"; same values and rounding (test)
+- [x] 4.6 real RTL: lang/dir on <html>, logical properties in the shell, Dalil mirrored to the left, arrows flip
+  (global rule), tour arrow keys follow reading direction; logo, play button, charts and the replay timeline are not mirrored
+- [x] 4.7 Dalil's chips, side column, welcome and buttons follow the app language; answers follow the message language
+- [x] 4.8 tests: e2e/i18n.spec.ts (30): key parity, variable parity, same numbers, 0-9 digits, one term per idea, no
+  hardcoded English in fully translated files, first visit (ar / en), switch keeps URL and state and is remembered,
+  switch keeps Dalil's conversation, Dalil in Arabic, Settings radio group, no unexpected English in sidebar / top bar /
+  header on 13 pages and in Settings, same numbers in the Rankings table, Arabic-source label
+- [x] 4.9 back-translation pass: docs/arabic-review.md
+- [x] checks: pytest 1,654 / 3 skipped; ruff, tsc, eslint clean; production build OK; Playwright 127/127
 ## Part 5: design audit
 ## Part 6: bug hunt
 ## Part 7: final check
@@ -86,8 +111,21 @@ Reread both files after any interruption and continue from the first unchecked s
   are not throttled; the app's default stays 6.
 - Part 2: the user's first name never leaves the browser: the server returns a "{name}" form of greeting replies.
 
+- Part 4: the language is a cookie, not a URL prefix, so every existing link and bookmark keeps working.
+- Part 4: `cacheComponents` / `partialPrefetching` were turned off so `<html lang dir>` can follow the cookie on each
+  request (otherwise the static shell would flash English). Pages were already per-request; no data changed.
+- Part 4: model names, periods and study labels are read through a locale-aware table (lib/models.ts), so every page
+  that already used them switched language without call-site changes.
+- Part 4: the brand "Market Intelligence & Advisory" stays in Latin letters in Arabic mode (brand rule).
+- Part 4: known minor risk: month names in client components are chosen from a module-level language during server
+  rendering; two simultaneous requests in different languages could in theory render one date in the other language
+  until the browser hydrates. Not observed.
+
 ## Blocked / left for the user
 - Part 3, not covered: a page that fails to load during evidence navigation. Next.js then falls back to a full page
   load, which resets Dalil's conversation (client state). Dalil shows "The page did not open" after 20 s if the
   navigation never completes, but no browser test simulates a network failure; left for the user to decide whether
   to keep the conversation in sessionStorage.
+- Part 4: full translation of the deeper page bodies (about 1,000 strings) and of API-supplied notes is not done; the
+  translated surfaces are listed in 4.2. Arabic mode is usable for the shell, the demo path headers, Settings, sign-in
+  and Dalil, but mixes English on inner pages.

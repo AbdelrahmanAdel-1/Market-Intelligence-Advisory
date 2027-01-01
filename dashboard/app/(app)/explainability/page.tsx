@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ContextBar } from "@/components/context/context-bar";
 import { PageHeader } from "@/components/data/page-header";
@@ -10,15 +11,18 @@ import { nearestDate, one } from "@/lib/context";
 import { metricFromParam } from "@/lib/metrics";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 
-export const metadata: Metadata = { title: "Explainability" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("explainability.title") };
+}
 
 /** Default distance between the two days of "Why did the rank change?". */
 const GAP = 5;
 
-export default function ExplainabilityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function ExplainabilityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
-      <PageHeader title="Explainability" description="Why each model ranks a company where it does, why its rank changed between two days, and how right the ranking turned out. The page is the same for every model; only the model changes." />
+      <PageHeader title={tp("explainability.title")} description={tp("explainability.description")} />
       <Suspense fallback={<ExplainSkeleton />}>
         <View searchParams={searchParams} />
       </Suspense>

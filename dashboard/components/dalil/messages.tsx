@@ -344,17 +344,17 @@ function CalmIcon({ status }: { status: DalilAnswer["status"] }) {
 export type WelcomeCard = { kind: "ranking" | "why" | "compare" | "news"; title: string; text: string; action: DalilAction };
 const ICON = { ranking: ListOrdered, why: HelpCircle, compare: Scale, news: Newspaper };
 
-export function Welcome({ cards, mood, onPick, wide }: { cards: WelcomeCard[]; mood: MascotState; onPick: (c: WelcomeCard) => void; wide: boolean }) {
+export function Welcome({ cards, mood, onPick, wide, lang = "en" }: { cards: WelcomeCard[]; mood: MascotState; onPick: (c: WelcomeCard) => void; wide: boolean; lang?: "en" | "ar" }) {
+  const ar = lang === "ar";
   return (
-    <div className="dalil-rise flex flex-col items-center px-1 pt-6 pb-2 text-center">
+    <div dir={ar ? "rtl" : "ltr"} lang={lang} className={cn("dalil-rise flex flex-col items-center px-1 pt-6 pb-2 text-center", ar && "font-arabic")}>
       <span className="relative">
         <span aria-hidden className="absolute inset-0 -z-10 scale-150 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--glow-from)_45%,transparent),transparent)] blur-xl" />
         <DalilMascot state={mood} size={96} />
       </span>
-      <h3 className="mt-4 text-[20px] font-semibold tracking-tight text-foreground">Hi, I&rsquo;m Dalil.</h3>
-      <p className="mt-1 text-dense text-text-2">Every answer comes with its evidence.</p>
-      <p lang="ar" dir="rtl" className="font-arabic mt-0.5 text-dense text-muted-foreground">كل إجابة ومعها دليلها.</p>
-      <ul className={cn("mt-6 grid w-full gap-2 text-start", wide ? "grid-cols-2" : "grid-cols-1 min-[400px]:grid-cols-2")} aria-label="Suggested questions">
+      <h3 className="mt-4 text-[20px] font-semibold tracking-tight text-foreground">{ar ? "أهلًا، أنا دليل." : "Hi, I’m Dalil."}</h3>
+      <p className="mt-1 text-dense text-text-2">{ar ? "كل إجابة ومعها دليلها." : "Every answer comes with its evidence."}</p>
+      <ul className={cn("mt-6 grid w-full gap-2 text-start", wide ? "grid-cols-2" : "grid-cols-1 min-[400px]:grid-cols-2")} aria-label={ar ? "أسئلة مقترحة" : "Suggested questions"}>
         {cards.map((c) => {
           const Icon = ICON[c.kind];
           return (
@@ -366,7 +366,7 @@ export function Welcome({ cards, mood, onPick, wide }: { cards: WelcomeCard[]; m
               >
                 <span className="flex items-center justify-between">
                   <span className="flex size-8 items-center justify-center rounded-xl bg-surface-3 text-accent-ink"><Icon className="size-4" aria-hidden /></span>
-                  <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5" aria-hidden />
                 </span>
                 <span className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">{c.title}</span>
                 <span className="text-[13px] leading-5 font-medium text-foreground">{c.text}</span>

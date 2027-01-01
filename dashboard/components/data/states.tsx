@@ -1,5 +1,6 @@
 import { CircleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "next-intl";
 
 /** Empty state: says what is missing and what to do next (with the brand glow). */
 export function EmptyState({
@@ -45,8 +46,9 @@ export function SkeletonBlock({ className }: { className?: string }) {
 }
 
 export function PanelSkeleton({ height = 280, className }: { height?: number; className?: string }) {
+  const t = useTranslations("states");
   return (
-    <div className={cn("rounded-lg border border-border bg-surface-1 p-5", className)} aria-busy="true" aria-label="Loading">
+    <div className={cn("rounded-lg border border-border bg-surface-1 p-5", className)} aria-busy="true" aria-label={t("loading")}>
       <SkeletonBlock className="h-4 w-40" />
       <SkeletonBlock className="mt-2 h-3 w-64" />
       <div className="mt-5 rounded-md bg-surface-2" style={{ height }} />
