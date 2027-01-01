@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronDown, Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { bi } from "@/lib/bi";
 
 const PHASES = [
   { href: "/news-analysis", step: "1", title: "What the news says", question: "What did the AI find in the news?" },
@@ -42,8 +43,8 @@ export function PhaseTabs({ active }: { active: 1 | 2 | 3 }) {
 /** "What we found": the answer in plain words, before any chart. */
 export function Findings({ children }: { children: React.ReactNode }) {
   return (
-    <section aria-label="What we found" className="grid gap-3">
-      <h2 className="text-[15px] leading-6 font-semibold text-foreground">What we found</h2>
+    <section aria-label={bi("What we found", "ما وجدناه")} className="grid gap-3">
+      <h2 className="text-[15px] leading-6 font-semibold text-foreground">{bi("What we found", "ما وجدناه")}</h2>
       <div className="grid gap-3 main-md:grid-cols-3">{children}</div>
     </section>
   );
@@ -107,14 +108,14 @@ export function HeatTable({ caption, columns, rows, columnLabel, rowLabel }: {
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="text-muted-foreground">
-            <th scope="col" className="sticky left-0 bg-surface-1 px-2 py-1 text-left font-medium">{rowLabel}</th>
+            <th scope="col" className="sticky start-0 bg-surface-1 px-2 py-1 text-start font-medium">{rowLabel}</th>
             {columns.map((c) => <th key={c} scope="col" className="px-1 py-1 text-center font-medium whitespace-nowrap">{columnLabel(c)}</th>)}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.key}>
-              <th scope="row" className="sticky left-0 bg-surface-1 px-2 py-1 text-left font-medium whitespace-nowrap text-foreground">{r.label}</th>
+              <th scope="row" className="sticky start-0 bg-surface-1 px-2 py-1 text-start font-medium whitespace-nowrap text-foreground">{r.label}</th>
               {r.values.map((v, i) => (
                 <td key={i} className="p-0">
                   <div
@@ -137,8 +138,8 @@ export function HeatTable({ caption, columns, rows, columnLabel, rowLabel }: {
 /** The answer in two or three short lines, before any chart. Lighter than a row of cards. */
 export function InShort({ items, note }: { items: React.ReactNode[]; note?: React.ReactNode }) {
   return (
-    <section aria-label="In short" className="rounded-lg border border-border bg-surface-1 px-4 py-3.5">
-      <h2 className="text-[15px] leading-6 font-semibold text-foreground">In short</h2>
+    <section aria-label={bi("In short", "باختصار")} className="rounded-lg border border-border bg-surface-1 px-4 py-3.5">
+      <h2 className="text-[15px] leading-6 font-semibold text-foreground">{bi("In short", "باختصار")}</h2>
       <ul className="mt-2 grid gap-1.5">
         {items.map((item, i) => (
           <li key={i} className="flex gap-2.5 text-dense text-foreground">
@@ -159,7 +160,7 @@ export function More({ label, children, className }: { label: string; children: 
       <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-dense font-medium text-foreground transition-colors hover:border-border-strong [&::-webkit-details-marker]:hidden">
         <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
         <span className="group-open:hidden">{label}</span>
-        <span className="hidden group-open:inline">Show less</span>
+        <span className="hidden group-open:inline">{bi("Show less", "اعرض أقل")}</span>
       </summary>
       <div className="mt-4">{children}</div>
     </details>

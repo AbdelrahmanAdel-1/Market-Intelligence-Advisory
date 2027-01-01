@@ -77,16 +77,101 @@ export const REASON_AR: Record<string, string> = {
   "Traded less than average compared with peers": "تداول أقل من المتوسط مقارنةً بالشركات الأخرى",
   "Trading activity in line with peers": "نشاط تداول مماثل للشركات الأخرى",
   "No single dominant factor": "لا يوجد عامل واحد غالب",
-  "No news this session": "لا أخبار في جلسة التداول هذه",
+  "No news this session": "لا أخبار في يوم التداول هذا",
   "Negative news": "أخبار سلبية",
   "Positive news": "أخبار إيجابية",
   "Mixed or neutral news": "أخبار مختلطة أو محايدة",
   "No news events in the last 20 sessions": "لا أحداث أخبار في آخر 20 يوم تداول",
   "Strong negative news events": "أحداث أخبار سلبية بشدة",
-  "Pending news events": "أحداث أخبار قيد المراجعة",
+  "Pending news events": "أحداث أخبار لم تكتمل بعد",
   "News events reported": "أحداث أخبار مُبلَّغ عنها",
 };
 export const reasonIn = (reason: string, locale: string) => (locale === "ar" ? REASON_AR[reason] ?? reason : reason);
+
+/** Explanation factor groups (API ids). */
+export const GROUP_AR: Record<string, string> = {
+  usual: "التذبذب طويل المدى",
+  recent: "التذبذب قصير المدى (أسبوع)",
+  month: "التذبذب متوسط المدى (شهر)",
+  trading: "نشاط التداول",
+  news: "نبرة الأخبار",
+  events: "أحداث الأخبار",
+};
+/** Explanation measures (API ids). */
+export const FEATURE_AR: Record<string, string> = {
+  vol_5: "التذبذب اليومي، 5 أيام تداول",
+  vol_10: "التذبذب اليومي، 10 أيام تداول",
+  vol_20: "التذبذب اليومي، 20 يوم تداول",
+  vol_60: "التذبذب اليومي، 60 يوم تداول",
+  vol_all_history: "التذبذب اليومي، كل التاريخ",
+  range_5: "الفرق اليومي بين الأعلى والأدنى، 5 أيام تداول",
+  range_20: "الفرق اليومي بين الأعلى والأدنى، 20 يوم تداول",
+  range_60: "الفرق اليومي بين الأعلى والأدنى، 60 يوم تداول",
+  downside_20: "تذبذب الهبوط، 20 يوم تداول",
+  largest_move_20: "أكبر تحرك في يوم واحد، 20 يوم تداول",
+  traded_value_20: "متوسط قيمة التداول اليومية، 20 يوم تداول",
+  net_sentiment: "صافي النبرة",
+  negative_sentiment: "احتمال السلبية",
+  news_intensity: "عدد المقالات",
+  sentiment_dispersion: "الاختلاف بين المقالات",
+  sentiment_trend: "النبرة مقارنة بآخر 5 أيام تداول",
+  sentiment_shock: "مفاجأة النبرة (20 يوم تداول)",
+  events_20: "أحداث الأخبار، 20 يوم تداول",
+  pending_events_20: "الأحداث التي لم تكتمل بعد، 20 يوم تداول",
+  risk_signals_20: "الأحداث السلبية بشدة، 20 يوم تداول",
+  event_tone_20: "نبرة الأحداث، 20 يوم تداول",
+};
+
+/** "EGP 5.5 million" / "EGP 850 thousand" -> "5.5 مليون جنيه" / "850 ألف جنيه"; percentages stay as they are. */
+const moneyAr = (v: string) => v.replace(/^EGP ([\d.,]+) million$/, "$1 مليون جنيه").replace(/^EGP ([\d.,]+) thousand$/, "$1 ألف جنيه");
+/** "highest of 15", "4th highest of 15", "the middle of 15". */
+function standingAr(s: string): string {
+  const mid = s.match(/^the middle of (\d+)$/);
+  if (mid) return `في المنتصف بين ${mid[1]}`;
+  const m = s.match(/^(?:(\d+)(?:st|nd|rd|th) )?(highest|lowest) of (\d+)$/);
+  if (!m) return s;
+  const side = m[2] === "highest" ? "الأعلى" : "الأدنى";
+  return m[1] ? `المرتبة ${m[1]} من ${side} بين ${m[3]}` : `${side} بين ${m[3]}`;
+}
+const PEER = /, against a peer median of (.+): (.+)\.$/;
+/** "5 أيام تداول" (3 to 10 take the plural), "20 يوم تداول". */
+export const tradingDays = (n: string | number) => (Number(n) >= 3 && Number(n) <= 10 ? `${n} أيام تداول` : `${n} يوم تداول`);
+
+/**
+ * The evidence sentences the API writes from fixed templates (src/egx_mi/models/risk_reasons.py, sentiment_daily.py,
+ * news_models_daily.py), said in Arabic with the same figures. A sentence that matches no template stays in English
+ * rather than being guessed.
+ */
+export function evidenceAr(en: string): string {
+  const peer = en.match(PEER);
+  const tail = peer ? `، مقابل وسيط ${moneyAr(peer[1])} بين الشركات: ${standingAr(peer[2])}.` : "";
+  const head = peer ? en.slice(0, peer.index) : en;
+  let m: RegExpMatchArray | null;
+  if (peer && (m = head.match(/^Daily volatility of (\S+) (?:over (\d+) sessions|(since April 2021)) \(about (\S+) annualised\)$/)))
+    return `تذبذب يومي ${m[1]} ${m[3] ? "منذ أبريل 2021" : `على مدى ${tradingDays(m[2])}`} (نحو ${m[4]} سنويًا)${tail}`;
+  if (peer && (m = head.match(/^Average gap of (\S+) between the day's high and low over (\d+) sessions$/)))
+    return `متوسط الفرق بين أعلى سعر وأدناه في اليوم ${m[1]} على مدى ${tradingDays(m[2])}${tail}`;
+  if (peer && (m = head.match(/^Downside volatility \(falls only\) of (\S+) a day over (\d+) sessions$/)))
+    return `تذبذب الهبوط (الانخفاضات فقط) ${m[1]} يوميًا على مدى ${tradingDays(m[2])}${tail}`;
+  if (peer && (m = head.match(/^Largest one-day move of (\S+) in (\d+) sessions$/)))
+    return `أكبر تحرك في يوم واحد ${m[1]} خلال ${tradingDays(m[2])}${tail}`;
+  if (peer && (m = head.match(/^Average trading value of (EGP [\d.,]+ (?:million|thousand)) a day over (\d+) sessions$/)))
+    return `متوسط قيمة التداول ${moneyAr(m[1])} يوميًا على مدى ${tradingDays(m[2])}${tail}`;
+  if (/^No article about the company was published for this session/.test(en))
+    return "لم يُنشر أي مقال عن الشركة في يوم التداول هذا، لذا مقاييس أخبارها صفر. أي أثر ظاهر يأتي فقط من مقارنتها بشركات كانت لها أخبار.";
+  if ((m = en.match(/^(\d+) articles? this session\. The tone reading's average negative probability (\d+)% and net tone ([+-]?[\d.]+) on a scale of -1 to \+1(?:; (more positive|more negative) than its last five sessions by ([\d.]+))?\.$/i)))
+    return `${m[1]} مقال في يوم التداول هذا. متوسط احتمال السلبية في قراءة النبرة ${m[2]}% وصافي النبرة ${m[3]} على مقياس من -1 إلى +1${m[4] ? `؛ ${m[4] === "more positive" ? "أكثر إيجابية" : "أكثر سلبية"} من أيام التداول الخمسة السابقة بمقدار ${m[5]}` : ""}.`;
+  if (/^The AI found no event about the company in approved articles over the last 20 sessions/.test(en))
+    return "لم يجد الذكاء الاصطناعي أي حدث عن الشركة في المقالات المقبولة خلال آخر 20 يوم تداول، لذا مقاييس أحداثها صفر. أي أثر ظاهر يأتي فقط من مقارنتها بشركات كانت لها أحداث.";
+  if ((m = en.match(/^(\d+) events? in approved articles over the last 20 sessions; (\d+) still pending \(proposed, announced or approved\) and (\d+) strongly negative\.(?: Average event tone ([+-]?[\d.]+) on a scale of -1 to \+1\.)?$/)))
+    return `${m[1]} حدث في المقالات المقبولة خلال آخر 20 يوم تداول؛ ${m[2]} منها لم تكتمل بعد (مقترحة أو معلنة أو معتمدة) و${m[3]} سلبية بشدة.${m[4] ? ` متوسط نبرة الأحداث ${m[4]} على مقياس من -1 إلى +1.` : ""}`;
+  if ((m = en.match(/^The factors add up to ([+-]?[\d.]+) points compared with the average company\.$/)))
+    return `مجموع العوامل ${m[1]} نقطة مقارنة بالشركة المتوسطة.`;
+  return en;
+}
+/** Keep signed numbers and percentages left-to-right inside Arabic text ("+3.8%", not "%3.8+"); see lib/format.ts. */
+export const ltrNumbers = (s: string) => s.replace(/(?<![\d\u2066])[+\u2212±-]?\d[\d.,]*%|[+\u2212±]\d[\d.,]*(?![\d%])/g, "\u2066$&\u2069");
+export const evidenceIn = (en: string, locale: string) => (locale === "ar" ? ltrNumbers(evidenceAr(en)) : en);
 
 /** The ranking metrics (lib/metrics.ts): plain name and explanations. The technical label (NDCG@3 …) stays. */
 export const METRICS_AR: Record<MetricId, Pick<MetricInfo, "name" | "line" | "business">> = {

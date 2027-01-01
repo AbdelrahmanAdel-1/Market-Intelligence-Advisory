@@ -18,23 +18,33 @@ function fixed(x: number, digits: number, signed: boolean): string {
   return signed && !isZero ? `+${abs}` : abs;
 }
 
+/**
+ * In Arabic text a sign or a percent sign would be reordered by the bidi algorithm ("0.4+", "%3.8"), so such a number
+ * is kept left-to-right with an isolate (LRI…PDI), as Dalil does. Invisible; English is unchanged.
+ */
+const LRI = "\u2066";
+const PDI = "\u2069";
+function keep(s: string): string {
+  return /[%+\u2212±]/.test(s) && currentLocale() === "ar" ? `${LRI}${s}${PDI}` : s;
+}
+
 /** 0.123 → "12.3%" */
 export function pct(x: Num, digits = 1, signed = false): string {
-  return x == null || Number.isNaN(x) ? DASH : `${fixed(x * 100, digits, signed)}%`;
+  return x == null || Number.isNaN(x) ? DASH : keep(`${fixed(x * 100, digits, signed)}%`);
 }
 
 /** Difference of two returns, 0.021 → "+2.1 pp" */
 export function pp(x: Num, digits = 1, signed = true): string {
-  return x == null || Number.isNaN(x) ? DASH : `${fixed(x * 100, digits, signed)} pp`;
+  return x == null || Number.isNaN(x) ? DASH : keep(`${fixed(x * 100, digits, signed)} pp`);
 }
 
 /** 0.0035 → "+35 bps" */
 export function bps(x: Num, signed = true): string {
-  return x == null || Number.isNaN(x) ? DASH : `${fixed(x * 10_000, 0, signed)} bps`;
+  return x == null || Number.isNaN(x) ? DASH : keep(`${fixed(x * 10_000, 0, signed)} bps`);
 }
 
 export function num(x: Num, digits = 2, signed = false): string {
-  return x == null || Number.isNaN(x) ? DASH : fixed(x, digits, signed);
+  return x == null || Number.isNaN(x) ? DASH : keep(fixed(x, digits, signed));
 }
 
 export function int(x: Num): string {
@@ -48,7 +58,7 @@ export function egp(x: Num, digits = 2): string {
 /** Signed rank change: +12 means moved up 12 places. */
 export function rankDelta(x: Num): string {
   if (x == null) return DASH;
-  return x === 0 ? "0" : fixed(x, 0, true);
+  return x === 0 ? "0" : keep(fixed(x, 0, true));
 }
 
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

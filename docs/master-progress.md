@@ -79,6 +79,15 @@ Reread both files after any interruption and continue from the first unchecked s
   NOT yet translated: the body text of the other pages (about 850 strings by a rough count: data-universe, quality
   checks, company tabs, news insights, explainability, model comparison, compare, watchlists, alerts, charts) and API-supplied notes
   (provenance notes, verdict sentences). In Arabic mode those parts show English.
+- [x] 4.2b second pass (part 5 round 3 commit): Model comparison and Explainability bodies fully in Arabic (verdicts,
+  likely ranges, baseline, model parts, limits, score chart, risk explanation, business view, "why did the rank
+  change?"), API ranking evidence notes (template translator, 510/510 real notes matched) and ranking reasons on the
+  Rankings table and company page. The rank-change "In plain words" sentences are rebuilt in the browser from the
+  API's numbers by the same rules as src/egx_mi/api/change.py; the English output equals the API's sentences on 55/55
+  real responses (models A and B), so both languages make the same claims. Signed numbers and percentages are kept
+  left-to-right inside Arabic text (invisible LRI/PDI isolates, as Dalil does); checked by measuring positions.
+  Still English in Arabic mode: data-universe, quality checks, company tabs, news insights / market / value, compare,
+  watchlists, alerts.
 - [x] 4.3 Modern Standard Arabic, terms from docs/glossary.md; warnings kept as strong (checked in docs/arabic-review.md)
 - [x] 4.4 headlines, excerpts, source names, tickers, emails and technical names untranslated; "Arabic source" label next
   to Arabic headlines in English mode (Articles, Overview, News insights, company pages)
@@ -138,7 +147,11 @@ Reread both files after any interruption and continue from the first unchecked s
 - Part 4: model names, periods and study labels are read through a locale-aware table (lib/models.ts), so every page
   that already used them switched language without call-site changes.
 - Part 4: the brand "Market Intelligence & Advisory" stays in Latin letters in Arabic mode (brand rule).
-- Part 4: known minor risk: month names in client components are chosen from a module-level language during server
+- Part 4: English wording aligned with the glossary while translating: "the baseline" -> "the simple rule" on Model
+  comparison, "trained only on the past" in provenance notes. No value changed.
+- Part 4: the rank-change summary in Arabic is rebuilt from the structured fields instead of translating the API's English
+  sentences, so no sentence is machine-translated; parity with the API rules is checked (55/55).
+- Part 4 (superseded by the Part 5 fix): known minor risk: month names in client components are chosen from a module-level language during server
   rendering; two simultaneous requests in different languages could in theory render one date in the other language
   until the browser hydrates. Not observed.
 

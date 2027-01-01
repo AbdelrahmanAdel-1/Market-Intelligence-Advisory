@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { reasonIn } from "@/i18n/data-ar";
+import { evidenceIn, reasonIn } from "@/i18n/data-ar";
 import type { NewsContext, RiskRow } from "@/lib/data/schemas";
 import { DASH, pct } from "@/lib/format";
 import { MODEL_PARAM, type ModelKey } from "@/lib/models";
@@ -65,7 +65,7 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, mode
               <td className={td}><RiskLightTag light={r.light} /></td>
               <td className={cn(td, "min-w-[280px]")}>
                 <span className="font-medium text-foreground">{reasonIn(r.reason, locale)}</span>
-                <span className="block text-caption text-muted-foreground">{r.evidence}</span>
+                <span className="block text-caption text-muted-foreground">{evidenceIn(r.evidence, locale)}</span>
                 <span className="flex flex-wrap gap-x-3">
                   <Link href={`${explain(r.ticker)}#why`} className="relative text-caption font-medium text-link hover:underline">{t("why")}<span className="sr-only"> ({r.ticker})</span></Link>
                   <Link href={`${explain(r.ticker)}#change`} className="relative text-caption font-medium text-link hover:underline">{t("change")}<span className="sr-only"> ({r.ticker})</span></Link>

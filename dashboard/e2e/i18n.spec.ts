@@ -196,7 +196,7 @@ test.describe("English / العربية in the app", () => {
       const raw = await (await page.request.get(`${BASE}/model-comparison`, { headers: { cookie: `${cookies}; locale=${lang}` } })).text();
       const html = raw.replace(/<script[\s\S]*?<\/script>/g, ""); // the drawn page, not the data for the browser
       // The score chart (a client component) names the measure in its description.
-      return { lang, en: html.includes("days won on Top-3 ranking score:"), ar: html.includes("days won on دقة ترتيب أول 3:") };
+      return { lang, en: html.includes("days won on Top-3 ranking score:"), ar: html.includes("فاز بها كل نموذج في دقة ترتيب أول 3:") };
     };
     const res = await Promise.all(Array.from({ length: 16 }, (_, i) => load(i % 2 ? "ar" : "en")));
     expect(res.filter((r) => (r.lang === "ar" ? r.en || !r.ar : r.ar || !r.en))).toEqual([]);

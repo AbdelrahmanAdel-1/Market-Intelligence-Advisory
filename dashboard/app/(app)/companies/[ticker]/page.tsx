@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { reasonIn } from "@/i18n/data-ar";
+import { evidenceIn, GROUP_AR, reasonIn } from "@/i18n/data-ar";
 import { currentLocale } from "@/lib/locale";
 import { ArabicSource } from "@/components/news/arabic-source";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -160,7 +160,7 @@ function Summary({ d, href, ctx, row }: { d: PocCompanyDetail; href: (t: string)
           <Panel id="why" className="main-lg:col-span-2" title="Why it ranks here" description={`${m.name[0].toUpperCase()}${m.name.slice(1)} after the close of ${session(ctx.date)}, for the next 20 sessions.`}
             footnote={<Link href={href("risk")} className={linkCls}>Rank history and all reasons <ArrowRight className="size-3.5" aria-hidden /></Link>}>
             <p className="text-[15px] font-semibold text-foreground">{reasonIn(row.reason, currentLocale())}</p>
-            <p className="mt-1 text-dense text-text-2">{row.evidence}</p>
+            <p className="mt-1 text-dense text-text-2">{evidenceIn(row.evidence, currentLocale())}</p>
             <p className="mt-3 text-caption text-muted-foreground">The rank measures expected price swings, not expected profit or loss. Place 1 is the company expected to swing the most.</p>
           </Panel>
         )}
@@ -255,14 +255,14 @@ function RiskTab({ d, ctx, row, history, ex }: { d: PocCompanyDetail; ctx: Model
           <>
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <RiskLightTag light={row.light} />
-              <span className="text-dense text-text-2">{row.rank} of 15 · <span className="font-medium text-foreground">{row.reason}</span></span>
+              <span className="text-dense text-text-2">{row.rank} of 15 · <span className="font-medium text-foreground">{reasonIn(row.reason, currentLocale())}</span></span>
             </div>
             <ul className="grid gap-3 main-sm:grid-cols-2">
               {notes.map((n) => (
                 <li key={n.group} className="rounded-md border border-border/70 p-3">
-                  <div className="text-caption font-medium text-muted-foreground">{ex?.groups.find((g) => g.id === n.group)?.label ?? n.group}</div>
-                  <div className="mt-0.5 text-dense font-medium text-foreground">{n.headline}</div>
-                  <div className="mt-1 text-caption text-text-2">{n.evidence}</div>
+                  <div className="text-caption font-medium text-muted-foreground">{(currentLocale() === "ar" ? GROUP_AR[n.group] : undefined) ?? ex?.groups.find((g) => g.id === n.group)?.label ?? n.group}</div>
+                  <div className="mt-0.5 text-dense font-medium text-foreground">{reasonIn(n.headline, currentLocale())}</div>
+                  <div className="mt-1 text-caption text-text-2">{evidenceIn(n.evidence, currentLocale())}</div>
                 </li>
               ))}
             </ul>
