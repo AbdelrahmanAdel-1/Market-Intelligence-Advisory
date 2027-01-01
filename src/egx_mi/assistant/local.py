@@ -354,3 +354,16 @@ def read(question: str, companies: Companies, *, page_company: str | None = None
         intent=intent, language=lang, companies=tuple(tickers), model=model_letter, date=date, date_from=date_from,
         date_keyword=keyword, top_n=top_n, term=term if intent == "glossary" else None,
         period=period if intent == "news" else None), "clear")
+
+
+# "Which company is best?" / "أحسن شركة": Dalil never chooses; the engine asks what the user means instead.
+_BEST = re.compile(
+    r"\b(?:best|better|greatest|strongest|good|top[- ]performing)\s+(?:company|companies|stock|stocks|share|shares|pick|investment)\b"
+    r"|\b(?:which|what)\s+(?:company|stock|share)\s+(?:is|would be)\s+(?:the\s+)?(?:best|better)\b"
+    r"|(?<!\w)(?:احسن|افضل|اقوي|اجدع)\s+(?:شركه|شركات|سهم|اسهم|الشركات|الاسهم)(?!\w)"
+    r"|(?<!\w)(?:شركه|سهم)\s+(?:هي\s+)?(?:الاحسن|الافضل|احسن|افضل)(?!\w)")
+
+
+def asks_best(question: str) -> bool:
+    """True when the question asks which company or stock is best (never answered by choosing one)."""
+    return bool(_BEST.search(normalise(question.translate(_DIGITS))))

@@ -65,6 +65,8 @@ class Understood(BaseModel):
     term: str | None = None
     period: Period | None = None
     unsupported_part: UnsupportedPart | None = None
+    # "least": a ranking from the least volatile up. Only our own buttons set it (not in the model's JSON schema).
+    order: Literal["least"] | None = None
 
     @field_validator("term")
     @classmethod

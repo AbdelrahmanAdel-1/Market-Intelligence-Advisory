@@ -100,3 +100,30 @@ export function welcomeCards(ctx: DalilContext, top: string | null): WelcomeCard
     { kind: "news", title: "Does news help?", text: "Do the news models beat prices alone?", action: en({ intent: "news_help" }) },
   ];
 }
+
+/**
+ * "Never show the same generic buttons twice in a row": when a refusal, not-found or clarification would offer
+ * exactly the buttons of the previous Dalil message, offer these instead (fixed labels, structured actions, in the
+ * answer's language). Company questions are offered only when the page names a company.
+ */
+type Button = { label: string; action: DalilAction };
+const ALT: { en: string; ar: string; action: DalilAction; company?: true }[] = [
+  { en: "Show the top 5", ar: "اعرض أعلى 5", action: { intent: "ranking", top_n: 5 } },
+  { en: "Least volatile first", ar: "الأقل تذبذبًا أولًا", action: { intent: "ranking", top_n: 5, order: "least" } },
+  { en: "Why is it ranked here?", ar: "لماذا هذا الترتيب؟", action: { intent: "why_rank" }, company: true },
+  { en: "Compare models", ar: "قارن النماذج", action: { intent: "compare_models" } },
+  { en: "Does news help?", ar: "هل تساعد الأخبار؟", action: { intent: "news_help" } },
+  { en: "Latest headlines", ar: "أحدث العناوين", action: { intent: "news" } },
+  { en: "What data is here?", ar: "ما البيانات المتاحة؟", action: { intent: "available_data" } },
+  { en: "What can Dalil do?", ar: "ماذا يستطيع دليل؟", action: { intent: "capabilities" } },
+];
+
+const sameLabels = (a: Button[], b: Button[]) => a.length > 0 && a.length === b.length && a.every((x, i) => x.label === b[i].label);
+
+export function freshButtons(buttons: Button[], previous: Button[] | null, ctx: DalilContext, lang: "en" | "ar"): Button[] {
+  if (!previous || !sameLabels(buttons, previous)) return buttons;
+  const used = new Set(previous.map((b) => b.label));
+  return ALT.filter((o) => !used.has(o[lang]) && (!o.company || ctx.company))
+    .slice(0, 3)
+    .map((o) => ({ label: o[lang], action: { ...o.action, language: lang, ...(o.company && ctx.company ? { companies: [ctx.company] } : {}) } }));
+}

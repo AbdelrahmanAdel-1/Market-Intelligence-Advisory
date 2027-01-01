@@ -4,6 +4,14 @@
 
 /* Dark is the default theme; next-themes puts `.dark` / `.light` on <html>. */
 @custom-variant dark (&:is(.dark *));
+/* Page layouts follow the width of the content area (<main>), not the window, so they still fit when Dalil's panel
+   pushes the page. Thresholds match the old window breakpoints with the sidebar and Dalil closed
+   (e.g. a 1280 px window leaves about 56rem of content). Declared smallest first so larger ones win. */
+@custom-variant main-sm (@container main (width >= 36rem));
+@custom-variant main-md (@container main (width >= 38rem));
+@custom-variant main-lg (@container main (width >= 40rem));
+@custom-variant main-xl (@container main (width >= 56rem));
+@custom-variant main-2xl (@container main (width >= 72rem));
 
 /* ────────────────────────────────────────────────────────────────────────────
    Finaira brand tokens (see docs/design-spec.md §5)
@@ -768,4 +776,14 @@ html[data-dalil-resizing] .dalil-panel {
   [data-dalil-shell] {
     transition: none !important;
   }
+}
+
+/* Dalil full screen: wide answer cards break out of the 820 px text column, centred in the conversation (max 1100 px).
+   The offset undoes the column's own centring and the avatar's width (2.25rem + 0.625rem gap); logical margins
+   mirror it in Arabic. */
+.dalil-log { container-type: inline-size; }
+.dalil-wide {
+  --dalil-wide: min(1100px, 100cqw - 2rem);
+  width: var(--dalil-wide);
+  margin-inline-start: calc(-1 * ((var(--dalil-wide) - (min(820px, 100cqw) - 2rem)) / 2 + 2.875rem));
 }

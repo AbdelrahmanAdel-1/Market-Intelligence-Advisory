@@ -32,12 +32,12 @@ flowchart LR
 
 | Part | File |
 |---|---|
-| Panel, launcher, context chip, suggestions | `dashboard/components/dalil/` (`dalil.tsx`, `suggestions.ts`, `types.ts`) |
+| Panel, launcher, context chips, messages, answer cards, suggestions | `dashboard/components/dalil/` (`dalil.tsx`, `context-chips.tsx`, `messages.tsx`, `visuals.tsx`, `suggestions.ts`, `types.ts`) |
 | Mascot | `dashboard/components/dalil/mascot.tsx`, styles in `dashboard/app/globals.css` (`dalil-m-*`) |
 | Server route (session check, secret) | `dashboard/app/api/dalil/route.ts` |
 | Endpoint, limits, logs | `src/egx_mi/api/assistant.py` |
 | Intents and strict schema | `src/egx_mi/assistant/schema.py` |
-| Local reader (clear questions, no Gemini) | `src/egx_mi/assistant/local.py` |
+| Local reader (clear questions, no Gemini), best-company check | `src/egx_mi/assistant/local.py` |
 | Gemini and fake provider, quota pause | `src/egx_mi/assistant/provider.py` |
 | Company, model and date resolution | `src/egx_mi/assistant/resolve.py`, `plan.py` |
 | Read-only data functions | `src/egx_mi/assistant/data.py` |
@@ -110,7 +110,11 @@ One template per intent and language: a direct answer, short reasons, sources an
 
 Fixed messages: not found, not supported, advice, unavailable (exact text in `templates.py`). Notes kept everywhere they apply: historical study Aug 2021 – Jul 2022; "Early research" for B, C and D; the 42-day note for results not yet seen; "no evidence of improvement in this test period" for news; "why" answers explain the model's rank, not the stock's movement.
 
-**The check** runs on every answer before it leaves the server: every number in the text must have come from the formatter (or a fixed sentence), and every link must point to one of our pages. A failure is logged and the user gets "not found".
+**Answer cards.** Answers that have a picture carry a `visual` block next to the text: ranking, why (factor bars), rank change (rank before and after, factor bars), predicted vs actual (two ranks and a position strip), compare companies (side-by-side cards), compare models (top-3 score bars with the naive baseline and random order marked) and does news help (difference from model A with its 95% range around zero). The block is a structured copy of values already in the answer: every string in it was made by the formatter, and its raw numbers are used only as bar lengths, never shown. The panel only lays it out; each card's numbers are also readable as text.
+
+**Best company.** "Best company" / «أحسن شركة» (and variants) never gets a pick: before any reader runs, a fixed check answers with a question back that explains Dalil ranks by expected volatility, not by what is best to buy, and offers Most volatile, Least volatile and Compare models. "Least volatile" is the ranking read from the bottom (`order: "least"`).
+
+**The check** runs on every answer before it leaves the server: every number in the text and in the card block must have come from the formatter (or a fixed sentence), and every link must point to one of our pages. A failure is logged and the user gets "not found".
 
 ## Security and limits
 
@@ -130,7 +134,18 @@ Fixed messages: not found, not supported, advice, unavailable (exact text in `te
 - Cache: same question, page context, previous intent, data version and reader (provider and model) → the stored answer, no Gemini call. 256 entries, in memory and saved in `.run/dalil-cache.json` (git-ignored), so it survives API restarts. The file holds hashed keys and our own answers only: no question text, no user. It is emptied when the data version changes or when the assistant code that shapes answers (templates, glossary, plan, local reader, data functions) changes. `DALIL_CACHE_FILE=off` keeps it in memory only.
 - Logs: one line per request with time, path, intent, status, duration, whether it was cached and how many Gemini requests were sent. No question, answer or user. Nothing is stored in the database.
 
-## Interface placement and progress
+## Interface
+
+- Three sizes. Side panel: from 1280 px wide it pushes the page (default 440 px, drag or arrow keys on its edge for 380 to 600 px, remembered); narrower windows get it as an overlay; phones always get it full screen with the text box above the keyboard. Full screen: messages in a centred 820 px column, charts and comparison cards up to 1100 px, and on wide screens a side column with the current context and suggestions. Changing size keeps the conversation, the typed text and the scroll position. Esc leaves full screen first, then closes.
+- Page layouts follow the width of the content area, not the window (`main-sm` … `main-2xl` variants in `globals.css`, container queries on `<main>`). With Dalil closed they match the old breakpoints; when the panel pushes the page, pages switch to their narrower layouts instead of squeezing a desktop grid.
+- Header: mascot, name, Beta, status, new chat, full screen, close. Chips under it show the real model, day and company and only offer valid choices (the calendar lists prediction days only).
+- Dalil is a chat participant: avatar, name and time on the first of consecutive replies; the user's messages on the other side with their picture or initial; a typing bubble with the real current step. Arabic mirrors positions, never the mascot.
+- The mascot has 10 states (idle, greeting, listening, thinking, explaining, happy, confused, refusing, sleepy after 2 minutes, unavailable), follows the pointer with its eyes, animates only in the newest message, pauses in hidden tabs and keeps still with reduced motion.
+- Refusals, not-found and questions back are calm boxes with alternatives. If one would offer exactly the buttons of the previous Dalil message, the panel offers other fixed questions instead.
+- The footnote "Answers come only from this app's data" has an info button with the full notice.
+
+### Placement and progress
+
 
 - Large screens: the launcher floats bottom-right inside the page's right gutter. The main area and the footer both keep that gutter empty, so it never covers data, controls or the footer. The first-visit bubble is sized to fit the same gutter.
 - Phones and tablets: the launcher is a compact 44 px button in the header. The first-visit note sits at the top of the page, in the flow, where it pushes content down instead of covering it.

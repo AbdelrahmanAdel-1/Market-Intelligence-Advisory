@@ -11,6 +11,7 @@ export type Light = "red" | "yellow" | "green";
 export type DalilVisual =
   | {
       kind: "ranking";
+      order?: "most" | "least";
       date: string;
       total: string;
       rows: { rank: string; ticker: string; name: string | null; light: Light; group: string; volatility: string | null; value: number | null }[];
@@ -25,7 +26,49 @@ export type DalilVisual =
       group: string;
       from_average: string;
       bars: { label: string; display: string; value: number }[];
+    }
+  | {
+      kind: "rank_change";
+      ticker: string;
+      name: string | null;
+      from_date: string;
+      to_date: string;
+      rank_from: string;
+      rank_to: string;
+      total: string;
+      moved: "up" | "down" | "same";
+      moved_label: string;
+      bars: { label: string; display: string; value: number }[];
+    }
+  | {
+      kind: "pva";
+      date: string;
+      total: string;
+      rows: { ticker: string; name: string | null; predicted: string; actual: string; off: string; off_value: number }[];
+    }
+  | {
+      kind: "companies";
+      date: string;
+      total: string;
+      cards: { ticker: string; name: string | null; rank: string; light: Light; group: string; volatility: string | null; value: number | null; actual: string | null }[];
+    }
+  | {
+      kind: "models";
+      period: string;
+      bars: { key: ModelKey; letter: string; label: string; value: number; display: string; early: boolean }[];
+      baseline: { label: string; value: number; display: string };
+      random: { label: string; value: number; display: string };
+    }
+  | {
+      kind: "news_help";
+      days: string;
+      rows: { key: ModelKey; letter: string; label: string; mean: number; low: number; high: number; display: string; range: string }[];
     };
+
+type ModelKey = "price" | "sentiment" | "analysis" | "newsOnly";
+
+/** Cards that may widen past the message column in full screen (charts and side-by-side comparisons). */
+export const WIDE_VISUALS: ReadonlySet<DalilVisual["kind"]> = new Set(["companies", "models", "news_help", "pva"]);
 
 export type DalilAnswer = {
   status: "answer" | "not_found" | "refused" | "clarify" | "unavailable" | "limited";

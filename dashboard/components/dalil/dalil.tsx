@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { ContextChips, dayLabel, dayOf, modelOf } from "./context-chips";
 import { DalilMascot, type MascotState } from "./mascot";
 import { ARABIC, DalilMessage, TypingBubble, UserMessage, Welcome, knownStep, type Step } from "./messages";
-import { suggestionsFor, welcomeCards } from "./suggestions";
+import { freshButtons, suggestionsFor, welcomeCards } from "./suggestions";
 import type { Company, DalilAction, DalilAnswer, DalilCalendar, DalilContext, DalilReply, DalilUser, Message } from "./types";
 
 const UNAVAILABLE: DalilAnswer = {
@@ -39,8 +39,8 @@ const DEFAULT_W = 440;
 const SLEEP_MS = 120_000;
 
 const NOTICE = {
-  en: "Dalil answers only from this app's data, with our own fixed sentences. Clear questions are read on our server; other questions are sent to Google Gemini, which only picks what the question is about and never writes the answer. Dalil may misunderstand a question, so check what it understood. Do not enter personal information.",
-  ar: "يجيب دليل فقط من بيانات هذا التطبيق، بجمل ثابتة نكتبها نحن. تُقرأ الأسئلة الواضحة على خادمنا، وتُرسل الأسئلة الأخرى إلى Google Gemini الذي يحدد موضوع السؤال فقط ولا يكتب الإجابة. قد يسيء دليل فهم السؤال، لذا تحقق مما فهمه. لا تُدخل معلومات شخصية.",
+  en: "Dalil answers only from this app's data, with our own fixed sentences. It may misunderstand a question, so check what it understood. Do not enter personal information.",
+  ar: "يجيب دليل فقط من بيانات هذا التطبيق، بجمل ثابتة نكتبها نحن. قد يسيء فهم السؤال، لذا تحقق مما فهمه. لا تُدخل معلومات شخصية.",
 };
 const UI = {
   en: {
@@ -421,8 +421,11 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     } finally {
       abort.current = null;
     }
-    const answer = reply.answer;
-    const lost = answer.status === "unavailable" || answer.status === "limited";
+    const raw = reply.answer;
+    const lost = raw.status === "unavailable" || raw.status === "limited";
+    // A refusal, not-found or question back never repeats the previous message's buttons.
+    const before = [...messages].reverse().find((x) => x.role === "dalil");
+    const answer = raw.status === "answer" ? raw : { ...raw, buttons: freshButtons(raw.buttons, before?.role === "dalil" ? before.answer.buttons : null, ctx, raw.language) };
     setMessages((m) => [...m, { id: nextId.current++, role: "dalil", answer, at: Date.now() }]);
     if (reply.query) setPrevious(reply.query);
     setBusy(false);
@@ -607,7 +610,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
           <div className="flex min-h-0 flex-1">
             <div className="relative flex min-w-0 flex-1 flex-col">
-              <div ref={log} onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) follow.current = false; }} onTouchMove={() => { follow.current = false; }} role="log" aria-label="Conversation with Dalil" aria-live="off" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div ref={log} onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) follow.current = false; }} onTouchMove={() => { follow.current = false; }} role="log" aria-label="Conversation with Dalil" aria-live="off" className="dalil-log min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <div className={cn(column, "px-4 pt-4 pb-6")}>
                   {messages.length === 0 && !busy && (
                     <Welcome cards={cards} mood={shown} wide={isFull} onPick={(c) => void send({ action: c.action, shown: c.text })} />
@@ -622,6 +625,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
                           ) : (
                             <DalilMessage
                               answer={m.answer}
+                              full={isFull}
                               at={m.at}
                               first={prev?.role !== "dalil"}
                               latest={!busy && i === messages.length - 1}

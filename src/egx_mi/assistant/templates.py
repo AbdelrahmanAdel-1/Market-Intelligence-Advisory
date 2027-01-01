@@ -265,6 +265,8 @@ def _understood(q: Query, f: Fmt, companies: Companies) -> list[str]:
         out.append(f.date(q.date) + (page if "date" in q.from_context else ""))
     for c in q.companies:
         out.append(company_name(lang, companies, c.ticker) + (page if "company" in q.from_context else ""))
+    if q.order == "least":
+        out.append(t(lang, "Least volatile first", "الأقل تذبذبًا أولًا"))
     return out
 
 
@@ -322,23 +324,31 @@ def _rank_of(lang: str, f: Fmt, rank: int, total: int) -> str:
 # ── one template per intent ───────────────────────────────────────────────────────────────────────────────
 def ranking(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
     lang, n = q.language, min(q.top_n or DEFAULT_TOP, day.total)
-    rows = day.rows[:n]
+    least = q.order == "least"
+    rows = list(reversed(day.rows))[:n] if least else day.rows[:n]
     if not rows:
         raise Missing("rows")
     head = [t(lang, "Rank", "الترتيب"), t(lang, "Company", "الشركة"), t(lang, "Group", "المجموعة"),
             t(lang, "Daily volatility", "التذبذب اليومي")]
     body = [[f.int(r.rank), company_name(lang, companies, r.ticker), _group(lang, r.light),
              DASH if r.daily_volatility is None else "±" + f.pct(r.daily_volatility)] for r in rows]
-    text = t(lang, f"{model_name(lang, q.model)} top {f.int(n)} for expected volatility on {f.date(day.date)}: "
-                   f"{', '.join(r.ticker for r in rows)}.",
-             f"أعلى {f.int(n)} شركات في التذبذب المتوقع حسب {model_name(lang, q.model)} يوم {f.date(day.date)}: "
-             f"{tickers_ar(lang, [r.ticker for r in rows])}.")
+    if least:
+        text = t(lang, f"{model_name(lang, q.model)}: the {f.int(n)} companies expected to move the least on "
+                       f"{f.date(day.date)}: {', '.join(r.ticker for r in rows)}.",
+                 f"الشركات الـ{f.int(n)} الأقل في التذبذب المتوقع حسب {model_name(lang, q.model)} يوم "
+                 f"{f.date(day.date)}: {tickers_ar(lang, [r.ticker for r in rows])}.")
+    else:
+        text = t(lang, f"{model_name(lang, q.model)} top {f.int(n)} for expected volatility on {f.date(day.date)}: "
+                       f"{', '.join(r.ticker for r in rows)}.",
+                 f"أعلى {f.int(n)} شركات في التذبذب المتوقع حسب {model_name(lang, q.model)} يوم {f.date(day.date)}: "
+                 f"{tickers_ar(lang, [r.ticker for r in rows])}.")
     points = [t(lang, "Rank 1 = the largest expected price swings over the next 20 sessions, in either direction.",
                 "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات العشرين التالية، صعودًا أو هبوطًا."),
               t(lang, "Daily volatility: how much the price typically moved in a day over the last 20 sessions.",
                 "التذبذب اليومي: مقدار تحرك السعر المعتاد في اليوم خلال آخر 20 جلسة.")]
     top = rows[0].ticker
-    visual = {"kind": "ranking", "date": f.date(day.date), "total": f.int(day.total), "rows": [
+    visual = {"kind": "ranking", "order": "least" if least else "most", "date": f.date(day.date),
+              "total": f.int(day.total), "rows": [
         {"rank": f.int(r.rank), "ticker": r.ticker, "name": _plain_name(lang, companies, r.ticker), "light": r.light,
          "group": _group(lang, r.light),
          "volatility": None if r.daily_volatility is None else "±" + f.pct(r.daily_volatility),
@@ -481,7 +491,18 @@ def rank_change(q: Query, c: D.RankChange, f: Fmt, companies: Companies) -> Answ
                         "تحرك الترتيب أساسًا بسبب تغير درجتها هي."))
     extra = {"en": "These figures describe the model's arithmetic, not real-world causes.",
              "ar": "تصف هذه الأرقام حسابات النموذج، وليس أسبابًا في الواقع."}
+    bars = []
+    for p in sorted((p for p in c.parts if abs(p.total) >= 0.0005), key=lambda p: -abs(p.total))[:5]:
+        label = p.label_en if lang == "en" else FEATURE_AR.get(p.feature)
+        if label is None:
+            raise Missing(p.feature)
+        bars.append({"label": f.label(label), "display": f.pts(p.total), "value": p.total})
+    visual = {"kind": "rank_change", "ticker": ticker, "name": _plain_name(lang, companies, ticker),
+              "from_date": f.date(c.date_from), "to_date": f.date(c.date_to), "rank_from": f.int(c.rank_from),
+              "rank_to": f.int(c.rank_to), "total": f.int(c.total), "moved": "up" if moved > 0 else "down" if moved < 0 else "same",
+              "moved_label": where, "bars": bars}
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, notes=_notes(q, extra),
+                  visual=visual,
                   sources=[Source(t(lang, "Explainability: rank change", "قابلية التفسير: تغير الترتيب"),
                                   href("/explainability", q.model, c.date_to, ticker,
                                        {"from": c.date_from.isoformat()}, "change"))],
@@ -519,8 +540,11 @@ def predicted_vs_actual(q: Query, day: D.Day, f: Fmt, companies: Companies) -> A
         if r.largest_fall is not None:
             points.append(t(lang, f"Largest fall that followed: {f.pct(-r.largest_fall)}.",
                             f"أكبر هبوط تلا ذلك: {f.pct(-r.largest_fall)}."))
+        visual = {"kind": "pva", "date": f.date(day.date), "total": f.int(day.total), "rows": [
+            {"ticker": ticker, "name": _plain_name(lang, companies, ticker), "predicted": f.int(r.rank),
+             "actual": f.int(r.actual_rank), "off": f.int(off), "off_value": off}]}
         return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points,
-                      notes=_notes(q, NOT_ADVICE), sources=src, buttons=buttons, mascot="happy")
+                      notes=_notes(q, NOT_ADVICE), sources=src, buttons=buttons, mascot="happy", visual=visual)
     if any(r.actual_rank is None for r in day.rows):
         text = t(lang, f"The actual ranks for {f.date(day.date)} are not known yet.",
                  f"الترتيب الفعلي ليوم {f.date(day.date)} غير معروف بعد.")
@@ -540,8 +564,12 @@ def predicted_vs_actual(q: Query, day: D.Day, f: Fmt, companies: Companies) -> A
              f"تطابق {f.int(hits)} من 3.")
     head = [t(lang, "Company", "الشركة"), t(lang, "Model rank", "ترتيب النموذج"), t(lang, "Actual rank", "الترتيب الفعلي")]
     rows = [[company_name(lang, companies, r.ticker), f.int(r.rank), f.int(r.actual_rank)] for r in day.rows[:5]]
+    visual = {"kind": "pva", "date": f.date(day.date), "total": f.int(day.total), "rows": [
+        {"ticker": r.ticker, "name": _plain_name(lang, companies, r.ticker), "predicted": f.int(r.rank),
+         "actual": f.int(r.actual_rank), "off": f.int(abs(r.actual_rank - r.rank)),
+         "off_value": abs(r.actual_rank - r.rank)} for r in day.rows[:5]]}
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), table={"head": head, "rows": rows},
-                  notes=_notes(q, NOT_ADVICE), sources=src, buttons=buttons, mascot="happy")
+                  notes=_notes(q, NOT_ADVICE), sources=src, buttons=buttons, mascot="happy", visual=visual)
 
 
 def compare_companies(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
@@ -559,7 +587,12 @@ def compare_companies(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Ans
              f"يوم {f.date(day.date)} يتوقع {model_name(lang, q.model)} أن تكون {first.ticker} الأكثر تحركًا بين هذه "
              f"الشركات، وعددها {f.int(len(rows))}، إذ تحتل المركز {_rank_of(lang, f, first.rank, day.total)}.")
     tickers = ",".join(r.ticker for r in rows)
+    visual = {"kind": "companies", "date": f.date(day.date), "total": f.int(day.total), "cards": [
+        {"ticker": r.ticker, "name": _plain_name(lang, companies, r.ticker), "rank": f.int(r.rank), "light": r.light,
+         "group": _group(lang, r.light), "volatility": None if r.daily_volatility is None else "±" + f.pct(r.daily_volatility),
+         "value": r.daily_volatility, "actual": f.int(r.actual_rank) if known else None} for r in rows]}
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), table={"head": head, "rows": body},
+                  visual=visual,
                   notes=_notes(q, *([] if known else [OUTCOME_UNKNOWN]), NOT_ADVICE),
                   sources=[Source(t(lang, "Compare companies", "مقارنة الشركات"),
                                   href("/companies/compare", q.model, day.date, rows[0].ticker, {"companies": tickers}))],
@@ -594,7 +627,14 @@ def compare_models(q: Query, unseen: D.ModelScores, dev: D.ModelScores, f: Fmt, 
                 "درجة أعلى 3 (NDCG@3): القيمة 1.00 تعني أن أعلى 3 لدى النموذج كانت بالضبط الثلاث الأكثر تحركًا."),
               t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي.")]
     f.values.update({"1.00", "3"})
-    return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows},
+    visual = {"kind": "models", "period": head[1], "bars": [
+        {"key": k, "letter": KEY_TO_LETTER[k], "label": model_name(lang, k), "value": unseen.ndcg3[k],
+         "display": f.num(unseen.ndcg3[k], 2), "early": k in EARLY} for k in D.MODEL_KEYS],
+        "baseline": {"label": t(lang, "Naive baseline", "خط الأساس البسيط"), "value": unseen.baseline,
+                     "display": f.num(unseen.baseline, 2)},
+        "random": {"label": t(lang, "Random order", "ترتيب عشوائي"), "value": unseen.random,
+                   "display": f.num(unseen.random, 2)}}
+    return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows}, visual=visual,
                   notes=[UNSEEN_NOTE[lang], STUDY[lang]] + ([PART_SKIPPED[q.unsupported_part][lang]] if q.unsupported_part else []),
                   sources=[Source(t(lang, "Model comparison", "مقارنة النماذج"), href("/model-comparison")),
                            Source(t(lang, "Overview", "نظرة عامة"), href("/", anchor="does-news-help"))],
@@ -625,7 +665,11 @@ def news_help(q: Query, h: D.NewsHelp, f: Fmt, companies: Companies) -> Answer:
                 "يعني درجة أقل من السعر وحده."),
               t(lang, "Ranges: 20-day block bootstrap.", "النطاقات: إعادة معاينة بكتل من 20 يومًا.")]
     f.values.update({"95%", "20", "3"})
-    return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows},
+    visual = {"kind": "news_help", "days": f.int(days), "rows": [
+        {"key": d.model, "letter": KEY_TO_LETTER[d.model], "label": model_name(lang, d.model), "mean": d.mean,
+         "low": d.low, "high": d.high, "display": f.num(d.mean, 3, True),
+         "range": f"[{f.num(d.low, 3, True)}, {f.num(d.high, 3, True)}]"} for d in h.unseen]}
+    return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows}, visual=visual,
                   notes=[UNSEEN_NOTE[lang], t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي."),
                          STUDY[lang]] + ([PART_SKIPPED[q.unsupported_part][lang]] if q.unsupported_part else []),
                   sources=[Source(t(lang, "Overview: does news help?", "نظرة عامة: هل تساعد الأخبار؟"),
@@ -843,6 +887,12 @@ def clarify(c: Clarify, f: Fmt, study: tuple[dt.date, dt.date]) -> Answer:
                                          "تغطي الدراسة 15 شركة؛ اختر واحدة من صفحة الشركات.")
         return Answer("not_found", lang, "clarification_needed", text,
                       sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))])
+    elif c.reason == "best_company":
+        text = t(lang, "I can't say which company is best: Dalil ranks companies by expected volatility (how much their "
+                       "price may swing), not by what is best to buy. Do you want the most or the least volatile "
+                       "companies, or a comparison of the models?",
+                 "لا أستطيع تحديد أفضل شركة: يرتب دليل الشركات حسب التذبذب المتوقع (مقدار تقلب سعرها المحتمل)، وليس "
+                 "حسب الأفضل للشراء. هل تريد الشركات الأعلى تذبذبًا أم الأقل تذبذبًا، أم مقارنة بين النماذج؟")
     elif c.reason == "companies_count":
         text = t(lang, "Pick another company to compare (2 or 3 in total):", "اختر شركة أخرى للمقارنة (2 أو 3 إجمالًا):")
     elif c.reason == "no_earlier":

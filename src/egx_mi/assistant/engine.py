@@ -32,7 +32,7 @@ from egx_mi.assistant import data as D
 from egx_mi.assistant import local as L
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.glossary import TERMS
-from egx_mi.assistant.plan import Clarify, PageContext, Query, plan
+from egx_mi.assistant.plan import Clarify, Option, PageContext, Query, plan
 from egx_mi.assistant.provider import Provider, ProviderUnavailable, build_payload
 from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY
 from egx_mi.assistant.schema import (
@@ -47,7 +47,7 @@ log = logging.getLogger("egx_mi.dalil")
 MODEL_PAGES = ("/", "/risk-ranking", "/explainability", "/companies/compare", "/risk-ranking/heatmap")
 PARAM_TO_KEY = {"sentiment": "sentiment", "news": "sentiment", "b": "sentiment", "analysis": "analysis", "c": "analysis",
                 "news-only": "newsOnly", "newsonly": "newsOnly", "d": "newsOnly", "price": "price", "a": "price"}
-ACTION_KEYS = {"intent", "language", "model", "date", "date_from", "companies", "top_n", "term", "period"}
+ACTION_KEYS = {"intent", "language", "model", "date", "date_from", "companies", "top_n", "term", "period", "order"}
 REFERENCE_TTL_S = 300.0
 # A local reading may end in these questions back: they state facts about the data, not doubts about the question.
 LOCAL_CLARIFY_OK = ("date_unavailable", "no_earlier")
@@ -120,6 +120,15 @@ def understood_from_action(action: dict, language: str | None = None) -> Underst
         return Understood(**fields)
     except ValidationError:
         raise BadRequest("invalid action") from None
+
+
+def best_company(lang: str) -> Clarify:
+    """Dalil ranks by volatility, not by what is best to buy: most volatile, least volatile, or compare the models."""
+    return Clarify(lang, "best_company", (
+        Option("Most volatile", "الأعلى تذبذبًا", {"intent": "ranking", "language": lang, "top_n": 5}),
+        Option("Least volatile", "الأقل تذبذبًا", {"intent": "ranking", "language": lang, "top_n": 5, "order": "least"}),
+        Option("Compare models", "قارن النماذج", {"intent": "compare_models", "language": lang}),
+    ))
 
 
 class Engine:
@@ -217,7 +226,9 @@ class Engine:
                     step("understand", via="button")
                     u = understood_from_action(action, lang)
                 else:
-                    reading = self._local(question or "", ctx, ref)
+                    # "Which company is best?": never choose; explain and offer three structured options.
+                    reading = ((Understood(intent="clarification_needed", language=lang), best_company(lang))
+                               if L.asks_best(question or "") else self._local(question or "", ctx, ref))
                     if reading is not None:
                         path = "local"
                         u, planned = reading

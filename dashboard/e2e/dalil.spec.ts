@@ -89,14 +89,18 @@ test.describe("Dalil", () => {
     await expect(launcher).toBeHidden();
     await expect(panel).toContainText("Every answer comes with its evidence.");
     await expect(panel).toContainText("كل إجابة ومعها دليلها.");
-    await expect(panel).toContainText("Dalil answers only from this app's data.");
-    await expect(panel).not.toContainText("Google Gemini");
-    await expect(panel).not.toContainText("personal information");
+    await expect(panel).toContainText("Answers come only from this app's data");
+    await expect(panel).not.toContainText("personal information");   // the full notice is behind the info button
+    await panel.getByRole("button", { name: "About Dalil's answers" }).click();
+    await expect(panel).toContainText("Dalil answers only from this app's data, with our own fixed sentences.");
+    await expect(panel).toContainText("Do not enter personal information.");
+    await expect(panel).not.toContainText("Gemini");
+    await panel.getByRole("button", { name: "About Dalil's answers" }).click();
 
     await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
     const answer = panel.locator("article").first();
     await expect(answer).toContainText("Model C (Price + news analysis) top 5 for expected volatility on 26 May 2022");
-    await expect(answer).toContainText("What I understood:");
+    await expect(answer.getByRole("list", { name: "What I understood" })).toBeVisible();
     await expect(answer).toContainText("Historical study, Aug 2021 to Jul 2022.");
     await expect(answer).toContainText("Model C is early research.");
     const evidence = answer.getByRole("link", { name: "Risk ranking" });
@@ -123,8 +127,9 @@ test.describe("Dalil", () => {
     await expect(why).toContainText("This explains why the model gave this rank, not why the real stock moved.");
     await expect(why.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /\/explainability\?model=analysis&date=2022-05-26&company=[A-Z]+#why/);
 
-    await panel.getByRole("button", { name: "Clear the conversation" }).click();
-    await panel.locator('button[lang="ar"]').first().click();
+    await panel.getByRole("button", { name: "New chat" }).click();
+    await panel.getByRole("textbox").fill("ما أعلى 3 شركات في التذبذب المتوقع؟");
+    await panel.getByRole("textbox").press("Enter");
     const ar = panel.locator('article[dir="rtl"][lang="ar"]').first();
     await expect(ar).toContainText("التذبذب المتوقع");
     await expect(ar).toContainText("دراسة تاريخية");
@@ -134,9 +139,9 @@ test.describe("Dalil", () => {
     await page.goto(PAGE);
     await page.getByRole("button", { name: "Open Dalil" }).click();
     const panel = page.getByRole("dialog", { name: /Dalil/ });
-    await page.selectOption("#dalil-model", "sentiment");
-    await page.fill("#dalil-date", "2022-07-31");
-    await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
+    // The date chip only offers real prediction days, so the unavailable day is typed.
+    await panel.getByRole("textbox").fill("Top 5 most volatile companies for model B on 31 Jul 2022");
+    await panel.getByRole("textbox").press("Enter");
     const ask = panel.locator("article").first();
     await expect(ask).toContainText("Model B (Price + sentiment) has no ranking for 31 Jul 2022. Nearest prediction days:");
     await ask.getByRole("button", { name: "22 Jun 2022" }).click();
@@ -157,6 +162,60 @@ test.describe("Dalil", () => {
     await expect(panel.getByRole("button", { name: "Retry" })).toBeVisible();
     await page.getByRole("button", { name: "Close Dalil" }).click();
     await expect(page.locator("#risk-day")).toBeVisible();
+  });
+
+  test("asked for the best company, Dalil never chooses and offers volatility options", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("textbox").fill("What is the best company?");
+    await panel.getByRole("textbox").press("Enter");
+    const ask = panel.locator("article").first();
+    await expect(ask).toContainText("Dalil ranks companies by expected volatility");
+    const options = ask.getByRole("list", { name: "Pick one" });
+    await expect(options.getByRole("button")).toHaveText(["Most volatile", "Least volatile", "Compare models"]);
+    await options.getByRole("button", { name: "Least volatile" }).click();
+    const least = panel.locator("article").nth(1);
+    await expect(least.locator("figure")).toContainText("Least volatile first");
+  });
+
+  test("a refusal never repeats the previous message's buttons", async ({ page }) => {
+    const refused = { status: "refused", language: "en", intent: "unsupported", text: "I can only answer questions about the stocks in this app: their volatility rankings, news and model results.", understood: [], points: [], table: null, stories: [], notes: [], sources: [], mascot: "idle",
+      buttons: [{ label: "What can Dalil do?", action: { intent: "capabilities", language: "en" } }, { label: "Does news help?", action: { intent: "news_help", language: "en" } }] };
+    await page.route("**/api/dalil", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ answer: refused, query: null }) }));
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    for (const q of ["Who won the last World Cup?", "What is the weather tomorrow?"]) {
+      await panel.getByRole("textbox").fill(q);
+      await panel.getByRole("textbox").press("Enter");
+      await expect(panel.getByRole("textbox")).toHaveValue("");
+    }
+    const second = panel.locator("article").nth(1);
+    await expect(second).toContainText("I can only answer questions about the stocks in this app");
+    const labels = await second.getByRole("list", { name: "Try one of these" }).getByRole("button").allTextContents();
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels).not.toContain("What can Dalil do?");
+    expect(labels).not.toContain("Does news help?");
+  });
+
+  test("full screen keeps the conversation; Esc leaves full screen first, then closes", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
+    await expect(panel.locator("article").first()).toContainText("top 5");
+    await panel.getByRole("textbox").fill("draft");
+    await panel.getByRole("button", { name: "Full screen" }).click();
+    await expect(panel.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+    expect((await panel.boundingBox())!.width).toBeGreaterThan(1400);
+    await expect(panel.locator("article")).toHaveCount(1);
+    await expect(panel.getByRole("textbox")).toHaveValue("draft");
+    await page.keyboard.press("Escape");
+    await expect(panel.getByRole("button", { name: "Full screen" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
   });
 
   test("Shift+Enter adds a line instead of sending", async ({ page }) => {

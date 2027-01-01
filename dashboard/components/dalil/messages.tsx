@@ -7,11 +7,11 @@
  */
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Check, Copy, ExternalLink, HelpCircle, ListOrdered, Newspaper, RotateCcw, Scale } from "lucide-react";
+import { ArrowRight, Check, CloudOff, Copy, ExternalLink, HelpCircle, Info, ListOrdered, Newspaper, RotateCcw, Scale, SearchX, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DalilMascot, type MascotState } from "./mascot";
 import { Visual } from "./visuals";
-import type { DalilAction, DalilAnswer, DalilUser } from "./types";
+import { WIDE_VISUALS, type DalilAction, type DalilAnswer, type DalilUser } from "./types";
 
 export const ARABIC = /[\u0600-\u06FF]/;
 /** A table cell that is a number (rank, %, points, EGP): kept on one line. */
@@ -131,7 +131,9 @@ export function DalilMessage({
   disabled,
   onAction,
   onRetry,
+  full = false,
 }: {
+  full?: boolean;
   answer: DalilAnswer;
   at: number;
   first: boolean;
@@ -146,8 +148,8 @@ export function DalilMessage({
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     const v = a.visual;
-    const rows = v?.kind === "ranking" ? v.rows.map((r) => `${r.rank}. ${r.ticker}${r.name ? ` · ${r.name}` : ""} · ${r.group} · ${r.volatility ?? "—"}`) : v?.kind === "why" ? v.bars.map((b) => `${b.label}: ${b.display}`) : [];
-    const parts = [a.text, ...rows, ...a.points.map((p) => `- ${p}`), ...(a.table && !v ? [a.table.head.join(" | "), ...a.table.rows.map((r) => r.join(" | "))] : []), ...a.stories.map((s) => `${s.date} · ${s.source} · ${s.title} ${s.url}`), ...a.notes, ...a.sources.map((s) => `${s.label}: ${location.origin}${s.href}`)];
+    const rows = v?.kind === "ranking" ? v.rows.map((r) => `${r.rank}. ${r.ticker}${r.name ? ` · ${r.name}` : ""} · ${r.group} · ${r.volatility ?? "—"}`) : v?.kind === "why" || v?.kind === "rank_change" ? v.bars.map((b) => `${b.label}: ${b.display}`) : v?.kind === "pva" && !a.table ? v.rows.map((r) => `${r.ticker}: ${r.predicted} / ${r.actual}`) : [];
+    const parts = [a.text, ...rows, ...a.points.map((p) => `- ${p}`), ...(a.table && !rows.length ? [a.table.head.join(" | "), ...a.table.rows.map((r) => r.join(" | "))] : []), ...a.stories.map((s) => `${s.date} · ${s.source} · ${s.title} ${s.url}`), ...a.notes, ...a.sources.map((s) => `${s.label}: ${location.origin}${s.href}`)];
     try {
       await navigator.clipboard.writeText(parts.join("\n").replace(/[\u2066-\u2069\u200f]/g, ""));
       setCopied(true);
@@ -196,15 +198,19 @@ export function DalilMessage({
         )}
 
         {calm ? (
-          <div className="rounded-2xl border border-border bg-surface-1 px-3.5 py-2.5">
-            <p className="text-dense leading-6 text-foreground">{a.text}</p>
-            {a.points.length > 0 && <ul className="mt-1.5 grid list-disc gap-1 ps-5 text-[13px] text-text-2">{a.points.map((p) => <li key={p}>{p}</li>)}</ul>}
+          <div className="flex gap-3 rounded-2xl border border-border bg-surface-1 px-3.5 py-3">
+            <CalmIcon status={a.status} />
+            <div className="min-w-0">
+              <p className="text-dense leading-6 text-foreground">{a.text}</p>
+              {a.points.length > 0 && <ul className="mt-1.5 grid list-disc gap-1 ps-5 text-[13px] text-text-2">{a.points.map((p) => <li key={p}>{p}</li>)}</ul>}
+            </div>
           </div>
         ) : (
           <p className="text-[15px] leading-6 font-medium text-foreground">{a.text}</p>
         )}
 
-        {a.visual && <div className="mt-3"><Visual v={a.visual} lang={lang} /></div>}
+        {/* In full screen, charts and side-by-side cards widen past the text column (up to 1100 px, centred). */}
+        {a.visual && <div className={cn("mt-3", full && WIDE_VISUALS.has(a.visual.kind) && "dalil-wide")}><Visual v={a.visual} lang={lang} /></div>}
 
         {/* The "why" card already shows each factor and its points, so its sentences would only repeat it. */}
         {!calm && a.points.length > 0 && a.visual?.kind !== "why" && (
@@ -223,16 +229,22 @@ export function DalilMessage({
         )}
 
         {a.stories.length > 0 && (
-          <ul className="mt-3 grid gap-2">
+          <ul className="mt-3 grid gap-2" aria-label={ar ? "العناوين" : "Headlines"}>
             {a.stories.map((s) => (
-              <li key={s.url} className="rounded-2xl border border-border bg-surface-1 p-3">
-                <p dir="rtl" lang="ar" className="font-arabic font-medium text-foreground">{s.title}</p>
-                <p dir="rtl" lang="ar" className="font-arabic mt-0.5 line-clamp-2 text-[12px] text-muted-foreground">{s.excerpt}</p>
-                <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground">
-                  <bdi className="num">{s.date}</bdi> · <span>{s.source}</span> ·
-                  <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-link hover:underline">
-                    {ar ? "المصدر" : "Source"} <ExternalLink className="size-3" aria-hidden /><span className="sr-only">{ar ? "(يفتح في نافذة جديدة)" : "(opens in a new tab)"}</span>
+              <li key={s.url} className="group relative rounded-2xl border border-border bg-surface-1 p-3 transition-colors hover:border-primary/40 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50">
+                <p className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-surface-3 px-1.5 py-0.5 font-medium text-text-2"><Newspaper className="size-3" aria-hidden />{s.source}</span>
+                  <bdi className="num">{s.date}</bdi>
+                </p>
+                <p dir="rtl" lang="ar" className="font-arabic leading-6 font-medium text-foreground">
+                  <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none">
+                    {s.title}
+                    <span className="sr-only">{ar ? " (يفتح المصدر في نافذة جديدة)" : " (opens the source in a new tab)"}</span>
                   </a>
+                </p>
+                <p dir="rtl" lang="ar" className="font-arabic mt-0.5 line-clamp-2 text-[12px] leading-5 text-muted-foreground">{s.excerpt}</p>
+                <p className="mt-1.5 inline-flex items-center gap-1 text-[12px] text-link group-hover:underline">
+                  {ar ? "اقرأ في المصدر" : "Read at the source"} <ExternalLink className="size-3" aria-hidden />
                 </p>
               </li>
             ))}
@@ -257,8 +269,10 @@ export function DalilMessage({
         {/* Follow-ups (or clarification options) only under the latest answer, like suggested replies in a chat. */}
         {latest && a.buttons.length > 0 && (
           <div className="mt-3">
-            {a.status === "answer" && <p id={`related-${at}`} className="mb-1.5 text-[12px] font-medium text-muted-foreground">{ar ? "أسئلة ذات صلة" : "Related questions"}</p>}
-            <ul aria-labelledby={a.status === "answer" ? `related-${at}` : undefined} aria-label={a.status === "answer" ? undefined : ar ? "اختيارات" : "Options"} className="flex flex-wrap gap-1.5">
+            <p id={`related-${at}`} className="mb-1.5 text-[12px] font-medium text-muted-foreground">
+              {a.status === "answer" ? (ar ? "أسئلة ذات صلة" : "Related questions") : a.status === "clarify" ? (ar ? "اختر واحدًا" : "Pick one") : ar ? "جرّب أحد هذه" : "Try one of these"}
+            </p>
+            <ul aria-labelledby={`related-${at}`} className="flex flex-wrap gap-1.5">
               {a.buttons.map((b) => (
                 <li key={b.label}>
                   <button type="button" disabled={disabled} onClick={() => onAction(b.action, b.label)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3 py-1 text-start text-[12.5px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50 pointer-coarse:min-h-11">
@@ -271,6 +285,16 @@ export function DalilMessage({
         )}
       </div>
     </article>
+  );
+}
+
+/** A quiet icon for answers that are not results: never red, never alarming. */
+function CalmIcon({ status }: { status: DalilAnswer["status"] }) {
+  const Icon = status === "not_found" ? SearchX : status === "clarify" ? HelpCircle : status === "unavailable" ? CloudOff : status === "limited" ? Timer : Info;
+  return (
+    <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-accent-ink">
+      <Icon className="size-3.5" />
+    </span>
   );
 }
 
