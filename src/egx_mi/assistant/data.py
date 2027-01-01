@@ -6,7 +6,7 @@ A missing record raises NotFound; the template then shows the fixed "not found" 
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import HTTPException
 
@@ -18,7 +18,7 @@ from egx_mi.api import models_api
 from egx_mi.api import news_analysis as news_api
 from egx_mi.api import risk_ranking as rr
 from egx_mi.assistant.plan import Calendar
-from egx_mi.assistant.resolve import Companies, CompanyRef
+from egx_mi.assistant.resolve import Companies, CompanyRef, Outside
 
 MODEL_KEYS = ("price", "sentiment", "analysis", "newsOnly")
 NEWS_ITEMS = 5
@@ -53,6 +53,7 @@ class Reference:
     periods: dict[str, list[PeriodSpan]]   # model key -> its evaluation periods
     horizon: int
     version: str                            # changes when any model's days change (cache key)
+    outside: Outside = field(default_factory=Outside)   # other EGX companies in the database, never dropped silently
 
 
 def reference(conn) -> Reference:
@@ -63,7 +64,28 @@ def reference(conn) -> Reference:
     refs = [CompanyRef(c.ticker, c.nameEn, c.nameAr) for c in listing]
     version = "|".join(f"{k}:{len(v)}:{v[-1] if v else ''}" for k, v in sorted(dates.items()))
     return Reference(Calendar(dates, cat.studyStart, cat.studyEnd), Companies(refs), periods, cat.horizonSessions,
-                     version)
+                     version, _outside(conn, {r.ticker for r in refs}))
+
+
+_OUTSIDE_SQL = """
+SELECT c.company_id, c.name_en, c.name_ar,
+       (SELECT a.alias FROM company_aliases a WHERE a.company_id = c.company_id AND a.alias_type = 'ticker'
+         ORDER BY a.valid_to DESC NULLS FIRST, a.valid_from DESC NULLS LAST LIMIT 1) AS ticker,
+       ARRAY(SELECT a.alias FROM company_aliases a WHERE a.company_id = c.company_id
+              AND a.alias_type IN ('ticker', 'name_en', 'name_ar')) AS names
+FROM companies c
+"""
+
+
+def _outside(conn, ours: set[str]) -> Outside:
+    """Every other company in the database (ticker and names), for the never-drop-silently check."""
+    rows = []
+    for r in conn.execute(_OUTSIDE_SQL).fetchall():
+        names = [n for n in (r["name_en"], r["name_ar"], *(r["names"] or [])) if n]
+        if not r["ticker"] or any(n.upper() in ours for n in names):
+            continue
+        rows.append((r["ticker"], tuple(names)))
+    return Outside(rows)
 
 
 # ── ranking of one day ────────────────────────────────────────────────────────────────────────────────────
@@ -339,9 +361,14 @@ class Available:
     models: tuple[ModelDays, ...]
 
 
+_STUDY_PRICES_SQL = "SELECT count(*) AS n FROM poc_stock_prices_daily WHERE trade_date BETWEEN %s AND %s"
+
+
 def available(conn, ref: Reference) -> Available:
     poc = _call(data_api.summary, conn).data.poc
     models = tuple(ModelDays(k, len(v), v[0], v[-1]) for k, v in ref.calendar.dates.items() if v)
-    return Available(ref.calendar.study_start, ref.calendar.study_end, poc.companies, poc.prices.rows,
+    # The rows before the study year only warm the models up (bug hunt B10): count the study year, as the text says.
+    prices = conn.execute(_STUDY_PRICES_SQL, (ref.calendar.study_start, ref.calendar.study_end)).fetchone()["n"]
+    return Available(ref.calendar.study_start, ref.calendar.study_end, poc.companies, prices,
                      poc.articles.rows, poc.articles.first, poc.articles.last,
                      tuple(sorted(models, key=lambda m: MODEL_KEYS.index(m.model))))

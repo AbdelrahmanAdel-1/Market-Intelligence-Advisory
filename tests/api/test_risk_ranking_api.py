@@ -79,7 +79,7 @@ def test_sentiment_model_explanation_reads_its_own_run_and_keeps_no_news_empty()
     assert seen[-1]["label"] == api.LABELS["sentiment"]
     assert body["data"]["companies"][0]["pushes"][0] == {"feature": "net_sentiment", "push": -0.001, "place": None,
                                                          "value": None, "median": 0.1}
-    assert "price + sentiment" in body["provenance"]["note"]
+    assert "price + news tone" in body["provenance"]["note"]
     assert TestClient(app).get("/v1/risk-ranking/2022-06-22/explanation", params={"model": "llm"}).status_code == 422
 
 

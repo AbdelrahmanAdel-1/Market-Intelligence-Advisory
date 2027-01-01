@@ -10,12 +10,12 @@ export function llmIsReal(events: Provenance): boolean {
 
 /** A short tag for numbers that come from the LLM block. */
 export function llmTag(events: Provenance): string {
-  return llmIsReal(events) ? "JAIS, approved articles" : "illustrative";
+  return llmIsReal(events) ? "approved articles" : "illustrative";
 }
 
 /** One sentence on where the LLM numbers come from. */
 export function llmSourceLine(events: Provenance): string {
   return llmIsReal(events)
-    ? "Event numbers come from the JAIS LLM, counting only the articles the Evaluation Layer approved."
-    : "Event numbers come from the illustrative LLM file: generated in the LLM's exact format, not results.";
+    ? "Event numbers come from an AI reading of the news, counting only the articles that passed the quality checks."
+    : "Event numbers come from an illustrative file: generated in the AI's exact format, not results.";
 }

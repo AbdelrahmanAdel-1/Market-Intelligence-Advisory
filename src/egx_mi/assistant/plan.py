@@ -58,6 +58,7 @@ class Query:
     term: str | None = None
     period: str | None = None
     unsupported_part: str | None = None
+    order: str | None = None   # "least": ranking from the least volatile up
     from_context: frozenset[str] = frozenset()   # "model", "date", "company": taken from the page, shown as such
 
     def action(self) -> dict:
@@ -68,7 +69,7 @@ class Query:
             "date": self.date.isoformat() if self.date else None,
             "date_from": self.date_from.isoformat() if self.date_from else None,
             "companies": [c.ticker for c in self.companies], "top_n": self.top_n, "term": self.term,
-            "period": self.period,
+            "period": self.period, "order": self.order,
         }
 
 
@@ -98,7 +99,7 @@ def _fmt(d: dt.date) -> str:
 def plan(u: Understood, ctx: PageContext, cal: Calendar, companies: Companies, question: str) -> Query | Clarify:
     lang = u.language
     if u.intent in ("buy_sell_or_price_prediction", "not_supported", "capabilities", "glossary", "compare_models",
-                    "news_help", "available_data", "clarification_needed"):
+                    "news_help", "available_data", "clarification_needed", "company_list"):
         if u.intent == "clarification_needed":
             return Clarify(lang, "intent")
         if u.intent == "glossary" and u.term is None:   # which term? ask, never guess
@@ -109,7 +110,7 @@ def plan(u: Understood, ctx: PageContext, cal: Calendar, companies: Companies, q
 
     used: set[str] = set()
     base = {"intent": u.intent, "language": lang, "top_n": u.top_n, "term": u.term, "period": u.period,
-            "unsupported_part": u.unsupported_part}
+            "unsupported_part": u.unsupported_part, "order": u.order}
 
     # ── companies ──
     picked: list[CompanyRef] = []
@@ -121,7 +122,7 @@ def plan(u: Understood, ctx: PageContext, cal: Calendar, companies: Companies, q
         elif m.candidates:
             return Clarify(lang, "company", tuple(_with_company(u, ctx, c, picked) for c in m.candidates[:4]))
         else:
-            return Clarify(lang, "company_unknown")
+            return Clarify(lang, "company_unknown", detail={"total": len(companies.refs)})
     for c in companies.scan(question):  # our own cross-check: names written word for word
         if c not in picked and len(picked) < 3:
             picked.append(c)
@@ -214,7 +215,8 @@ def _action(u: Understood, picked: list[CompanyRef]) -> dict:
     return {"intent": u.intent, "language": u.language, "model": u.model,
             "date": u.date.isoformat() if u.date else None,
             "date_from": u.date_from.isoformat() if u.date_from else None,
-            "companies": [c.ticker for c in picked], "top_n": u.top_n, "term": u.term, "period": u.period}
+            "companies": [c.ticker for c in picked], "top_n": u.top_n, "term": u.term, "period": u.period,
+            "order": u.order}
 
 
 def _with_company(u: Understood, ctx: PageContext, c: CompanyRef, picked: list[CompanyRef]) -> Option:

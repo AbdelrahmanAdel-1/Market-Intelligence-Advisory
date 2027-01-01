@@ -29,6 +29,8 @@ tzdata==2026.6
 # modelling (dump_bin.py in tools/qlib_scripts/ is from the matching Qlib v0.9.7)
 pyqlib==0.9.7
 lightgbm==4.7.0
+# the tuning and nested-validation tests import it; installs on Python 3.10 too (same pin as pyproject's model extra)
+optuna==5.1.0
 
 # Evaluation Layer and the dashboard API: API, Excel report and their tests (pyproject extra: evaluation-test)
 fastapi==0.162.5

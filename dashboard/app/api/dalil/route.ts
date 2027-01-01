@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   const raw = await request.text();
   if (raw.length > MAX_BODY) return NextResponse.json({ detail: "Too large." }, { status: 413 });
-  let body: { question?: unknown; action?: unknown; context?: unknown; previous?: unknown; stream?: unknown };
+  let body: { question?: unknown; action?: unknown; context?: unknown; previous?: unknown; conversation?: unknown; stream?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -67,6 +67,8 @@ export async function POST(request: NextRequest) {
         action: typeof body.action === "object" ? body.action : undefined,
         context: typeof body.context === "object" ? body.context : undefined,
         previous: typeof body.previous === "object" ? body.previous : undefined,
+        // The last fixed reply's id and the unclear streak only (the API validates both). Never a name.
+        conversation: typeof body.conversation === "object" ? body.conversation : undefined,
         stream: body.stream === true,
       }),
       cache: "no-store",

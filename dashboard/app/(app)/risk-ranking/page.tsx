@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
+import { currentLocale } from "@/lib/locale";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRight } from "lucide-react";
@@ -18,19 +21,22 @@ import type { RiskDay, RiskLight, RiskScorecard, RiskSummary } from "@/lib/data"
 import { one } from "@/lib/context";
 import { fmtMetric, METRICS, metricFromParam, metricUnit, type MetricId } from "@/lib/metrics";
 import { DASH, date as fmtDate, pct, session } from "@/lib/format";
-import { MODEL_ORDER, MODELS, modelFromParam, UNSEEN_NOTE, type ModelKey } from "@/lib/models";
+import { MODEL_ORDER, MODELS, modelFromParam, unseenNote, type ModelKey } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 
-export const metadata: Metadata = { title: "Rankings" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("rankings.title") };
+}
 
 const ORDER: RiskLight[] = ["red", "yellow", "green"];
 
-export default function RankingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function RankingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Rankings"
-        description="The volatility ranking: which of the 15 companies each model expected to move the most over the next 20 sessions, day by day. A high place means large moves up or down, not a forecast of losses."
+        title={tp("rankings.title")}
+        description={tp("rankings.description")}
       />
       <Suspense fallback={<PanelSkeleton height={720} />}>
         <View searchParams={searchParams} />
@@ -83,10 +89,11 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
       return [k, s];
     }),
   ) as Record<ModelKey, ReplaySeries | null>;
-  const names: Record<string, string> = companies.ok ? Object.fromEntries(companies.data.map((c) => [c.ticker, c.nameEn])) : {};
+  const names: Record<string, string> = companies.ok ? Object.fromEntries(companies.data.map((c) => [c.ticker, (currentLocale() === "ar" ? c.nameAr : null) ?? c.nameEn])) : {};
   const median = medianOf(day.data);
   const scorecard = card.ok ? card.data : null;
   const m = MODELS[model];
+  const t = await getTranslations("rankings");
 
   return (
     <>
@@ -99,16 +106,16 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         <Panel
           id="risk-day"
-          title={`Details for ${session(date)}`}
-          description={`Model ${m.letter}'s reasons for each place, the typical daily move, and what happened next once ${ctx.catalogue.horizonSessions} sessions had passed.`}
+          title={t("details", { day: session(date) })}
+          description={t("detailsDesc", { letter: m.letter, n: ctx.catalogue.horizonSessions })}
           provenance={day.provenance}
-          footnote="Daily volatility: how much the price typically moved in a day over the last 20 sessions. Actual rank and largest fall were known only 20 sessions later; the model never saw them. The news column is context only and does not change the ranking."
+          footnote={t("detailsFoot")}
         >
-          <div className="mb-4 grid gap-3 sm:grid-cols-[auto_1fr] sm:items-start">
+          <div className="mb-4 grid gap-3 main-sm:grid-cols-[auto_1fr] main-sm:items-start">
             <div className="rounded-lg bg-surface-2 px-4 py-3">
-              <p className="text-caption text-muted-foreground">Typical daily volatility</p>
-              <p className="num text-[22px] leading-7 font-semibold text-foreground">{median == null ? DASH : `±${pct(median)}`}</p>
-              <p className="text-caption text-muted-foreground">Median of the 15 companies, last 20 sessions</p>
+              <p className="text-caption text-muted-foreground">{t("typical")}</p>
+              <p className="num text-[22px] leading-7 font-semibold text-foreground"><bdi>{median == null ? DASH : `±${pct(median)}`}</bdi></p>
+              <p className="text-caption text-muted-foreground">{t("median")}</p>
             </div>
             <DayScore scorecard={scorecard} date={date} metric={metric} />
           </div>
@@ -117,7 +124,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         {summary.ok && <Reliability model={model} summary={summary.data} scorecard={scorecard} metric={metric} />}
         <Link href="/model-comparison" className="inline-flex items-center gap-1 justify-self-start text-dense font-medium text-link hover:underline">
-          Which model ranks best? <ArrowRight className="size-3.5" aria-hidden />
+          {t("whichBest")} <ArrowRight className="size-3.5" aria-hidden />
         </Link>
       </div>
     </>
@@ -125,6 +132,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 }
 
 function Reliability({ model, summary, scorecard, metric }: { model: ModelKey; summary: RiskSummary; scorecard: RiskScorecard | null; metric: MetricId }) {
+  const t = useTranslations("rankings");
   const { finalTest, development, largeFall } = summary;
   const m = METRICS[metric];
   const card = (key: "final_test" | "development") => scorecard?.periods.find((p) => p.key === key);
@@ -133,41 +141,41 @@ function Reliability({ model, summary, scorecard, metric }: { model: ModelKey; s
     return { value: c?.scores[metric] ?? (metric === "ndcg_3" ? stored : null), random: c?.random[metric] ?? (metric === "ndcg_3" ? random : null) };
   };
   const periods = [
-    { name: "Unseen test", ...finalTest, score: score("final_test", finalTest.ndcgAt3, finalTest.randomNdcgAt3) },
-    { name: "Development", ...development, score: score("development", development.ndcgAt3, development.randomNdcgAt3) },
+    { name: t("unseen"), ...finalTest, score: score("final_test", finalTest.ndcgAt3, finalTest.randomNdcgAt3) },
+    { name: t("development"), ...development, score: score("development", development.ndcgAt3, development.randomNdcgAt3) },
   ];
-  const perfect = m.lowerIsBetter ? "perfect 0" : m.group === "hits" ? "perfect 100%" : m.id === "rank_ic" ? "perfect +1.00" : "perfect 1.00";
+  const perfect = t("perfect", { value: m.lowerIsBetter ? "0" : m.group === "hits" ? "100%" : m.id === "rank_ic" ? "+1.00" : "1.00" });
   return (
     <Panel
       id="risk-reliability"
-      title={`How reliable is model ${MODELS[model].letter}?`}
-      description={`What happened next: how often companies in each group fell more than ${pct(largeFall, 0)} from a peak within the next ${summary.horizonSessions} sessions, and the ranking score.`}
-      footnote={`${UNSEEN_NOTE} The unseen test fell in a falling market. A low place does not mean safe, and it does not mean a higher return.`}
+      title={t("reliable", { letter: MODELS[model].letter })}
+      description={t("reliableDesc", { fall: pct(largeFall, 0), n: summary.horizonSessions })}
+      footnote={t("reliableFoot", { note: unseenNote() })}
     >
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Reliability table">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t("reliabilityTable")}>
         <table className="w-full min-w-[620px] border-collapse text-body">
-          <thead className="border-b border-border text-left text-caption text-muted-foreground">
+          <thead className="border-b border-border text-start text-caption text-muted-foreground">
             <tr>
-              <th scope="col" className="px-3 py-2 font-medium">Period</th>
+              <th scope="col" className="px-3 py-2 text-start font-medium">{t("period")}</th>
               {ORDER.map((l) => (
                 <th key={l} scope="col" className="px-3 py-2 font-medium" title={LIGHTS[l].meaning}><RiskLightTag light={l} /></th>
               ))}
-              <th scope="col" className="px-3 py-2 text-right font-medium">{m.name} ({m.label})</th>
+              <th scope="col" className="px-3 py-2 text-end font-medium">{m.name} ({m.label})</th>
             </tr>
           </thead>
           <tbody>
             {periods.map((p) => (
               <tr key={p.name} className="border-b border-border last:border-0">
-                <th scope="row" className="px-3 py-2.5 text-left font-medium text-foreground">
+                <th scope="row" className="px-3 py-2.5 text-start font-medium text-foreground">
                   {p.name}
-                  <span className="block text-caption font-normal text-muted-foreground">{fmtDate(p.first)} to {fmtDate(p.last)}, {p.dates} days</span>
+                  <span className="block text-caption font-normal text-muted-foreground">{t("range", { from: fmtDate(p.first), to: fmtDate(p.last), count: p.dates })}</span>
                 </th>
                 {ORDER.map((l) => (
                   <td key={l} className="num px-3 py-2.5 text-[15px] font-semibold text-foreground">{pct(p.largeFallRate[l], 0)}</td>
                 ))}
-                <td className="num px-3 py-2.5 text-right">
+                <td className="num px-3 py-2.5 text-end">
                   <span className="text-[15px] font-semibold text-foreground">{fmtMetric(metric, p.score.value)}{metricUnit(metric)}</span>
-                  <span className="block text-caption text-muted-foreground">random {fmtMetric(metric, p.score.random)}, {perfect}</span>
+                  <span className="block text-caption text-muted-foreground">{t("random", { value: fmtMetric(metric, p.score.random), perfect })}</span>
                 </td>
               </tr>
             ))}

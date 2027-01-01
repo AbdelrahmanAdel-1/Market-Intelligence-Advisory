@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { bi } from "@/lib/bi";
 import { CircleCheck, FlaskConical, Hourglass, LineChart, MessageSquareText, Sparkles, Zap } from "lucide-react";
 import { INPUT_LABEL, MODELS, STATUS_LABEL, type ModelInput, type ModelKey, type ModelStatus } from "@/lib/models";
 import { DEFAULT_METRIC, fmtMetric, METRICS, metricUnit, type MetricId } from "@/lib/metrics";
@@ -25,7 +26,7 @@ export function StatusBadge({ status, className }: { status: ModelStatus; classN
 
 export function InputChips({ inputs }: { inputs: ModelInput[] }) {
   return (
-    <span className="flex flex-wrap gap-1.5" aria-label={`Learns from: ${inputs.map((i) => INPUT_LABEL[i]).join(", ")}`}>
+    <span className="flex flex-wrap gap-1.5" aria-label={bi(`Learns from: ${inputs.map((i) => INPUT_LABEL[i]).join(", ")}`, `يتعلّم من: ${inputs.map((i) => INPUT_LABEL[i]).join("، ")}`)}>
       {inputs.map((i) => {
         const Icon = INPUT_ICON[i];
         return (
@@ -59,13 +60,13 @@ export function ModelCard({ model, score, metric = DEFAULT_METRIC, best = false,
       </div>
       <InputChips inputs={m.inputs} />
       <div className="mt-auto border-t border-border pt-3">
-        <span className="block text-caption text-muted-foreground">{METRICS[metric].name} on unseen days</span>
+        <span className="block text-caption text-muted-foreground">{bi(`${METRICS[metric].name} on unseen days`, `${METRICS[metric].name} في أيام الاختبار النهائي`)}</span>
         {score == null ? (
-          <span className="text-dense text-muted-foreground">{m.status === "waiting" ? "After its training experiment" : "—"}</span>
+          <span className="text-dense text-muted-foreground">{m.status === "waiting" ? bi("After its training experiment", "بعد تجربة تدريبه") : "—"}</span>
         ) : (
           <span className="flex items-baseline gap-2">
             <span className="num text-[22px] font-semibold text-foreground">{fmtMetric(metric, score)}<span className="text-caption font-normal text-muted-foreground">{metricUnit(metric)}</span></span>
-            {best && <span className="inline-flex items-center gap-1 text-[12px] font-medium text-foreground"><Sparkles className="size-3.5" aria-hidden />Best so far</span>}
+            {best && <span className="inline-flex items-center gap-1 text-[12px] font-medium text-foreground"><Sparkles className="size-3.5" aria-hidden />{bi("Best so far", "الأفضل حتى الآن")}</span>}
           </span>
         )}
       </div>

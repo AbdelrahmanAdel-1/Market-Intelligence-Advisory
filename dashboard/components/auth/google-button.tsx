@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { authClient } from "@/lib/auth/client";
 
 /**
@@ -14,11 +15,12 @@ import { authClient } from "@/lib/auth/client";
  */
 export function GoogleButton({ errorPath, enabled, onError }: { errorPath: string; enabled: boolean; onError: (message: string) => void }) {
   const [pending, setPending] = useState(false);
+  const t = useTranslations("auth");
 
   const start = async () => {
     if (pending) return;
     if (!enabled) {
-      onError("Google sign-in isn't set up on this server yet. Use your email and password for now.");
+      onError(t("err.googleNotSetUp"));
       return;
     }
     setPending(true);
@@ -27,7 +29,7 @@ export function GoogleButton({ errorPath, enabled, onError }: { errorPath: strin
     // On success the browser is already leaving for Google; only failures to start come back here.
     if (error) {
       setPending(false);
-      onError("Couldn't start Google sign-in. Check your connection and try again.");
+      onError(t("err.googleStart"));
     }
   };
 
@@ -47,7 +49,7 @@ export function GoogleButton({ errorPath, enabled, onError }: { errorPath: strin
           <img src="/brand/google-g-dark.svg" alt="" width={40} height={40} className="absolute top-1/2 left-1/2 size-10 max-w-none -translate-x-1/2 -translate-y-1/2" />
         )}
       </span>
-      Continue with Google
+      {t("google.button")}
     </button>
   );
 }

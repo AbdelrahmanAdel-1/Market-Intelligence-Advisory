@@ -6,14 +6,16 @@ import { LineKey, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts
 import { AXIS } from "@/components/charts/series";
 import { date, int, monthShort } from "@/lib/format";
 import { compareMetric, fmtMetric, METRICS, type MetricId } from "@/lib/metrics";
-import { MODELS } from "@/lib/models";
+import { bi } from "@/lib/bi";
+import { MODELS, PERIOD_LABEL } from "@/lib/models";
 
 export type DailyScore = { date: string; period: string; price: number; news: number };
 
 const PRICE = "var(--series-price)";
 const SENT = "var(--series-news)";
 const SAME = "var(--surface-3)";
-const P = MODELS.price.label;
+/** Read when used (not at import), so it follows the app language. */
+const priceLabel = () => MODELS.price.label;
 
 /** "sentiment" stands for whichever tested model is compared with the price model. */
 type Winner = "price" | "sentiment" | "same";
@@ -21,7 +23,11 @@ const winner = (m: MetricId, d: DailyScore): Winner => {
   const c = compareMetric(m, d.price, d.news);
   return c > 0 ? "price" : c < 0 ? "sentiment" : "same";
 };
-const winnerText = (S: string): Record<Winner, string> => ({ price: `${P.toLowerCase()} better`, sentiment: `${S.toLowerCase()} better`, same: "same score" });
+const winnerText = (S: string): Record<Winner, string> => ({
+  price: bi(`${priceLabel().toLowerCase()} better`, `${priceLabel()} أفضل`),
+  sentiment: bi(`${S.toLowerCase()} better`, `${S} أفضل`),
+  same: bi("same score", "الدرجة نفسها"),
+});
 
 /** Running lead, win counts and month ticks; a plain function so the render stays pure. */
 function summarise(daily: DailyScore[], metric: MetricId) {
@@ -59,11 +65,11 @@ export function ScoreChart({ daily, metric, label = MODELS.sentiment.label }: { 
     const p = payload?.[0]?.payload;
     if (!active || !p) return null;
     return (
-      <TooltipCard title={`${date(p.date)} · ${p.period === "final_test" ? "unseen test" : "development"}`}>
-        <TooltipRow marker={<SwatchKey color={PRICE} />} label={P} value={fmtMetric(metric, p.price)} />
+      <TooltipCard title={`${date(p.date)} · ${bi(PERIOD_NAME(p.period).toLowerCase(), PERIOD_NAME(p.period))}`}>
+        <TooltipRow marker={<SwatchKey color={PRICE} />} label={priceLabel()} value={fmtMetric(metric, p.price)} />
         <TooltipRow marker={<SwatchKey color={SENT} />} label={S} value={fmtMetric(metric, p.news)} />
-        <TooltipRow label="That day" value={WINNER_TEXT[p.w]} />
-        <TooltipRow label={`${P} ahead by`} value={`${p.lead} days`} />
+        <TooltipRow label={bi("That day", "ذلك اليوم")} value={WINNER_TEXT[p.w]} />
+        <TooltipRow label={bi(`${priceLabel()} ahead by`, `تقدّم ${priceLabel()} بـ`)} value={bi(`${p.lead} days`, `${p.lead} يوم`)} />
       </TooltipCard>
     );
   };
@@ -72,29 +78,36 @@ export function ScoreChart({ daily, metric, label = MODELS.sentiment.label }: { 
     <div className="grid gap-4">
       <dl className="grid grid-cols-3 gap-2">
         {([
-          ["price", `${P} better`, PRICE],
-          ["same", "Both the same", SAME],
-          ["sentiment", `${S} better`, SENT],
+          ["price", bi(`${priceLabel()} better`, `${priceLabel()} أفضل`), PRICE],
+          ["same", bi("Both the same", "متساويان"), SAME],
+          ["sentiment", bi(`${S} better`, `${S} أفضل`), SENT],
         ] as const).map(([k, label, color]) => (
           <div key={k} className="rounded-md bg-surface-2 px-3 py-2">
             <dt className="flex items-center gap-1.5 text-caption text-muted-foreground"><SwatchKey color={color} />{label}</dt>
-            <dd className="num text-[20px] font-semibold text-foreground">{int(wins[k])} <span className="text-caption font-normal text-muted-foreground">days</span></dd>
+            <dd className="num text-[20px] font-semibold text-foreground">{int(wins[k])} <span className="text-caption font-normal text-muted-foreground">{bi("days", "يوم")}</span></dd>
           </div>
         ))}
       </dl>
 
       <div>
         <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground">
-          <LineKey series={{ color: PRICE }} /> Days ahead for the {P.toLowerCase()} (wins minus losses, running total). Up = {P.toLowerCase()} winning{METRICS[metric].lowerIsBetter ? "; lower rank error counts as a win" : ""}.
+          <LineKey series={{ color: PRICE }} />{" "}
+          {bi(
+            `Days ahead for the ${priceLabel().toLowerCase()} (wins minus losses, running total). Up = ${priceLabel().toLowerCase()} winning${METRICS[metric].lowerIsBetter ? "; lower rank error counts as a win" : ""}.`,
+            `أيام تقدّم ${priceLabel()} (أيام الفوز ناقص أيام الخسارة، مجموع متراكم). للأعلى = ${priceLabel()} يفوز${METRICS[metric].lowerIsBetter ? "؛ خطأ الترتيب الأقل يُحتسب فوزًا" : ""}.`,
+          )}
         </p>
-        <div className="h-[220px]" role="img" aria-label={`Running count of days won on ${METRICS[metric].name}: the ${P.toLowerCase()} ends ${final} days ahead. Use the table view for daily scores.`}>
+        <div className="h-[220px]" role="img" aria-label={bi(
+          `Running count of days won on ${METRICS[metric].name}: the ${priceLabel().toLowerCase()} ends ${final} days ahead. Use the table view for daily scores.`,
+          `العدد المتراكم للأيام التي فاز بها كل نموذج في ${METRICS[metric].name}: ينتهي ${priceLabel()} متقدّمًا بـ${final} يوم. استخدم عرض الجدول للدرجات اليومية.`,
+        )}>
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={data} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--grid)" />
               <XAxis dataKey="date" type="category" ticks={ticks} interval={0} tickFormatter={(d: string) => monthShort(d)} tick={AXIS.tick} stroke={AXIS.stroke} tickLine={false} tickMargin={8} />
               <YAxis allowDecimals={false} tick={AXIS.tick} stroke="transparent" tickLine={false} width={36} tickFormatter={(v: number) => (v > 0 ? `+${v}` : `${v}`)} />
               <ReferenceLine y={0} stroke="var(--border-strong)" />
-              {splitDay && <ReferenceLine x={splitDay} stroke="var(--border-strong)" strokeDasharray="4 3" label={{ value: "unseen test starts", position: "insideTopLeft", fill: "var(--axis)", fontSize: 11 }} />}
+              {splitDay && <ReferenceLine x={splitDay} stroke="var(--border-strong)" strokeDasharray="4 3" label={{ value: bi("unseen test starts", "بداية الاختبار النهائي"), position: "insideTopLeft", fill: "var(--axis)", fontSize: 11 }} />}
               <Tooltip content={(p) => tip(p as never)} cursor={{ stroke: "var(--border-strong)" }} isAnimationActive={false} />
               <Area type="stepAfter" dataKey="lead" stroke={PRICE} strokeWidth={2} fill={PRICE} fillOpacity={0.12} isAnimationActive={false} />
             </AreaChart>
@@ -103,8 +116,11 @@ export function ScoreChart({ daily, metric, label = MODELS.sentiment.label }: { 
       </div>
 
       <div>
-        <p className="mb-1.5 text-caption text-muted-foreground">Every day, in order: which model did better</p>
-        <div className="flex h-4 gap-px overflow-hidden rounded-sm" role="img" aria-label={`${wins.price} days ${WINNER_TEXT.price}, ${wins.same} days the same, ${wins.sentiment} days ${WINNER_TEXT.sentiment}`}>
+        <p className="mb-1.5 text-caption text-muted-foreground">{bi("Every day, in order: which model did better", "كل يوم بالترتيب: أي نموذج كان أفضل")}</p>
+        <div className="flex h-4 gap-px overflow-hidden rounded-sm" role="img" aria-label={bi(
+          `${wins.price} days ${WINNER_TEXT.price}, ${wins.same} days the same, ${wins.sentiment} days ${WINNER_TEXT.sentiment}`,
+          `${wins.price} يوم ${WINNER_TEXT.price}، و${wins.same} يوم متساويان، و${wins.sentiment} يوم ${WINNER_TEXT.sentiment}`,
+        )}>
           {data.map((d) => (
             <div key={d.date} title={`${date(d.date)}: ${WINNER_TEXT[d.w]}`}
               className={d.split ? "ml-1.5" : undefined} style={{ flex: 1, background: d.w === "price" ? PRICE : d.w === "sentiment" ? SENT : SAME }} />
@@ -140,7 +156,7 @@ function runningAverage(daily: DailyScore[]) {
   return { rows, ends };
 }
 
-const PERIOD_NAME = (p: string) => (p === "final_test" ? "Unseen test" : "Development");
+const PERIOD_NAME = (p: string) => (p === "final_test" ? PERIOD_LABEL.final_test : PERIOD_LABEL.development);
 
 /**
  * The overall score as it builds up: each point is the average of every day so far in its period,
@@ -171,10 +187,10 @@ export function AverageChart({ daily, metric, label = MODELS.sentiment.label }: 
     const p = payload?.[0]?.payload;
     if (!active || !p || p.price == null) return null;
     return (
-      <TooltipCard title={`${date(p.date)} · ${PERIOD_NAME(p.period).toLowerCase()}, day ${p.n}`}>
-        <TooltipRow marker={<LineKey series={{ color: PRICE }} />} label={`${P}, average so far`} value={f(p.price)} />
-        <TooltipRow marker={<LineKey series={{ color: SENT, dash: "5 3" }} />} label={`${S}, average so far`} value={f(p.news)} />
-        <TooltipRow label="That day" value={`${f(p.dayPrice)} vs ${f(p.dayNews)}`} />
+      <TooltipCard title={bi(`${date(p.date)} · ${PERIOD_NAME(p.period).toLowerCase()}, day ${p.n}`, `${date(p.date)} · ${PERIOD_NAME(p.period)}، اليوم ${p.n}`)}>
+        <TooltipRow marker={<LineKey series={{ color: PRICE }} />} label={bi(`${priceLabel()}, average so far`, `${priceLabel()}، المتوسط حتى الآن`)} value={f(p.price)} />
+        <TooltipRow marker={<LineKey series={{ color: SENT, dash: "5 3" }} />} label={bi(`${S}, average so far`, `${S}، المتوسط حتى الآن`)} value={f(p.news)} />
+        <TooltipRow label={bi("That day", "ذلك اليوم")} value={bi(`${f(p.dayPrice)} vs ${f(p.dayNews)}`, `${f(p.dayPrice)} مقابل ${f(p.dayNews)}`)} />
       </TooltipCard>
     );
   };
@@ -182,36 +198,42 @@ export function AverageChart({ daily, metric, label = MODELS.sentiment.label }: 
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted-foreground">
-        <span className="inline-flex items-center gap-2"><LineKey series={{ color: PRICE }} /> {P}</span>
+        <span className="inline-flex items-center gap-2"><LineKey series={{ color: PRICE }} /> {priceLabel()}</span>
         <span className="inline-flex items-center gap-2"><LineKey series={{ color: SENT, dash: "5 3" }} /> {S}</span>
-        {METRICS[metric].lowerIsBetter && <span>Lower is better</span>}
+        {METRICS[metric].lowerIsBetter && <span>{bi("Lower is better", "الأقل أفضل")}</span>}
       </div>
-      <div className="h-[240px]" role="img" aria-label={`Running average ${METRICS[metric].name} of both models. ${ends.map((e) => `${PERIOD_NAME(e.period)}: ${P.toLowerCase()} ${f(e.price)}, ${S.toLowerCase()} ${f(e.news)}`).join(". ")}. Use the table view for values.`}>
+      <div className="h-[240px]" role="img" aria-label={bi(
+        `Running average ${METRICS[metric].name} of both models. ${ends.map((e) => `${PERIOD_NAME(e.period)}: ${priceLabel().toLowerCase()} ${f(e.price)}, ${S.toLowerCase()} ${f(e.news)}`).join(". ")}. Use the table view for values.`,
+        `المتوسط المتراكم لـ${METRICS[metric].name} للنموذجين. ${ends.map((e) => `${PERIOD_NAME(e.period)}: ${priceLabel()} ${f(e.price)}، و${S} ${f(e.news)}`).join(". ")}. استخدم عرض الجدول للقيم.`,
+      )}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--grid)" />
             <XAxis dataKey="date" type="category" ticks={ticks} interval={0} tickFormatter={(d: string) => monthShort(d)} tick={AXIS.tick} stroke={AXIS.stroke} tickLine={false} tickMargin={8} />
             <YAxis domain={[lo, hi]} tickCount={5} tickFormatter={(v: number) => f(v)} tick={AXIS.tick} stroke="transparent" tickLine={false} width={44} />
-            {split && <ReferenceLine x={split} stroke="var(--border-strong)" strokeDasharray="4 3" label={{ value: "unseen test starts", position: "insideTopLeft", fill: "var(--axis)", fontSize: 11 }} />}
+            {split && <ReferenceLine x={split} stroke="var(--border-strong)" strokeDasharray="4 3" label={{ value: bi("unseen test starts", "بداية الاختبار النهائي"), position: "insideTopLeft", fill: "var(--axis)", fontSize: 11 }} />}
             <Tooltip content={(p) => tip(p as never)} cursor={{ stroke: "var(--border-strong)" }} isAnimationActive={false} />
             <Line type="monotone" dataKey="news" stroke={SENT} strokeWidth={2} strokeDasharray="5 3" dot={false} connectNulls={false} isAnimationActive={false} />
             <Line type="monotone" dataKey="price" stroke={PRICE} strokeWidth={2.5} dot={false} connectNulls={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <dl className="grid gap-2 sm:grid-cols-2">
+      <dl className="grid gap-2 main-sm:grid-cols-2">
         {ends.map((e) => (
           <div key={e.period} className="rounded-md bg-surface-2 px-3 py-2">
-            <dt className="text-caption text-muted-foreground">{PERIOD_NAME(e.period)}: final average over {e.days} days</dt>
+            <dt className="text-caption text-muted-foreground">{bi(`${PERIOD_NAME(e.period)}: final average over ${e.days} days`, `${PERIOD_NAME(e.period)}: المتوسط النهائي على ${e.days} يوم`)}</dt>
             <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-4 text-dense">
-              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: PRICE }} />{P} <span className="num font-semibold text-foreground">{f(e.price)}</span></span>
+              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: PRICE }} />{priceLabel()} <span className="num font-semibold text-foreground">{f(e.price)}</span></span>
               <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: SENT, dash: "5 3" }} />{S} <span className="num font-semibold text-foreground">{f(e.news)}</span></span>
             </dd>
           </div>
         ))}
       </dl>
       <p className="text-caption text-muted-foreground">
-        Lines start on the {AVG_FROM}th day of each period: an average of just a few days swings a lot, so those points are left out of the drawing but still count in the score. The line restarts when the unseen test begins, because those days are scored separately.
+        {bi(
+          `Lines start on the ${AVG_FROM}th day of each period: an average of just a few days swings a lot, so those points are left out of the drawing but still count in the score. The line restarts when the unseen test begins, because those days are scored separately.`,
+          `تبدأ الخطوط في اليوم الـ${AVG_FROM} من كل فترة: متوسط أيام قليلة يتأرجح كثيرًا، لذا تُترك تلك النقاط خارج الرسم لكنها تُحتسب في الدرجة. ويبدأ الخط من جديد مع بداية الاختبار النهائي، لأن تلك الأيام تُقيَّم على حدة.`,
+        )}
       </p>
     </div>
   );

@@ -208,6 +208,7 @@ def test_stream_sends_real_steps_then_the_result(make):
     lines = [json.loads(x) for x in r.text.splitlines() if x]
     assert [x.get("step") for x in lines[:-1]] == ["understand", "check", "data", "verify"]
     assert lines[0]["via"] == "local" and lines[-1]["result"]["answer"]["status"] == "answer"
+    assert lines[2] == {"step": "data", "via": "news_help"}   # the answer being prepared, for the label
     assert lines[-1]["result"]["path"] == "local"
     g = [json.loads(x) for x in post(client, question="what can you do", stream=True).text.splitlines() if x]
     assert g[0] == {"step": "understand", "via": "gemini"}

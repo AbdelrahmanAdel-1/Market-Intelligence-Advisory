@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { CompanyCard } from "@/components/company/poc-parts";
 import { PageHeader } from "@/components/data/page-header";
@@ -12,24 +13,28 @@ import { MODELS } from "@/lib/models";
 import { resolveContext } from "@/lib/model-context";
 import type { PocCompany, Provenance } from "@/lib/data/schemas";
 import { session } from "@/lib/format";
+import { bi } from "@/lib/bi";
 
-export const metadata: Metadata = { title: "Companies" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("companies.title") };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const REAL: Provenance = {
   kind: "real",
-  note: "Real data for the 15 POC companies, 1 Aug 2021 to 31 Jul 2022: EGX prices, the selected model's volatility rank and Laya news tone. Industry is public company information.",
+  note: "Real data for the 15 companies in this prototype, 1 Aug 2021 to 31 Jul 2022: EGX prices, the selected model's volatility rank and news tone. Industry is public company information.",
   sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
 
-const SORTS = [
-  { id: "risk", label: "Most volatile first" },
-  { id: "name", label: "A to Z" },
-  { id: "change", label: "Best year" },
-  { id: "news", label: "Most news" },
-] as const;
+const SORTS = [{ id: "risk" }, { id: "name" }, { id: "change" }, { id: "news" }] as const;
 type Sort = (typeof SORTS)[number]["id"];
+const sortLabels = () => [
+  { id: "risk", label: bi("Most volatile first", "الأكثر تذبذبًا أولًا") },
+  { id: "name", label: bi("A to Z", "أبجديًا (A إلى Z)") },
+  { id: "change", label: bi("Best year", "أفضل سنة") },
+  { id: "news", label: bi("Most news", "الأكثر أخبارًا") },
+];
 
 const ORDER: Record<Sort, (a: PocCompany, b: PocCompany) => number> = {
   risk: (a, b) => (a.riskRank ?? 99) - (b.riskRank ?? 99),
@@ -38,12 +43,13 @@ const ORDER: Record<Sort, (a: PocCompany, b: PocCompany) => number> = {
   news: (a, b) => b.articles - a.articles,
 };
 
-export default function CompaniesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function CompaniesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Companies"
-        description="The 15 companies in the proof of concept. Each card shows the price over the year, the volatility group for the selected model and day and how much news there was. Open one for the details."
+        title={tp("companies.title")}
+        description={tp("companies.description")}
         provenance={REAL}
       />
       <Suspense fallback={<CardsSkeleton />}>
@@ -77,12 +83,12 @@ async function Companies({ searchParams }: { searchParams: Promise<SearchParams>
     <div className="flex flex-col gap-4">
       <ContextBar ctx={ctx} path="/companies" params={params} />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <SegmentedLinks label="Sort by" options={[...SORTS]} current={sort} href={(id) => hrefWith("/companies", params, { sort: id === "risk" ? "" : id })} />
+        <SegmentedLinks label={bi("Sort by", "الترتيب حسب")} options={sortLabels()} current={sort} href={(id) => hrefWith("/companies", params, { sort: id === "risk" ? "" : id })} />
         <p className="text-caption text-muted-foreground">
-          Volatility group and rank from {MODELS[ctx.model].name} after the close of {session(ctx.date)}. 1-year change uses adjusted prices.
+          {bi(`Volatility group and rank from ${MODELS[ctx.model].name} after the close of ${session(ctx.date)}. 1-year change uses adjusted prices.`, `مجموعة التذبذب والمركز من ${MODELS[ctx.model].name} بعد إغلاق ${session(ctx.date)}. تغيّر السنة محسوب بالأسعار المعدّلة.`)}
         </p>
       </div>
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-3 main-sm:grid-cols-2 main-xl:grid-cols-3 main-2xl:grid-cols-4">
         {rows.map((c) => (
           <li key={c.ticker} className="min-w-0">
             <CompanyCard c={c} query={query} />
@@ -95,7 +101,7 @@ async function Companies({ searchParams }: { searchParams: Promise<SearchParams>
 
 function CardsSkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 main-sm:grid-cols-2 main-xl:grid-cols-3 main-2xl:grid-cols-4">
       {Array.from({ length: 6 }, (_, i) => (
         <SkeletonBlock key={i} className="h-[196px] rounded-lg" />
       ))}

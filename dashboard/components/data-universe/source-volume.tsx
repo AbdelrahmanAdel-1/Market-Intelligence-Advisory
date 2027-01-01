@@ -5,6 +5,7 @@ import { SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-pa
 import { AXIS } from "@/components/charts/series";
 import { int, month, monthShort } from "@/lib/format";
 import { SOURCE_COLORS } from "./model";
+import { bi } from "@/lib/bi";
 
 export interface SourceSeries {
   /** Recharts data key, e.g. "s0". */
@@ -17,7 +18,7 @@ export type SourceMonth = { month: string } & Record<string, number | string>;
 /** Articles per month (Cairo time), stacked by source. */
 export function SourceVolume({ data, sources }: { data: SourceMonth[]; sources: SourceSeries[] }) {
   return (
-    <div className="h-[220px]" role="img" aria-label="Articles per month by source. Use the table view for values.">
+    <div className="h-[220px]" role="img" aria-label={bi("Articles per month by source. Use the table view for values.", "المقالات في كل شهر حسب المصدر. استخدم عرض الجدول للقيم.")}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={2}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -35,7 +36,7 @@ export function SourceVolume({ data, sources }: { data: SourceMonth[]; sources: 
                   {sources.map((s, i) => (
                     <TooltipRow key={s.key} marker={<SwatchKey color={SOURCE_COLORS[i % SOURCE_COLORS.length]} />} label={s.label} value={int(Number(p[s.key] ?? 0))} />
                   ))}
-                  <TooltipRow label="Total" value={int(total)} strong />
+                  <TooltipRow label={bi("Total", "المجموع")} value={int(total)} strong />
                 </TooltipCard>
               );
             }}

@@ -3,8 +3,11 @@
  * (egx_mi.evaluation.ranking_scorecard), which scores every model the same way. The choice is kept
  * in the URL as ?metric=…, so a view can be shared and the sidebar carries it from page to page.
  */
+import { currentLocale } from "@/lib/locale";
 import type { MetricId } from "@/lib/data/schemas";
 import { num, pct } from "@/lib/format";
+import { byLocale } from "@/lib/by-locale";
+import { METRICS_AR, METRIC_GROUPS_AR } from "@/i18n/data-ar";
 
 export type { MetricId };
 
@@ -24,7 +27,7 @@ export type MetricInfo = {
   param: string;
 };
 
-export const METRICS: Record<MetricId, MetricInfo> = {
+const METRICS_EN: Record<MetricId, MetricInfo> = {
   ndcg_3: {
     id: "ndcg_3", label: "NDCG@3", name: "Top-3 ranking score", group: "top", lowerIsBetter: false, param: "ndcg3",
     line: "How well the 3 companies ranked most volatile match the 3 that really moved most, in the right order. 1.00 is perfect.",
@@ -67,12 +70,15 @@ export const METRICS: Record<MetricId, MetricInfo> = {
   },
 };
 
+/** Each metric in the app language: the technical label stays, the plain name and explanations are Arabic in Arabic mode. */
+export const METRICS: Record<MetricId, MetricInfo> = byLocale(METRICS_EN, () => Object.fromEntries(Object.entries(METRICS_EN).map(([k, v]) => [k, { ...v, ...METRICS_AR[k as MetricId] }])) as Record<MetricId, MetricInfo>);
+
 export const METRIC_ORDER: MetricId[] = ["ndcg_3", "ndcg_5", "ndcg_10", "ndcg_15", "hits_3", "hits_5", "rank_ic", "rank_error"];
-export const METRIC_GROUPS: { id: MetricInfo["group"]; label: string }[] = [
+export const METRIC_GROUPS: { id: MetricInfo["group"]; label: string }[] = byLocale([
   { id: "top", label: "Ranking score (NDCG)" },
   { id: "hits", label: "Hit rate" },
   { id: "order", label: "Whole order" },
-];
+] as { id: MetricInfo["group"]; label: string }[], () => METRIC_GROUPS_AR);
 /** The metric the experiments' decision rule was fixed on, in advance. */
 export const DEFAULT_METRIC: MetricId = "ndcg_3";
 
@@ -105,6 +111,7 @@ export function compareMetric(m: MetricId, a: number, b: number, eps = 1e-9): -1
 
 /** One day's value in business words, e.g. "2 of the 3 flagged companies were really among the 3 most volatile". */
 export function dayInWords(m: MetricId, v: number): string {
+  if (currentLocale() === "ar") return dayInWordsAr(m, v);
   switch (m) {
     case "hits_3":
     case "hits_5": {
@@ -118,6 +125,25 @@ export function dayInWords(m: MetricId, v: number): string {
     default: {
       const k = m.split("_")[1];
       return v >= 0.9 ? `The top ${k} was close to perfect` : v >= 0.7 ? `The top ${k} was mostly right` : v >= 0.5 ? `The top ${k} was partly right` : `The top ${k} was mostly wrong`;
+    }
+  }
+}
+
+/** dayInWords in Arabic: the same thresholds and numbers. */
+function dayInWordsAr(m: MetricId, v: number): string {
+  switch (m) {
+    case "hits_3":
+    case "hits_5": {
+      const k = m === "hits_3" ? 3 : 5;
+      return `${Math.round(v * k)} من الشركات الـ${k} المصنّفة الأكثر تذبذبًا كانت فعلًا بين الـ${k} الأكثر تذبذبًا`;
+    }
+    case "rank_ic":
+      return v >= 0.7 ? "اتبع الترتيب ما حدث فعلًا عن قرب" : v >= 0.4 ? "اتبع الترتيب ما حدث فعلًا بشكل عام" : v >= 0.1 ? "اتبع الترتيب ما حدث فعلًا بشكل ضعيف" : "لم يتبع الترتيب ما حدث فعلًا";
+    case "rank_error":
+      return `ابتعدت الشركات في المتوسط ${num(v, 1)} مرتبة عن مرتبتها الفعلية`;
+    default: {
+      const k = m.split("_")[1];
+      return v >= 0.9 ? `كان ترتيب أول ${k} قريبًا من المثالي` : v >= 0.7 ? `كان ترتيب أول ${k} صحيحًا في معظمه` : v >= 0.5 ? `كان ترتيب أول ${k} صحيحًا جزئيًا` : `كان ترتيب أول ${k} خاطئًا في معظمه`;
     }
   }
 }

@@ -27,9 +27,9 @@ from pathlib import Path
 import psycopg
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
+from egx_mi.assistant import smalltalk
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.engine import BadRequest, Engine
 from egx_mi.assistant.provider import ProviderUnavailable, provider_from_env
@@ -123,6 +123,7 @@ class AskBody(BaseModel):
     action: dict | None = None
     context: dict | None = None
     previous: dict | None = None
+    conversation: dict | None = None   # last fixed reply id and unclear streak; nothing about the user
     stream: bool = False
 
 
@@ -142,15 +143,11 @@ def state(request: Request) -> tuple[Engine, Meter]:
             provider = None   # every question then gets the fixed "unavailable" message; buttons still work
         dsn = app.state.dsn
 
-        @contextlib.contextmanager
-        def connect() -> Iterator[psycopg.Connection]:
-            conn = psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5)
-            conn.read_only = True
-            conn.execute("SET statement_timeout = '10s'")
-            try:
-                yield conn
-            finally:
-                conn.close()
+        # Imported here: risk_ranking imports this module.
+        from egx_mi.api.risk_ranking import read_only_connection
+
+        def connect() -> contextlib.AbstractContextManager[psycopg.Connection]:
+            return read_only_connection(dsn)
 
         meter = Meter(Limits.from_env())
         cache = os.environ.get("DALIL_CACHE_FILE") or str(ROOT / ".run" / "dalil-cache.json")   # "off": none
@@ -181,12 +178,15 @@ def ask(body: AskBody, request: Request, x_dalil_secret: str | None = Header(def
     lang = lang if lang in ("en", "ar") else "en"
     if question and len(question) > meter.limits.max_chars:
         return _log(_limited("length", lang, meter), "none", "length", started)
-    broken = meter.admit(body.user, question is not None)
+    # Small talk is answered locally with fixed replies and never calls Gemini, so it counts like a button.
+    gemini_possible = question is not None and not smalltalk.split(question).whole
+    broken = meter.admit(body.user, gemini_possible)
     if broken:
         return _log(_limited(broken, lang, meter), "none", broken, started)
     # The app's daily Gemini budget is checked inside the engine, only when a question needs Gemini: clear
     # questions (local reading) and buttons keep working when it is used up.
-    kwargs = {"question": question, "action": body.action, "context": body.context, "previous": body.previous}
+    kwargs = {"question": question, "action": body.action, "context": body.context, "previous": body.previous,
+              "conversation": body.conversation}
     if body.stream:
         return _stream(engine, meter, kwargs, started)
     try:

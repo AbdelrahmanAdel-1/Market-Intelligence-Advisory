@@ -4,6 +4,8 @@
  */
 import type { DataUniverse } from "@/lib/data/schemas";
 import { month } from "@/lib/format";
+import { bi } from "@/lib/bi";
+import { SOURCE_AR } from "@/i18n/data-ar";
 
 type Period = DataUniverse["periods"][number];
 
@@ -45,7 +47,8 @@ export interface MatrixRow {
 export function reviewName(label: string): string {
   const m = /^(Pre|Post)_([A-Za-z]{3})_(\d{4})$/.exec(label);
   if (!m) return label.replace(/_/g, " ");
-  return `${m[1] === "Pre" ? "Before" : "After"} the ${m[2]} ${m[3]} review`;
+  const mon = month(`${m[3]}-${String(MON.indexOf(m[2]) + 1).padStart(2, "0")}`);
+  return bi(`${m[1] === "Pre" ? "Before" : "After"} the ${m[2]} ${m[3]} review`, `${m[1] === "Pre" ? "قبل" : "بعد"} مراجعة ${mon}`);
 }
 
 export function reviewColumns(periods: Period[]): ReviewColumn[] {
@@ -94,4 +97,8 @@ export const isArabic = (s: string) => /[؀-ۿ]/.test(s);
 export const SOURCE_COLORS = ["var(--seq-5)", "var(--seq-3)", "var(--seq-2)"] as const;
 
 /** Display name of a news source as stored in news_sources.name. */
-export const sourceName = (name: string) => (name === "alborsa" ? "Alborsa" : name);
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const sourceName = (name: string) => {
+  const en = name === "alborsa" ? "Alborsa" : name;
+  return bi(en, SOURCE_AR[en] ?? en);
+};

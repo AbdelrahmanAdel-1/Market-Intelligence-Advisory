@@ -26,20 +26,20 @@ class Provenance(BaseModel):
 
 
 RESEARCH = Provenance(kind="real", sources=["news_residuals diagnostic", "PostgreSQL: predictions", "Laya output"],
-                      note="Real diagnostic: does Laya news explain the price-only risk ranker's errors? "
+                      note="Real diagnostic: does the news tone explain the price model's mistakes? "
                            "Compared at the same predicted rank, with date-bootstrap intervals.")
 PULSE = Provenance(kind="real", sources=["Laya output", "PostgreSQL: direct_poc_article_news"],
-                   note="Real Laya sentiment for the 1,803 POC articles about the 15 companies.")
+                   note="Real news tone for the 1,803 articles about the 15 companies in this prototype.")
 LLM = {
     "illustrative": Provenance(kind="illustrative", sources=["data/interim/llm_events (seeded generator)"],
-                               note="Illustrative: generated in the exact LLM output schema while the JAIS output is "
+                               note="Illustrative: generated in the AI's exact output format while the real output is "
                                     "being processed. Headlines are real; events and their sentiment are not results."),
     "real": Provenance(kind="real", sources=["JAIS event extraction (data/interim/llm_events/jais_v1.jsonl)",
                                              "Evaluation Layer v1.9 run d9c2afb6c4fe"],
-                       note="Real JAIS event output. Only articles the Evaluation Layer approved (Pass) feed the "
+                       note="Real news events found by the AI. Only articles that passed the quality checks feed the "
                             "numbers; held articles are listed but marked."),
 }
-MIXED = Provenance(kind="mixed", note="Real prices, news and Laya sentiment; LLM events as labelled per block.")
+MIXED = Provenance(kind="mixed", note="Real prices, news and news tone; news events as labelled per block.")
 
 
 class Interval(BaseModel):
@@ -538,8 +538,8 @@ class CompareDayEnvelope(BaseModel):
     provenance: Provenance
 
 
-COMPARE = Provenance(kind="real", note="Real walk-forward experiment: the price-only ranker against the same model with "
-                     "six Laya sentiment features added, on the days whose outcome is known.",
+COMPARE = Provenance(kind="real", note="Real experiment, trained only on the past: the price model against the same model with "
+                     "six news-tone inputs added, on the days whose outcome is known.",
                      sources=["sentiment comparison experiment (rank_by_rank.csv, summary.json)", "Laya output"])
 
 
@@ -753,12 +753,12 @@ class FeedEnvelope(BaseModel):
 
 GUARDRAILS = Provenance(kind="real", sources=["Evaluation Layer v1.9, run d9c2afb6c4fe (imported as saved)",
                                               "JAIS event output", "Laya output", "PostgreSQL: direct_poc_article_news"],
-                        note="Real run of guardrails G1-G8 on the 1,803 POC articles: the JAIS event output and Laya's "
-                             "sentiment. Counted in articles; an article with several events counts once.")
+                        note="Real run of the eight quality checks on the 1,803 articles in this prototype: their news events and "
+                             "news tone. Counted in articles; an article with several events counts once.")
 FEED = Provenance(kind="real", sources=["PostgreSQL: direct_poc_article_news", "Laya output",
                                         "Evaluation Layer v1.9, run d9c2afb6c4fe"],
-                  note="Real POC news for the 15 companies with Laya's sentiment and each article's guardrail decision "
-                       "(Pass or Review) and reasons, from Evaluation Layer v1.9 on the JAIS event output.")
+                  note="Real news for the 15 companies in this prototype with each article's news tone and quality-check result "
+                       "(Approved or Needs review) and reasons.")
 
 
 router = APIRouter(prefix="/v1/news-analysis", tags=["news analysis"])
@@ -820,11 +820,11 @@ COMPARE_RUNS = {"sentiment": MODEL_LABEL, "analysis": "C_price_news_analysis_ris
                 "newsOnly": "D_news_only_risk_ranker"}
 COMPARE_PROVENANCE = {
     "sentiment": COMPARE,
-    "analysis": Provenance(kind="real", note="Real walk-forward results: the price-only ranker against the same model with "
-                           "six Laya tone features and four JAIS event features (approved articles only) added, on the "
+    "analysis": Provenance(kind="real", note="Real results, trained only on the past: the price model against the same model with "
+                           "six news-tone inputs and four news-event inputs (approved articles only) added, on the "
                            "same days.", sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events"]),
-    "newsOnly": Provenance(kind="real", note="Real walk-forward results: the price-only ranker against a model that learns "
-                           "from news alone (six Laya tone and four JAIS event features, no prices), on the same days.",
+    "newsOnly": Provenance(kind="real", note="Real results, trained only on the past: the price model against a model that learns "
+                           "from news alone (six news-tone and four news-event inputs, no prices), on the same days.",
                            sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events"]),
 }
 

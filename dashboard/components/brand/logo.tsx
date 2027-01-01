@@ -18,7 +18,8 @@ export function LogoMark({ className, title }: { className?: string; title?: str
 
 export function Wordmark({ collapsed = false, className }: { collapsed?: boolean; className?: string }) {
   return (
-    <span className={cn("flex items-center gap-2.5 text-foreground", className)}>
+    // The logo is never mirrored: mark, then the Latin wordmark, in both languages.
+    <span dir="ltr" className={cn("flex w-fit items-center gap-2.5 text-foreground", className)}>
       <LogoMark />
       {collapsed ? (
         <span className="sr-only">Market Intelligence &amp; Advisory</span>

@@ -2,8 +2,8 @@ import { expect, type Page } from "@playwright/test";
 
 export const MODELS = [
   { param: "a", letter: "A", label: "Price" },
-  { param: "b", letter: "B", label: "Price + sentiment" },
-  { param: "c", letter: "C", label: "Price + news analysis" },
+  { param: "b", letter: "B", label: "Price + news tone" },
+  { param: "c", letter: "C", label: "Price + news events" },
   { param: "d", letter: "D", label: "News only" },
 ] as const;
 

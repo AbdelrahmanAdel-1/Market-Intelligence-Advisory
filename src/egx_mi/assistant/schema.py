@@ -36,6 +36,7 @@ Intent = Literal[
     "ranking", "company_rank", "why_rank", "rank_change", "predicted_vs_actual", "compare_companies",
     "compare_models", "news_help", "company_summary", "news", "available_data", "glossary", "capabilities",
     "clarification_needed", "buy_sell_or_price_prediction", "not_supported",
+    "company_list",   # button only ("See the 15 companies"): not in INTENTS, so the language model never returns it
 ]
 Language = Literal["en", "ar"]
 ModelLetter = Literal["A", "B", "C", "D"]
@@ -65,6 +66,10 @@ class Understood(BaseModel):
     term: str | None = None
     period: Period | None = None
     unsupported_part: UnsupportedPart | None = None
+    # "least": a ranking from the least volatile up. Only our own buttons set it (not in the model's JSON schema).
+    order: Literal["least"] | None = None
+    # The question names a company that is none of ours (a yes/no from the reader, never a name or any text).
+    other_company: bool | None = None   # True or unset
 
     @field_validator("term")
     @classmethod
@@ -98,9 +103,11 @@ def json_schema() -> dict:
             "term": {"type": "string", "enum": [*TERMS.keys(), "none"]},
             "period": {"type": "string", "enum": ["unseen", "development", "none"]},
             "unsupported_part": {"type": "string", "enum": [*UNSUPPORTED_PARTS, "none"]},
+            "other_company": {"type": "boolean", "description": "true if the question names a company that is not "
+                              "one of the study companies"},
         },
         "required": ["intent", "language", "companies", "model", "date", "date_from", "date_keyword", "top_n",
-                     "term", "period", "unsupported_part"],
+                     "term", "period", "unsupported_part", "other_company"],
     }
 
 
@@ -156,6 +163,7 @@ def parse_understood(raw: str | bytes | dict, question: str) -> Understood:
             term=None if data.get("term") in (None, "none", "") else data.get("term"),
             period=None if data.get("period") in (None, "none", "") else data.get("period"),
             unsupported_part=None if data.get("unsupported_part") in (None, "none", "", False) else data.get("unsupported_part"),
+            other_company=True if data.get("other_company") is True else None,
         )
     except ValidationError as e:
         raise InvalidUnderstanding("schema violation") from e

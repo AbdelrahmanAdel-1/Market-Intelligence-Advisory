@@ -195,3 +195,104 @@ def test_check_rejects_an_unsourced_number_and_a_foreign_link():
 def test_date_formats_in_both_languages():
     assert T.Fmt("en").date(dt.date(2022, 5, 26)) == "26 May 2022"
     assert T.Fmt("ar").date(dt.date(2022, 5, 26)) == "26 مايو 2022\u200f"
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_ranking_and_why_carry_a_visual_with_the_same_numbers(engine, lang):
+    r = ask_action(engine, lang, intent="ranking", model="A", date=DATE, top_n=5).answer
+    v = r.visual
+    assert v["kind"] == "ranking" and len(v["rows"]) == 5
+    assert [row["ticker"] for row in v["rows"]] == re.findall(r"[A-Z]{3,5}", r.text)[-5:]
+    table_vol = [row[3] for row in r.table["rows"]]
+    assert [row["volatility"] or T.DASH for row in v["rows"]] == table_vol
+    assert all(row["light"] in ("red", "yellow", "green") for row in v["rows"])
+    w = ask_action(engine, lang, intent="why_rank", model="A", date=DATE, companies=["ABUK"]).answer.visual
+    assert w["kind"] == "why" and w["ticker"] == "ABUK" and 1 <= len(w["bars"]) <= 5
+    assert all(isinstance(b["value"], float) and b["display"] for b in w["bars"])
+
+
+def test_answers_without_a_card_have_no_visual(engine):
+    assert ask_action(engine, "en", intent="capabilities").answer.visual is None
+    assert ask_action(engine, "en", intent="glossary", term="ndcg3").answer.visual is None
+
+
+def test_check_covers_the_visual():
+    f = T.Fmt("en")
+    ok = T.Answer("answer", "en", "ranking", "x", visual={"kind": "ranking", "rows": [{"rank": f.int(3), "value": 0.5}]})
+    T.check(ok, f)   # raw bar lengths are not shown text
+    with pytest.raises(T.CheckFailed):
+        T.check(T.Answer("answer", "en", "ranking", "x", visual={"kind": "ranking", "rows": [{"rank": "97"}]}), f)
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_least_volatile_ranking_reads_from_the_bottom(engine, lang):
+    most = ask_action(engine, lang, intent="ranking", model="A", date=DATE, top_n=15).answer.visual["rows"]
+    least = ask_action(engine, lang, intent="ranking", model="A", date=DATE, top_n=5, order="least").answer
+    assert [r["ticker"] for r in least.visual["rows"]] == [r["ticker"] for r in most][::-1][:5]
+    assert least.visual["order"] == "least" and least.status == "answer"
+
+
+@pytest.mark.parametrize("question, lang", [
+    ("Which company is the best?", "en"), ("what is the best stock", "en"), ("Give me the best companies", "en"),
+    ("ايه أحسن شركة؟", "ar"), ("أفضل سهم في البورصة", "ar"), ("انهي شركة الأحسن", "ar"),
+])
+def test_best_company_is_never_chosen(engine, question, lang):
+    r = engine.ask(question=question, context=None)
+    a = r.answer
+    assert a.status == "clarify" and r.gemini_requests == 0 and a.language == lang
+    assert [b.action.get("order") for b in a.buttons] == [None, "least", None]
+    assert [b.action["intent"] for b in a.buttons] == ["ranking", "ranking", "compare_models"]
+    assert ("volatility" in a.text) if lang == "en" else ("التذبذب" in a.text)
+    for b in a.buttons:   # each option answers, from a page with a model and a day
+        assert engine.ask(action=b.action, context={"page": "/risk-ranking"}).answer.status == "answer"
+
+
+@pytest.mark.parametrize("question", ["Which model is best?", "top 5 companies", "best model"])
+def test_best_model_and_top_questions_are_not_caught(engine, question):
+    from egx_mi.assistant import local as L
+    assert not L.asks_best(question)
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+@pytest.mark.parametrize("intent, extra, kind", [
+    ("rank_change", {"companies": ["ABUK"]}, "rank_change"),
+    ("predicted_vs_actual", {"companies": ["COMI"]}, "pva"),
+    ("predicted_vs_actual", {}, "pva"),
+    ("compare_companies", {"companies": ["COMI", "SWDY"]}, "companies"),
+])
+def test_other_cards_carry_a_visual(engine, lang, intent, extra, kind):
+    a = ask_action(engine, lang, intent=intent, model="A", date=DATE, **extra).answer
+    assert a.status == "answer" and a.visual and a.visual["kind"] == kind
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_model_cards_carry_all_four_models(engine, lang):
+    m = ask_action(engine, lang, intent="compare_models").answer.visual
+    assert m["kind"] == "models" and [b["letter"] for b in m["bars"]] == ["A", "B", "C", "D"]
+    assert m["baseline"]["display"] and m["random"]["display"]
+    h = ask_action(engine, lang, intent="news_help").answer.visual
+    assert h["kind"] == "news_help" and [r["letter"] for r in h["rows"]] == ["B", "C", "D"]
+    assert all(r["low"] <= r["mean"] <= r["high"] for r in h["rows"])
+
+
+def test_available_counts_prices_in_the_study_year_only(monkeypatch, calendar, companies):
+    """Bug hunt B10: the price rows before Aug 2021 only warm the models up; "from 1 Aug 2021 ... N daily prices"
+    counts the study year (3,645 rows), not the 4,770 stored since Apr 2021."""
+    import datetime as dt
+    from types import SimpleNamespace as NS
+
+    from egx_mi.assistant import data as D
+    summary = NS(data=NS(poc=NS(companies=15, prices=NS(rows=4770), articles=NS(rows=1803, first=dt.date(2021, 8, 1),
+                                                                                last=dt.date(2022, 7, 31)))))
+    monkeypatch.setattr(D, "_call", lambda fn, conn: summary)
+    seen = {}
+
+    class Conn:
+        def execute(self, sql, params):
+            seen["params"] = params
+            return NS(fetchone=lambda: {"n": 3645})
+
+    ref = NS(calendar=calendar)
+    a = D.available(Conn(), ref)
+    assert a.prices == 3645
+    assert seen["params"] == (calendar.study_start, calendar.study_end)

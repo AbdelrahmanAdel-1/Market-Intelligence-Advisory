@@ -7,6 +7,7 @@ import type { NewsCoverage } from "@/lib/data/schemas";
 import { int, month, monthShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isArabic } from "./model";
+import { bi } from "@/lib/bi";
 
 /** Sequential indigo bins (design-spec §5). Zero is never binned: zero months stay blank. */
 export const COVERAGE_BINS = [
@@ -46,17 +47,17 @@ export function CoverageHeatmap({ coverage, poc, linkable }: { coverage: NewsCov
       </div>
 
       <div ref={frame} className="relative" onMouseLeave={() => setHover(null)}>
-        <div className="relative overflow-x-auto">
-          <div className="min-w-[660px]" role="group" aria-label="Articles per company and month; blank cells have no articles. Use the table view for values.">
+        <div className="relative overflow-x-auto" dir="ltr">
+          <div className="min-w-[660px]" role="group" aria-label={bi("Articles per company and month; blank cells have no articles. Use the table view for values.", "المقالات لكل شركة وشهر؛ الخلايا الفارغة بلا مقالات. استخدم عرض الجدول للقيم.")}>
             {shown.map((row, r) => (
               <div key={row.companyId} className="grid grid-cols-[164px_1fr_44px] items-center gap-3 hover:bg-surface-2/60">
                 <span className="flex min-w-0 items-baseline gap-2 py-[1px]">
                   {linkable.includes(row.ticker) ? (
-                    <Link href={`/companies/${row.ticker}`} className="num text-dense font-semibold text-foreground hover:text-link hover:underline">
+                    <Link href={`/companies/${row.ticker}`} className="tap num text-dense font-semibold text-foreground hover:text-link hover:underline">
                       {row.ticker}
                     </Link>
                   ) : (
-                    <span className="num text-dense font-semibold text-foreground">{row.ticker}</span>
+                    <span className="tap num text-dense font-semibold text-foreground">{row.ticker}</span>
                   )}
                   <span className={cn("truncate text-[12px] text-muted-foreground", isArabic(row.name) && "ar")} dir={isArabic(row.name) ? "rtl" : undefined} lang={isArabic(row.name) ? "ar" : undefined} title={row.name}>
                     {row.name}
@@ -81,24 +82,24 @@ export function CoverageHeatmap({ coverage, poc, linkable }: { coverage: NewsCov
             ))}
             {/* month axis: the first month and every January */}
             <div className="mt-1.5 grid grid-cols-[164px_1fr_44px] gap-3">
-              <span className="text-[11px] text-subtle">Company</span>
+              <span className="text-[11px] text-subtle">{bi("Company", "الشركة")}</span>
               <div className="grid gap-[2px]" style={cols}>
                 {months.map((m, i) => (
                   <span key={m} className="relative text-[11px] whitespace-nowrap text-subtle">
                     {(i === 0 || m.endsWith("-01")) && monthShort(m)}
-                    {m === pocFrom && <span className="absolute top-3.5 left-0 font-medium text-link">POC year</span>}
+                    {m === pocFrom && <span className="absolute top-3.5 left-0 font-medium text-link">{bi("Study year", "سنة الدراسة")}</span>}
                   </span>
                 ))}
               </div>
-              <span className="text-right text-[11px] text-subtle">Total</span>
+              <span className="text-right text-[11px] text-subtle">{bi("Total", "المجموع")}</span>
             </div>
           </div>
         </div>
         {hover && hovered && (
           <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full pb-2" style={{ left: hover.x, top: hover.y }}>
             <TooltipCard title={`${hovered.ticker}, ${month(months[hover.c])}`}>
-              <TooltipRow label="Articles" value={int(hovered.counts[hover.c])} strong />
-              {inPoc(months[hover.c]) && <div className="mt-1 text-muted-foreground">In the POC study year</div>}
+              <TooltipRow label={bi("Articles", "المقالات")} value={int(hovered.counts[hover.c])} strong />
+              {inPoc(months[hover.c]) && <div className="mt-1 text-muted-foreground">{bi("In the study year", "ضمن سنة الدراسة")}</div>}
             </TooltipCard>
           </div>
         )}
@@ -106,11 +107,11 @@ export function CoverageHeatmap({ coverage, poc, linkable }: { coverage: NewsCov
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[12px] text-muted-foreground">
         <span className="num">
-          Showing {shown.length} of {rows.length} companies with at least one article, sorted by total.
+          {bi(`Showing ${shown.length} of ${rows.length} companies with at least one article, sorted by total.`, `عرض ${shown.length} من ${rows.length} شركة لها مقال واحد على الأقل، مرتبة حسب المجموع.`)}
         </span>
         {rows.length > DEFAULT_ROWS && (
           <button type="button" onClick={() => setShowAll((s) => !s)} className="h-8 rounded-md border border-border px-3 font-medium text-text-2 transition-colors hover:border-border-strong hover:text-foreground" aria-expanded={showAll}>
-            {showAll ? `Show top ${DEFAULT_ROWS}` : `Show all ${rows.length}`}
+            {showAll ? bi(`Show top ${DEFAULT_ROWS}`, `اعرض أعلى ${DEFAULT_ROWS}`) : bi(`Show all ${rows.length}`, `اعرض الكل (${rows.length})`)}
           </button>
         )}
       </div>
@@ -122,8 +123,8 @@ export function CoverageLegend() {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-muted-foreground">
       <span className="flex items-center gap-2">
-        Articles per month
-        <span className="flex gap-[2px]">
+        {bi("Articles per month", "المقالات في الشهر")}
+        <span className="flex gap-[2px]" dir="ltr">
           {COVERAGE_BINS.map((b) => (
             <span key={b.min} className="flex flex-col items-center gap-0.5">
               <span aria-hidden className="h-3 w-7 rounded-[2px]" style={{ background: b.color }} />
@@ -134,7 +135,7 @@ export function CoverageLegend() {
       </span>
       <span className="flex items-center gap-1.5">
         <span aria-hidden className="h-3 w-7 rounded-[2px] border border-dashed border-border-strong" />
-        Blank: no articles
+        {bi("Blank: no articles", "فارغ: لا مقالات")}
       </span>
     </div>
   );

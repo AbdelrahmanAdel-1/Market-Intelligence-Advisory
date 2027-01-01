@@ -5,48 +5,56 @@ import { Suspense } from "react";
 import { SkeletonBlock } from "@/components/data/states";
 import { ProfileForm, ProfileHeader, ThemeChoice, type ProfileUser } from "@/components/workspace/settings-parts";
 import { requireUser } from "@/lib/auth/session";
+import { getTranslations } from "next-intl/server";
+import { LocaleSwitch } from "@/components/shell/locale-switch";
 
-export const metadata: Metadata = { title: "Settings" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("settings"))("title") };
+}
 
 const SHORTCUTS = [
-  { keys: ["Ctrl", "K"], mac: ["⌘", "K"], action: "Search companies and pages; add a company to a watchlist" },
-  { keys: ["Esc"], action: "Close a dialog, menu or search" },
-  { keys: ["Tab"], action: "Move between controls; the first stop is “Skip to content”" },
+  { keys: ["Ctrl", "K"], mac: ["⌘", "K"], action: "search" },
+  { keys: ["Esc"], action: "close" },
+  { keys: ["Tab"], action: "tab" },
 ];
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  const t = await getTranslations("settings");
   return (
     <>
-      <PageHeader title="Settings" description="Your profile, how the app looks, keyboard shortcuts and your session." />
+      <PageHeader title={t("title")} description={t("description")} />
       <div className="grid gap-6">
         <Suspense fallback={<SkeletonBlock className="h-[106px] rounded-lg" />}>
           <Account part="header" />
         </Suspense>
-        <div className="grid items-start gap-6 xl:grid-cols-3">
-          <Panel id="profile" className="xl:col-span-2" title="Profile details" description="How you appear in the app. Saved to your account.">
+        <div className="grid items-start gap-6 main-xl:grid-cols-3">
+          <Panel id="profile" className="main-xl:col-span-2" title={t("profile.title")} description={t("profile.description")}>
             <Suspense fallback={<SkeletonBlock className="h-[180px] rounded-md" />}>
               <Account part="form" />
             </Suspense>
           </Panel>
           <div className="grid gap-6">
-            <Panel id="appearance" title="Appearance" description="Theme for this browser. System follows your device.">
+            <Panel id="appearance" title={t("appearance.title")} description={t("appearance.description")}>
               <ThemeChoice />
             </Panel>
-            <Panel id="shortcuts" title="Keyboard shortcuts">
+            <Panel id="language" title={t("language.title")} description={t("language.description")}>
+              <LocaleSwitch variant="segmented" />
+            </Panel>
+            <Panel id="shortcuts" title={t("shortcuts.title")}>
               <table className="w-full text-dense">
-                <caption className="sr-only">Keyboard shortcuts</caption>
+                <caption className="sr-only">{t("shortcuts.title")}</caption>
                 <tbody>
                   {SHORTCUTS.map((s) => (
                     <tr key={s.action} className="border-b border-border/60 last:border-0">
-                      <th scope="row" className="py-2.5 pr-3 text-left align-top font-normal whitespace-nowrap">
+                      <th scope="row" className="py-2.5 pe-3 text-start align-top font-normal whitespace-nowrap">
                         <Keys keys={s.keys} />
                         {s.mac && (
                           <span className="mt-1 block text-caption text-subtle">
-                            or <Keys keys={s.mac} />
+                            {t("shortcuts.or")} <Keys keys={s.mac} />
                           </span>
                         )}
                       </th>
-                      <td className="py-2.5 text-dense text-text-2">{s.action}</td>
+                      <td className="py-2.5 text-dense text-text-2">{t(`shortcuts.${s.action}`)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -67,7 +75,7 @@ async function Account({ part }: { part: "header" | "form" }) {
 
 function Keys({ keys }: { keys: string[] }) {
   return (
-    <span className="inline-flex gap-1">
+    <span dir="ltr" className="inline-flex gap-1">
       {keys.map((k) => (
         <kbd key={k} className="rounded border border-border bg-surface-2 px-1.5 font-sans text-[12px] leading-5 text-text-2">
           {k}

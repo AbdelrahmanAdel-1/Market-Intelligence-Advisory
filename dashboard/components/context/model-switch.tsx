@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { MODEL_ORDER, MODEL_PARAM, MODELS, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "next-intl";
 import { ModelLetter } from "./model-tag";
 
 function hrefFor(path: string, search: URLSearchParams | null, k: ModelKey) {
@@ -18,8 +19,9 @@ function hrefFor(path: string, search: URLSearchParams | null, k: ModelKey) {
 }
 
 function Options({ path, search, value, models, className }: { path: string; search: URLSearchParams | null; value: ModelKey; models: ModelKey[]; className?: string }) {
+  const t = useTranslations("context");
   return (
-    <nav aria-label="Model" className={cn("grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-1 p-1 md:inline-grid md:grid-flow-col md:grid-cols-none", className)}>
+    <nav aria-label={t("model")} className={cn("grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-1 p-1 main-md:inline-grid main-md:grid-flow-col main-md:grid-cols-none", className)}>
       {models.map((k) => {
         const m = MODELS[k];
         const current = k === value;
@@ -30,17 +32,17 @@ function Options({ path, search, value, models, className }: { path: string; sea
             scroll={false}
             aria-current={current ? "true" : undefined}
             className={cn(
-              "group flex min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left transition-colors duration-150",
+              "group flex min-w-0 items-center gap-2 rounded-md px-3 py-2 text-start transition-colors duration-150",
               current ? "bg-surface-3 shadow-[inset_0_0_0_1px_var(--border-strong)]" : "hover:bg-surface-2",
             )}
           >
             <ModelLetter model={k} />
             <span className="min-w-0">
               <span className={cn("block text-dense leading-tight font-semibold", current ? "text-foreground" : "text-text-2")}>
-                <span className="sr-only">Model {m.letter}: </span>
+                <span className="sr-only">{t("modelLetter", { letter: m.letter })}</span>
                 {m.label}
               </span>
-              <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">{m.early ? "Early research" : "Reference"}</span>
+              <span className="block truncate text-[11.5px] leading-4 text-muted-foreground">{m.early ? t("early") : t("reference")}</span>
             </span>
           </Link>
         );

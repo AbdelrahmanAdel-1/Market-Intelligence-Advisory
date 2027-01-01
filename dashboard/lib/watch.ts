@@ -4,6 +4,8 @@
  */
 import type { ModelHistory, PocDaily } from "@/lib/data/schemas";
 import type { AlertKind, AlertRule } from "@/lib/local-store";
+import { arN, bi } from "@/lib/bi";
+import { byLocale } from "@/lib/by-locale";
 
 export type DailyCompany = PocDaily["companies"][number];
 
@@ -67,16 +69,26 @@ export function rowAt(c: DailyCompany, dates: string[], i: number): WatchRow {
 /** Places moved towards #1 since the previous session: positive = riskier. Null when a rank is missing. */
 export const riskierBy = (r: Pick<WatchRow, "rank" | "rankPrev">) => (r.rank != null && r.rankPrev != null ? r.rankPrev - r.rank : null);
 
-export const KIND_TEXT: Record<AlertKind, { label: string; hint: string }> = {
-  "high-risk": { label: "Enters the high volatility group", hint: `The company moves into the ${HIGH_RISK_PLACES} places expected to swing the most.` },
-  "rank-move": { label: "Volatility rank jumps", hint: "The volatility rank changes by at least this many places from one session to the next." },
-  "negative-news": { label: "Negative news", hint: "Laya's net tone for the session (positive minus negative, from −1 to +1) is at or below minus this value." },
-  "new-article": { label: "New article", hint: "At least one article about the company passed the guardrails that session." },
-};
+export const KIND_TEXT = byLocale<Record<AlertKind, { label: string; hint: string }>>(
+  {
+    "high-risk": { label: "Enters the high volatility group", hint: `The company moves into the ${HIGH_RISK_PLACES} places expected to swing the most.` },
+    "rank-move": { label: "Volatility rank jumps", hint: "The volatility rank changes by at least this many places from one trading day to the next." },
+    "negative-news": { label: "Negative news", hint: "The net news tone that trading day (positive minus negative, from −1 to +1) is at or below minus this value." },
+    "new-article": { label: "New article", hint: "At least one article about the company passed the quality checks that trading day." },
+  },
+  () => ({
+    "high-risk": { label: "تدخل مجموعة التذبذب المرتفع", hint: `تنتقل الشركة إلى المراكز الـ${HIGH_RISK_PLACES} المتوقع أن تتقلب أكثر من غيرها.` },
+    "rank-move": { label: "قفزة في ترتيب التذبذب", hint: "يتغير ترتيب التذبذب بهذا العدد من المراكز على الأقل من يوم تداول إلى اليوم التالي." },
+    "negative-news": { label: "أخبار سلبية", hint: "صافي نبرة الأخبار في ذلك اليوم (الإيجابي ناقص السلبي، من \u2066−1\u2069 إلى \u2066+1\u2069) عند سالب هذه القيمة أو أقل." },
+    "new-article": { label: "مقال جديد", hint: "اجتاز مقال واحد على الأقل عن الشركة فحوصات الجودة في ذلك اليوم." },
+  }),
+);
+
+const LTR = (s: string) => bi(s, `\u2066${s}\u2069`);
 
 export function sentence(rule: AlertRule): string {
-  if (rule.kind === "rank-move") return `Volatility rank moves ${rule.threshold} or more places in one session`;
-  if (rule.kind === "negative-news") return `News tone falls to −${rule.threshold.toFixed(2)} or below`;
+  if (rule.kind === "rank-move") return bi(`Volatility rank moves ${rule.threshold} or more places in one trading day`, `يتحرك ترتيب التذبذب ${rule.threshold} مراكز أو أكثر في يوم تداول واحد`);
+  if (rule.kind === "negative-news") return bi(`News tone falls to −${rule.threshold.toFixed(2)} or below`, `تنخفض نبرة الأخبار إلى ${LTR(`−${rule.threshold.toFixed(2)}`)} أو أقل`);
   return KIND_TEXT[rule.kind].label;
 }
 
@@ -98,14 +110,14 @@ export function hitsFor(rule: AlertRule, daily: PocDaily, tickers: Set<string>, 
       const prev = i > 0 ? c.rank[i - 1] : null;
       let detail: string | null = null;
       if (rule.kind === "high-risk") {
-        if (now != null && prev != null && now <= HIGH_RISK_PLACES && prev > HIGH_RISK_PLACES) detail = `#${prev} → #${now}`;
+        if (now != null && prev != null && now <= HIGH_RISK_PLACES && prev > HIGH_RISK_PLACES) detail = LTR(`#${prev} → #${now}`);
       } else if (rule.kind === "rank-move") {
-        if (now != null && prev != null && Math.abs(prev - now) >= rule.threshold) detail = `#${prev} → #${now}`;
+        if (now != null && prev != null && Math.abs(prev - now) >= rule.threshold) detail = LTR(`#${prev} → #${now}`);
       } else if (rule.kind === "negative-news") {
         const net = c.net[i];
-        if (net != null && net <= -rule.threshold) detail = `tone ${net.toFixed(2)} · ${c.articles[i]} ${c.articles[i] === 1 ? "article" : "articles"}`;
+        if (net != null && net <= -rule.threshold) detail = bi(`tone ${net.toFixed(2)} · ${c.articles[i]} ${c.articles[i] === 1 ? "article" : "articles"}`, `النبرة ${LTR(net.toFixed(2))} · ${arN(c.articles[i], "مقال", "مقالات")}`);
       } else if (c.articles[i] > 0) {
-        detail = `${c.articles[i]} ${c.articles[i] === 1 ? "article" : "articles"}`;
+        detail = bi(`${c.articles[i]} ${c.articles[i] === 1 ? "article" : "articles"}`, arN(c.articles[i], "مقال", "مقالات"));
       }
       if (detail) out.push({ date: daily.dates[i], index: i, ticker: c.ticker, detail, ruleId: rule.id });
     }

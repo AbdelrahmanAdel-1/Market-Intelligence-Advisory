@@ -38,12 +38,17 @@ export function hrefWith(pathname: string, params: Record<string, string | strin
 /** First value of a search param. */
 export const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar day written YYYY-MM-DD: "2022-13-45" or "2022-02-30" are not dates, so they are treated as not given. */
+export function isIsoDate(v: unknown): v is string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 /** The valid date nearest to `wanted` (ties go to the earlier one); the latest date when none is asked for. */
 export function nearestDate(wanted: string | undefined, dates: string[]): { date: string; moved: boolean } {
   if (!dates.length) return { date: wanted ?? "", moved: false };
-  if (!wanted || !ISO.test(wanted)) return { date: dates[dates.length - 1], moved: false };
+  if (!wanted || !isIsoDate(wanted)) return { date: dates[dates.length - 1], moved: false };
   if (dates.includes(wanted)) return { date: wanted, moved: false };
   const t = Date.parse(wanted);
   let best = dates[0];

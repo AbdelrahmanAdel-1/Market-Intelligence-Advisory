@@ -7,6 +7,7 @@
 import "server-only";
 import { z } from "zod";
 import * as S from "../schemas";
+import { plainDeep } from "../../plain";
 
 export interface Envelope<T> {
   data: T;
@@ -16,7 +17,8 @@ export interface Envelope<T> {
 const BASE = process.env.API_BASE_URL ?? "http://localhost:8000";
 
 // ── daily volatility ranking ───────────────────────────────────────────────────────
-async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T, query?: Record<string, string | number | boolean | undefined>): Promise<RiskResult<z.infer<T>>> {
+// Display text is reworded to plain language (lib/plain.ts); the Data page (raw) keeps the technical names.
+async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T, query?: Record<string, string | number | boolean | undefined>, raw = false): Promise<RiskResult<z.infer<T>>> {
   const url = new URL(pathname, BASE);
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== "" && v !== false) url.searchParams.set(k, String(v));
   let res: Response;
@@ -28,7 +30,7 @@ async function getRisk<T extends z.ZodTypeAny>(pathname: string, schema: T, quer
   if (res.status === 404) return { ok: false, problem: "empty" };
   if (res.status === 503) return { ok: false, problem: "database" };
   if (!res.ok) throw new Error(`GET ${url.pathname} failed: ${res.status} ${res.statusText}`);
-  return { ok: true, ...(S.envelope(schema).parse(await res.json()) as Envelope<z.infer<T>>) };
+  return { ok: true, ...(S.envelope(schema).parse(raw ? await res.json() : plainDeep(await res.json())) as Envelope<z.infer<T>>) };
 }
 
 /** Expected failures are values, so the page can say what to start or load. */
@@ -75,7 +77,7 @@ export const httpCompanies = {
   getPocDaily: () => getRisk("/v1/poc-companies/daily", S.PocDaily),
   getPocCompany: (ticker: string) => getRisk(`/v1/poc-companies/${encodeURIComponent(ticker)}`, S.PocCompanyDetail),
   getDataSummary: () => getRisk("/v1/data/summary", S.DataSummary),
-  getDataUniverse: () => getRisk("/v1/data/universe", S.DataUniverse),
-  getNewsCoverage: () => getRisk("/v1/data/news", S.NewsCoverage),
+  getDataUniverse: () => getRisk("/v1/data/universe", S.DataUniverse, undefined, true),
+  getNewsCoverage: () => getRisk("/v1/data/news", S.NewsCoverage, undefined, true),
   getBaseline: () => getRisk("/v1/baseline", S.Baseline),
 };

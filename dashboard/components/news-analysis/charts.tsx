@@ -4,7 +4,9 @@ import { useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Legend, LineKey, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
 import { AXIS, fromTime, toTime } from "@/components/charts/series";
-import { DASH, date, int, monthShort, num, session } from "@/lib/format";
+import { DASH, date, int, monthShort, num, pct, session } from "@/lib/format";
+import { ltrNumbers } from "@/i18n/data-ar";
+import { bi } from "@/lib/bi";
 
 const POS = "var(--div-pos)";
 const NEG = "var(--div-neg)";
@@ -38,20 +40,20 @@ export function PulseChart({ weeks }: { weeks: WeekPoint[] }) {
     const p = payload?.[0]?.payload;
     if (!active || !p) return null;
     return (
-      <TooltipCard title={`Week of ${date(p.week)}`}>
-        <TooltipRow marker={<SwatchKey color={POS} />} label="Positive" value={int(p.positive)} />
-        <TooltipRow label="Neutral" value={int(p.neutral)} />
-        <TooltipRow marker={<SwatchKey color={NEG} />} label="Negative" value={int(p.negative)} />
+      <TooltipCard title={bi(`Week of ${date(p.week)}`, `أسبوع ${date(p.week)}`)}>
+        <TooltipRow marker={<SwatchKey color={POS} />} label={bi("Positive", "إيجابية")} value={int(p.positive)} />
+        <TooltipRow label={bi("Neutral", "محايدة")} value={int(p.neutral)} />
+        <TooltipRow marker={<SwatchKey color={NEG} />} label={bi("Negative", "سلبية")} value={int(p.negative)} />
       </TooltipCard>
     );
   };
   return (
     <div className="flex flex-col gap-3">
       <Legend items={[
-        { key: "pos", label: "Positive articles (above)", marker: <SwatchKey color={POS} /> },
-        { key: "neg", label: "Negative articles (below)", marker: <SwatchKey color={NEG} /> },
+        { key: "pos", label: bi("Positive articles (above)", "مقالات إيجابية (فوق)"), marker: <SwatchKey color={POS} /> },
+        { key: "neg", label: bi("Negative articles (below)", "مقالات سلبية (تحت)"), marker: <SwatchKey color={NEG} /> },
       ]} />
-      <div className="h-[240px]" role="img" aria-label="Weekly number of positive articles above the axis and negative articles below it. Use the table view for values.">
+      <div className="h-[240px]" role="img" aria-label={bi("Weekly number of positive articles above the axis and negative articles below it. Use the table view for values.", "العدد الأسبوعي للمقالات الإيجابية فوق المحور والسلبية تحته. استخدم عرض الجدول لرؤية القيم.")}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} stackOffset="sign" margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={2}>
             <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -89,19 +91,19 @@ export function RankTimeline({ days }: { days: TimelineDay[] }) {
     if (!active || !p) return null;
     return (
       <TooltipCard title={session(p.date)}>
-        <TooltipRow marker={<LineKey series={PRED} />} label="Predicted volatility rank" value={`#${p.rank}`} />
-        <TooltipRow marker={<LineKey series={ACTUAL} />} label="Actual rank (20 sessions)" value={p.actualRank == null ? "not known yet" : `#${p.actualRank}`} />
-        <TooltipRow label="Articles that day" value={p.articles ? int(p.articles) : DASH} />
+        <TooltipRow marker={<LineKey series={PRED} />} label={bi("Predicted volatility rank", "ترتيب التذبذب المتوقع")} value={`#${p.rank}`} />
+        <TooltipRow marker={<LineKey series={ACTUAL} />} label={bi("Actual rank (20 trading days)", "الترتيب الفعلي (20 يوم تداول)")} value={p.actualRank == null ? bi("not known yet", "لم يُعرف بعد") : `#${p.actualRank}`} />
+        <TooltipRow label={bi("Articles that day", "مقالات ذلك اليوم")} value={p.articles ? int(p.articles) : DASH} />
       </TooltipCard>
     );
   };
   return (
     <div className="flex flex-col gap-3">
       <Legend items={[
-        { key: "pred", label: "Predicted volatility rank (price model)", marker: <LineKey series={PRED} /> },
-        { key: "act", label: "Actual rank, known 20 sessions later", marker: <LineKey series={ACTUAL} /> },
+        { key: "pred", label: bi("Predicted volatility rank (price model)", "ترتيب التذبذب المتوقع (نموذج السعر)"), marker: <LineKey series={PRED} /> },
+        { key: "act", label: bi("Actual rank, known 20 trading days later", "الترتيب الفعلي، يُعرف بعد 20 يوم تداول"), marker: <LineKey series={ACTUAL} /> },
       ]} />
-      <div className="h-[200px]" role="img" aria-label="Predicted and actual volatility rank over time; rank 1 is the most volatile. Use the table view for values.">
+      <div className="h-[200px]" role="img" aria-label={bi("Predicted and actual volatility rank over time; rank 1 is the most volatile. Use the table view for values.", "ترتيب التذبذب المتوقع والفعلي عبر الزمن؛ المركز 1 هو الأكثر تذبذبًا. استخدم عرض الجدول لرؤية القيم.")}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} syncId="news-company">
             <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -114,7 +116,7 @@ export function RankTimeline({ days }: { days: TimelineDay[] }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="text-caption text-muted-foreground">Shaded band: the three most volatile places.</p>
+      <p className="text-caption text-muted-foreground">{bi("Shaded band: the three most volatile places.", "الشريط المظلّل: المراكز الثلاثة الأكثر تذبذبًا.")}</p>
     </div>
   );
 }
@@ -133,25 +135,25 @@ export function SentimentBars({ days, kind }: { days: TimelineDay[]; kind: "laya
     return (
       <TooltipCard title={session(p.date)}>
         {p.v == null ? (
-          <div className="text-muted-foreground">{kind === "laya" ? "No news this day (not neutral)" : "No events this day (not neutral)"}</div>
+          <div className="text-muted-foreground">{kind === "laya" ? bi("No news this day (not neutral)", "لا أخبار في هذا اليوم (ليس محايدًا)") : bi("No events this day (not neutral)", "لا أحداث في هذا اليوم (ليس محايدًا)")}</div>
         ) : kind === "laya" ? (
           <>
-            <TooltipRow label="Net sentiment (positive − negative)" value={num(p.v, 2, true)} />
-            <TooltipRow label="Articles" value={int(p.articles)} />
+            <TooltipRow label={bi("Net tone (positive − negative)", "صافي النبرة (الإيجابي − السلبي)")} value={num(p.v, 2, true)} />
+            <TooltipRow label={bi("Articles", "المقالات")} value={int(p.articles)} />
           </>
         ) : (
           <>
-            <TooltipRow label="Event sentiment (confidence-weighted)" value={num(p.v, 2, true)} />
-            <TooltipRow label="Events" value={int(p.events)} />
-            <TooltipRow label="Pending" value={int(p.pending)} />
-            <TooltipRow label="Risk signals" value={int(p.riskSignals)} />
+            <TooltipRow label={bi("Event tone (confidence-weighted)", "نبرة الأحداث (موزونة بالثقة)")} value={num(p.v, 2, true)} />
+            <TooltipRow label={bi("Events", "الأحداث")} value={int(p.events)} />
+            <TooltipRow label={bi("Pending", "لم تكتمل")} value={int(p.pending)} />
+            <TooltipRow label={bi("Risk signals", "إشارات الخطر")} value={int(p.riskSignals)} />
           </>
         )}
       </TooltipCard>
     );
   };
   return (
-    <div className="h-[140px]" role="img" aria-label={`${kind === "laya" ? "Laya net sentiment" : "LLM event sentiment"} per day, bars above zero are positive and below are negative; gaps are days without ${kind === "laya" ? "news" : "events"}.`}>
+    <div className="h-[140px]" role="img" aria-label={bi(`${kind === "laya" ? "Net news tone" : "News event tone"} per day, bars above zero are positive and below are negative; gaps are days without ${kind === "laya" ? "news" : "events"}.`, `${kind === "laya" ? "صافي نبرة الأخبار" : "نبرة أحداث الأخبار"} لكل يوم، الأعمدة فوق الصفر إيجابية وتحته سلبية؛ والفراغات أيام بلا ${kind === "laya" ? "أخبار" : "أحداث"}.`)}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }} syncId="news-company" barCategoryGap={1}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -186,10 +188,10 @@ export function NewsVolatilityCharts({ weeks }: { weeks: MarketWeek[] }) {
     const p = payload?.[0]?.payload;
     if (!active || !p) return null;
     return (
-      <TooltipCard title={`Week of ${date(p.week)}`}>
-        <TooltipRow marker={<SwatchKey color={NEWS} />} label="Articles" value={int(p.articles)} />
-        <TooltipRow marker={<LineKey series={{ color: VOL }} />} label="Typical daily move" value={`±${num(p.volPct, 2)}%`} />
-        <TooltipRow label="Negative share" value={p.negativeShare == null ? DASH : `${Math.round(p.negativeShare * 100)}%`} />
+      <TooltipCard title={bi(`Week of ${date(p.week)}`, `أسبوع ${date(p.week)}`)}>
+        <TooltipRow marker={<SwatchKey color={NEWS} />} label={bi("Articles", "المقالات")} value={int(p.articles)} />
+        <TooltipRow marker={<LineKey series={{ color: VOL }} />} label={bi("Typical daily move", "التحرك اليومي المعتاد")} value={bi(`±${num(p.volPct, 2)}%`, ltrNumbers(`±${num(p.volPct, 2)}%`))} />
+        <TooltipRow label={bi("Negative share", "نسبة السلبي")} value={p.negativeShare == null ? DASH : pct(p.negativeShare, 0)} />
       </TooltipCard>
     );
   };
@@ -197,8 +199,8 @@ export function NewsVolatilityCharts({ weeks }: { weeks: MarketWeek[] }) {
   return (
     <div className="grid gap-4">
       <div>
-        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><SwatchKey color={NEWS} /> Articles per week, all 15 companies</p>
-        <div className="h-[150px]" role="img" aria-label="Articles per week. Use the table view for values.">
+        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><SwatchKey color={NEWS} /> {bi("Articles per week, all 15 companies", "المقالات في كل أسبوع، الشركات الخمس عشرة كلها")}</p>
+        <div className="h-[150px]" role="img" aria-label={bi("Articles per week. Use the table view for values.", "المقالات في كل أسبوع. استخدم عرض الجدول لرؤية القيم.")}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart {...common} barCategoryGap={2}>
               <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -211,8 +213,8 @@ export function NewsVolatilityCharts({ weeks }: { weeks: MarketWeek[] }) {
         </div>
       </div>
       <div>
-        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><LineKey series={{ color: VOL }} /> Typical daily price move that week, average of the 15 companies</p>
-        <div className="h-[150px]" role="img" aria-label="Average weekly volatility in percent. Use the table view for values.">
+        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><LineKey series={{ color: VOL }} /> {bi("Typical daily price move that week, average of the 15 companies", "الحركة اليومية المعتادة للسعر في ذلك الأسبوع، متوسط الشركات الخمس عشرة")}</p>
+        <div className="h-[150px]" role="img" aria-label={bi("Average weekly volatility in percent. Use the table view for values.", "متوسط التذبذب الأسبوعي بالنسبة المئوية. استخدم عرض الجدول لرؤية القيم.")}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart {...common}>
               <CartesianGrid vertical={false} stroke="var(--grid)" />

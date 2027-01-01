@@ -88,19 +88,24 @@ test.describe("Dalil", () => {
     await expect(panel).toBeVisible();
     await expect(launcher).toBeHidden();
     await expect(panel).toContainText("Every answer comes with its evidence.");
-    await expect(panel).toContainText("كل إجابة ومعها دليلها.");
-    await expect(panel).toContainText("Dalil answers only from this app's data.");
-    await expect(panel).not.toContainText("Google Gemini");
-    await expect(panel).not.toContainText("personal information");
+    // The welcome follows the app language: the Arabic line is checked in Arabic mode (i18n.spec.ts).
+    await expect(panel).not.toContainText("كل إجابة ومعها دليلها.");
+    await expect(panel).toContainText("Answers come only from this app's data");
+    await expect(panel).not.toContainText("personal information");   // the full notice is behind the info button
+    await panel.getByRole("button", { name: "About Dalil's answers" }).click();
+    await expect(panel).toContainText("Dalil answers only from this app's data, with our own fixed sentences.");
+    await expect(panel).toContainText("Some questions are processed by Google Gemini to understand them. Do not enter personal information.");
+    await expect(panel).toContainText("تُعالَج بعض الأسئلة عبر Google Gemini لفهمها. لا تُدخل معلومات شخصية.");
+    await panel.getByRole("button", { name: "About Dalil's answers" }).click();
 
     await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
     const answer = panel.locator("article").first();
-    await expect(answer).toContainText("Model C (Price + news analysis) top 5 for expected volatility on 26 May 2022");
-    await expect(answer).toContainText("What I understood:");
+    await expect(answer).toContainText("Model C (Price + news events) top 5 for expected volatility on 26 May 2022");
+    await expect(answer.getByRole("list", { name: "What I understood" })).toBeVisible();
     await expect(answer).toContainText("Historical study, Aug 2021 to Jul 2022.");
     await expect(answer).toContainText("Model C is early research.");
-    const evidence = answer.getByRole("link", { name: "Risk ranking" });
-    await expect(evidence).toHaveAttribute("href", "/risk-ranking?model=analysis&date=2022-05-26");
+    const evidence = answer.getByRole("link", { name: "Open in Rankings" });
+    await expect(evidence).toHaveAttribute("href", "/risk-ranking?model=analysis&date=2022-05-26#risk-day");
 
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
@@ -118,27 +123,94 @@ test.describe("Dalil", () => {
     await expect(related).toContainText("Compare the models");
     await related.getByRole("button", { name: /^Why is .* first\?$/ }).click();
     const why = panel.locator("article").nth(1);
-    await expect(first.getByRole("list", { name: "Related questions" })).toHaveCount(0);   // only under the latest answer
+    // The earlier answer keeps the question that was picked, inactive and marked; its other suggestions are inactive too.
+    const earlier = first.getByRole("list", { name: "Related questions" });
+    await expect(earlier.getByRole("button", { pressed: true })).toHaveText(/^Why is .* first\?/);
+    for (const b of await earlier.getByRole("button").all()) await expect(b).toBeDisabled();
     await expect(why.getByRole("list", { name: "Related questions" }).getByRole("button").first()).toBeVisible();
     await expect(why).toContainText("This explains why the model gave this rank, not why the real stock moved.");
-    await expect(why.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /\/explainability\?model=analysis&date=2022-05-26&company=[A-Z]+#why/);
+    await expect(why.getByRole("link", { name: "Open why here in Explainability" })).toHaveAttribute("href", /\/explainability\?model=analysis&date=2022-05-26&company=[A-Z]+#why/);
 
-    await panel.getByRole("button", { name: "Clear the conversation" }).click();
-    await panel.locator('button[lang="ar"]').first().click();
+    await panel.getByRole("button", { name: "New chat" }).click();
+    await panel.getByRole("textbox").fill("ما أعلى 3 شركات في التذبذب المتوقع؟");
+    await panel.getByRole("textbox").press("Enter");
     const ar = panel.locator('article[dir="rtl"][lang="ar"]').first();
     await expect(ar).toContainText("التذبذب المتوقع");
     await expect(ar).toContainText("دراسة تاريخية");
+  });
+
+  test("small talk: a fitted bubble, the first name once, no sources, at most 3 suggestions", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("button", { name: "Full screen" }).click();
+    const box = panel.getByRole("textbox");
+    const started = Date.now();
+    await box.fill("hiiii 👋");
+    await box.press("Enter");
+    const hi = panel.locator("article").filter({ has: page.locator("[data-talk]") }).first();
+    await expect(hi.locator("[data-talk]")).toContainText("E2E");
+    expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+    await expect(hi.getByRole("link")).toHaveCount(0);
+    await expect(hi.getByRole("list", { name: "What I understood" })).toHaveCount(0);
+    expect(await hi.getByRole("button").count()).toBeLessThanOrEqual(3);
+    // The bubble fits its text: narrower than the message column.
+    const bubble = await hi.locator("[data-talk]").boundingBox();
+    const column = await hi.locator("[data-talk]").locator("..").boundingBox();
+    expect(bubble!.width).toBeLessThan(column!.width);
+
+    // The name is used at most once per conversation, and the same reply never comes twice in a row.
+    await box.fill("hello");
+    await box.press("Enter");
+    const again = panel.locator("[data-talk]").nth(1);
+    await expect(again).toBeVisible();
+    await expect(again).not.toContainText("E2E");
+    expect(await again.textContent()).not.toBe(await panel.locator("[data-talk]").first().textContent());
+
+    await box.fill("السلام عليكم");
+    await box.press("Enter");
+    await expect(panel.locator("[data-talk]").nth(2)).toContainText("وعليكم السلام");
+    await box.fill("shokran");
+    await box.press("Enter");
+    await expect(panel.locator('article[lang="ar"] [data-talk]').last()).toBeVisible();
+  });
+
+  test("a greeting in front of a question gets the greeting and the real answer", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("textbox").fill("hi, compare the models");
+    await panel.getByRole("textbox").press("Enter");
+    const a = panel.locator("article").last();
+    await expect(a).toContainText(/^.*Hi E2E! On the unseen test days/);
+    await expect(a.getByRole("link", { name: "Open in Model comparison" })).toBeVisible();
+  });
+
+  test("follow-ups use the last answer: and model B? / why?", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    const box = panel.getByRole("textbox");
+    await box.fill("what is COMI's rank for model A on 26 May 2022?");
+    await box.press("Enter");
+    await expect(panel.locator("article").last()).toContainText("COMI");
+    await box.fill("and model B?");
+    await box.press("Enter");
+    await expect(panel.locator("article").last()).toContainText("Model B");
+    await box.fill("why?");
+    await box.press("Enter");
+    await expect(panel.locator("article").last()).toContainText("not why the real stock moved");
   });
 
   test("an unavailable date is offered as buttons, never switched silently", async ({ page }) => {
     await page.goto(PAGE);
     await page.getByRole("button", { name: "Open Dalil" }).click();
     const panel = page.getByRole("dialog", { name: /Dalil/ });
-    await page.selectOption("#dalil-model", "sentiment");
-    await page.fill("#dalil-date", "2022-07-31");
-    await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
+    // The date chip only offers real prediction days, so the unavailable day is typed.
+    await panel.getByRole("textbox").fill("Top 5 most volatile companies for model B on 31 Jul 2022");
+    await panel.getByRole("textbox").press("Enter");
     const ask = panel.locator("article").first();
-    await expect(ask).toContainText("Model B (Price + sentiment) has no ranking for 31 Jul 2022. Nearest prediction days:");
+    await expect(ask).toContainText("Model B (Price + news tone) has no ranking for 31 Jul 2022. Nearest prediction days:");
     await ask.getByRole("button", { name: "22 Jun 2022" }).click();
     await expect(panel.locator("article").nth(1)).toContainText("on 22 Jun 2022");
   });
@@ -157,6 +229,111 @@ test.describe("Dalil", () => {
     await expect(panel.getByRole("button", { name: "Retry" })).toBeVisible();
     await page.getByRole("button", { name: "Close Dalil" }).click();
     await expect(page.locator("#risk-day")).toBeVisible();
+  });
+
+  test("asked for the best company, Dalil never chooses and offers volatility options", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("textbox").fill("What is the best company?");
+    await panel.getByRole("textbox").press("Enter");
+    const ask = panel.locator("article").first();
+    await expect(ask).toContainText("Dalil ranks companies by expected volatility");
+    const options = ask.getByRole("list", { name: "Pick one" });
+    await expect(options.getByRole("button")).toHaveText(["Most volatile", "Least volatile", "Compare models"]);
+    await options.getByRole("button", { name: "Least volatile" }).click();
+    const least = panel.locator("article").nth(1);
+    await expect(least.locator("figure")).toContainText("Least volatile first");
+  });
+
+  test("a refusal never repeats the previous message's buttons", async ({ page }) => {
+    const refused = { status: "refused", language: "en", intent: "unsupported", text: "I can only answer questions about the stocks in this app: their volatility rankings, news and model results.", understood: [], points: [], table: null, stories: [], notes: [], sources: [], mascot: "idle",
+      buttons: [{ label: "What can Dalil do?", action: { intent: "capabilities", language: "en" } }, { label: "Does news help?", action: { intent: "news_help", language: "en" } }] };
+    await page.route("**/api/dalil", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ answer: refused, query: null }) }));
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    for (const q of ["Who won the last World Cup?", "What is the weather tomorrow?"]) {
+      await panel.getByRole("textbox").fill(q);
+      await panel.getByRole("textbox").press("Enter");
+      await expect(panel.getByRole("textbox")).toHaveValue("");
+    }
+    const second = panel.locator("article").nth(1);
+    await expect(second).toContainText("I can only answer questions about the stocks in this app");
+    const labels = await second.getByRole("list", { name: "Try one of these" }).getByRole("button").allTextContents();
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels).not.toContain("What can Dalil do?");
+    expect(labels).not.toContain("Does news help?");
+  });
+
+  test("full screen keeps the conversation; Esc leaves full screen first, then closes", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
+    await expect(panel.locator("article").first()).toContainText("top 5");
+    await panel.getByRole("textbox").fill("draft");
+    await panel.getByRole("button", { name: "Full screen" }).click();
+    await expect(panel.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+    // The width animates for 300 ms (so evidence links can shrink it smoothly); wait for it to settle.
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(1400);
+    await expect(panel.locator("article")).toHaveCount(1);
+    await expect(panel.getByRole("textbox")).toHaveValue("draft");
+    await page.keyboard.press("Escape");
+    await expect(panel.getByRole("button", { name: "Full screen" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+  });
+
+  test("old options stay visible, inactive, with the chosen one marked", async ({ page }) => {
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("textbox").fill("What is the best company?");
+    await panel.getByRole("textbox").press("Enter");
+    const ask = panel.locator("article").first();
+    await ask.getByRole("list", { name: "Pick one" }).getByRole("button", { name: "Least volatile" }).click();
+    await expect(panel.locator("article").nth(1).locator("figure")).toContainText("Least volatile first");
+    const options = ask.getByRole("list", { name: "Pick one" }).getByRole("button");
+    await expect(options).toHaveCount(3);
+    for (const b of await options.all()) await expect(b).toBeDisabled();
+    await expect(ask.getByRole("button", { pressed: true })).toHaveText(/Least volatile/);
+  });
+
+  test("signed bars: negative on the left and positive on the right, in Arabic too", async ({ page }) => {
+    const why = { status: "answer", language: "ar", intent: "why_rank", text: "سبب الترتيب.", understood: [], points: [], table: null, stories: [], notes: [], sources: [], buttons: [], mascot: "happy",
+      visual: { kind: "why", ticker: "ABUK", name: null, rank: "8", total: "15", light: "yellow", group: "متوسط", from_average: "+1.0",
+        bars: [{ label: "يرفع", display: "+2.0", value: 2 }, { label: "يخفض", display: "−1.0", value: -1 }] } };
+    await page.route("**/api/dalil", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ answer: why, query: null }) }));
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    const panel = page.getByRole("dialog", { name: /Dalil/ });
+    await panel.getByRole("textbox").fill("ليه أبو قير في الترتيب ده؟");
+    await panel.getByRole("textbox").press("Enter");
+    const bars = panel.locator("figure .dalil-bar-grow");
+    await expect(bars).toHaveCount(2);
+    await page.waitForTimeout(800);   // bars finish growing
+    const [up, down] = [await bars.nth(0).boundingBox(), await bars.nth(1).boundingBox()];
+    expect(up!.x).toBeGreaterThan(down!.x + down!.width - 1);   // positive right of the zero line, negative left of it
+  });
+
+  test("at 1280 px the sidebar collapses first; a wide panel covers the page instead of squeezing it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(PAGE);
+    const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation") }).first();
+    await expect(sidebar).toHaveCSS("width", "232px");
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-dalil-push", "");
+    await expect(sidebar).toHaveCSS("width", "64px");
+    await page.getByRole("button", { name: "Close Dalil" }).click();
+    await expect(sidebar).toHaveCSS("width", "232px");
+    await page.evaluate(() => localStorage.setItem("dalil:width", "600"));
+    await page.reload();
+    await page.getByRole("button", { name: "Open Dalil" }).click();
+    await expect(page.getByRole("dialog", { name: /Dalil/ })).toBeVisible();
+    await expect(page.locator("html")).not.toHaveAttribute("data-dalil-push", "");
+    await expect(sidebar).toHaveCSS("width", "232px");
   });
 
   test("Shift+Enter adds a line instead of sending", async ({ page }) => {
@@ -189,7 +366,7 @@ test.describe("Dalil", () => {
     await page.keyboard.press("Enter");
     const answer = panel.locator("article").first();
     await expect(answer).toContainText("This explains why the model gave this rank, not why the real stock moved.");
-    await expect(answer.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /model=analysis&date=2022-05-26&company=ABUK/);
+    await expect(answer.getByRole("link", { name: "Open why here in Explainability" })).toHaveAttribute("href", /model=analysis&date=2022-05-26&company=ABUK/);
     await expect(panel.getByLabel("Ask Dalil about the data in this app")).toHaveValue("");   // the box is cleared once sent
     const related = answer.getByRole("list", { name: "Related questions" });
     await expect(related).toContainText("Why did its rank change?");
@@ -224,7 +401,7 @@ test.describe("Dalil", () => {
     await panel.getByLabel("Ask Dalil about the data in this app").fill("something unclear");
     await page.keyboard.press("Enter");
     await panel.locator("article").first().getByRole("button", { name: "Compare the models" }).click();
-    await expect(panel.locator("article").nth(1)).toContainText("NDCG@3");
+    await expect(panel.locator("article").nth(1)).toContainText("Top-3 score");
   });
 
   test("phones: the launcher is a compact button in the header and the first-visit note is in the page", async ({ browser }) => {

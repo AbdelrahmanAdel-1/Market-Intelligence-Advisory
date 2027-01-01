@@ -2,12 +2,10 @@ import { BadgeCheck, FlaskConical, Layers } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Provenance } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils";
+import { useLocale, useTranslations } from "next-intl";
+import { noteIn } from "@/i18n/data-ar";
 
-const LABEL: Record<Provenance["kind"], string> = {
-  illustrative: "Illustrative — pending backtest",
-  real: "Real data",
-  mixed: "Real, partly illustrative",
-};
+const LABEL = { illustrative: "illustrative", real: "real", mixed: "mixed" } as const satisfies Record<Provenance["kind"], string>;
 
 /**
  * Provenance tag. Driven by the envelope returned by the data layer, so a panel can never
@@ -15,6 +13,8 @@ const LABEL: Record<Provenance["kind"], string> = {
  */
 export function ProvenanceTag({ provenance, className, compact = false }: { provenance: Provenance; className?: string; compact?: boolean }) {
   const { kind } = provenance;
+  const t = useTranslations("provenance");
+  const locale = useLocale();
   const Icon = kind === "real" ? BadgeCheck : kind === "mixed" ? Layers : FlaskConical;
   return (
     <Tooltip>
@@ -30,12 +30,12 @@ export function ProvenanceTag({ provenance, className, compact = false }: { prov
           )}
         >
           <Icon className="size-3.5" aria-hidden />
-          {compact && kind === "illustrative" ? "Illustrative" : LABEL[kind]}
+          {compact && kind === "illustrative" ? t("illustrativeShort") : t(LABEL[kind])}
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-[12px] leading-relaxed">
-        {provenance.note}
-        {provenance.sources.length > 0 && <div className="mt-1 opacity-80">Sources: {provenance.sources.join(", ")}</div>}
+        {noteIn(provenance.note, locale)}
+        {provenance.sources.length > 0 && <div data-technical className="mt-1 opacity-80">{t("sources", { list: provenance.sources.join(", ") })}</div>}
       </TooltipContent>
     </Tooltip>
   );

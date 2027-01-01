@@ -159,3 +159,129 @@ def match_date(wanted: dt.date, valid: list[dt.date]) -> DateMatch:
     i = bisect.bisect_left(valid, wanted)
     near = [valid[j] for j in (i - 1, i) if 0 <= j < len(valid)]
     return DateMatch(None, tuple(sorted(set(near))))
+
+
+# ── companies outside the prototype ───────────────────────────────────────────────────────────────────────
+# Tickers of other EGX companies that are also ordinary words: found only when written in capitals.
+_WORDLIKE = {"AMER", "ARAB", "BONY", "CERA", "CIRA", "COPR", "CRST", "ECAP", "ELEC", "ELKA", "EXPA", "FAIT", "GOUR",
+             "HELI", "MCRO", "MENA", "NAHO", "ODIN", "OLFI", "POUL", "RAYA", "REAC", "ROTO", "SAUD", "SPIN", "TALM",
+             "UNIP", "UNIT", "VALU"}
+
+
+class Outside:
+    """Real EGX companies in our database that are not among the prototype's companies.
+
+    Used as our own cross-check, so a company named in a question is never dropped silently: if a reader (local
+    or the language model) leaves it out, the answer says it is not in the prototype. Only names and tickers that
+    exist in the database count; an unknown word is never treated as a company.
+    """
+
+    def __init__(self, rows: list[tuple[str, tuple[str, ...]]] = ()):   # (ticker, other names)
+        self.tickers = {t.upper() for t, _ in rows}
+        self._names: list[tuple[str, str]] = sorted(
+            ((key, t.upper()) for t, names in rows for n in names if len(key := normalise(n)) >= 5),
+            key=lambda p: -len(p[0]))
+
+    def scan(self, question: str, ours: Companies) -> list[str]:
+        """Tickers of outside companies named in the question, in order, never one of ours."""
+        found: dict[str, int] = {}
+        for m in re.finditer(r"(?<![A-Za-z])([A-Za-z]{3,5})(?![A-Za-z])", question):
+            tok = m[1]
+            up = tok.upper()
+            if up in ours.refs or up not in self.tickers:
+                continue
+            if tok == up or up not in _WORDLIKE:
+                found.setdefault(up, m.start())
+        text = f" {normalise(question)} "
+        taken = [(s, e) for _, s, e in ours.spans(text)]
+        for n, t in self._names:
+            if t in ours.refs:
+                continue
+            for hit in re.finditer(_with_proclitic(n), text):
+                if any(s < hit.end() and hit.start() < e for s, e in taken):
+                    continue
+                taken.append((hit.start(), hit.end()))
+                found.setdefault(t, 10_000 + hit.start())
+        return [t for t, _ in sorted(found.items(), key=lambda p: p[1])]
+
+
+# Capital words that are terms, currencies or common abbreviations, never a company ticker.
+_KNOWN_CAPS = {
+    "NDCG", "EGX", "EGP", "USD", "EUR", "GBP", "SAR", "AED", "LLM", "JAIS", "LAYA", "RMSE", "MAE", "MSE", "ISIN",
+    "API", "CEO", "CFO", "CTO", "IPO", "ETF", "GDP", "CBE", "EPS", "ROE", "ROA", "FAQ", "PDF", "CSV", "URL", "USA",
+    "UAE", "KSA", "IMF", "EU", "POC", "FYI", "ASAP", "THE", "AND", "NOT", "WHY", "HOW", "WHAT", "TOP", "SVM", "OLS",
+    "PASS", "REJECT", "REVIEW", "NLP", "OHLC", "VWAP", "YTD", "QOQ", "YOY", "EBIT", "NAV", "AUM", "ESG", "RSI", "MACD",
+}
+
+
+def unknown_tickers(question: str, ours: Companies, outside: Outside) -> list[str]:
+    """Ticker-like words written in capitals that are none of ours, no real EGX company and no known term.
+
+    Bug hunt B3: on a company page, "rank of XYZW" must not be answered about the page's company. The word is
+    not claimed to be a company; the answer only says it is not one of the prototype's companies. A question
+    written all in capitals is skipped, since there every word looks like a ticker.
+    """
+    words = re.findall(r"[A-Za-z]+", question or "")
+    if len(words) >= 3 and all(w.isupper() for w in words):
+        return []
+    found: list[str] = []
+    for m in re.finditer(r"(?<![A-Za-z0-9])([A-Z]{3,5})(?![A-Za-z0-9])", question or ""):
+        tok = m[1]
+        if tok in ours.refs or tok in outside.tickers or tok in _KNOWN_CAPS or tok in FOREIGN_TICKERS or tok in found:
+            continue
+        hit = ours.match(tok)
+        if hit.company or hit.candidates:   # one of ours by a short name (CIB) or a near spelling: asked about as usual
+            continue
+        found.append(tok)
+    return found
+
+
+# ── well-known companies outside Egypt ────────────────────────────────────────────────────────────────────────
+# (English name, Arabic name, names and tickers to look for). Names are matched as whole words in the normalised
+# question; tickers only when written in capitals. A fixed list, so nothing is guessed: any other word is left alone.
+_FOREIGN: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("Apple", "أبل", ("apple", "ابل"), ("AAPL",)),
+    ("Microsoft", "مايكروسوفت", ("microsoft", "مايكروسوفت", "ميكروسوفت"), ("MSFT",)),
+    ("Google", "جوجل", ("google", "alphabet", "جوجل", "قوقل", "غوغل"), ("GOOG", "GOOGL")),
+    ("Amazon", "أمازون", ("amazon", "امازون"), ("AMZN",)),
+    ("Tesla", "تسلا", ("tesla", "تسلا", "تيسلا"), ("TSLA",)),
+    ("Meta", "ميتا", ("meta", "facebook", "ميتا", "فيسبوك", "فيس بوك"), ("META",)),
+    ("Nvidia", "إنفيديا", ("nvidia", "انفيديا", "نفيديا"), ("NVDA",)),
+    ("Netflix", "نتفليكس", ("netflix", "نتفليكس"), ("NFLX",)),
+    ("Samsung", "سامسونج", ("samsung", "سامسونج", "سامسونغ"), ()),
+    ("Toyota", "تويوتا", ("toyota", "تويوتا"), ()),
+    ("Saudi Aramco", "أرامكو", ("aramco", "ارامكو"), ()),
+    ("Alibaba", "علي بابا", ("alibaba", "علي بابا"), ("BABA",)),
+    ("Intel", "إنتل", ("intel", "انتل"), ("INTC",)),
+    ("Coca-Cola", "كوكاكولا", ("coca cola", "cocacola", "كوكاكولا", "كوكا كولا"), ()),
+    ("PepsiCo", "بيبسيكو", ("pepsico", "pepsi", "بيبسي", "بيبسيكو"), ()),
+    ("Nike", "نايكي", ("nike", "نايكي"), ("NKE",)),
+    ("Walmart", "وولمارت", ("walmart", "وولمارت"), ("WMT",)),
+    ("Disney", "ديزني", ("disney", "ديزني"), ()),
+    ("Boeing", "بوينج", ("boeing", "بوينج", "بوينغ"), ()),
+    ("Sony", "سوني", ("sony", "سوني"), ()),
+    ("Uber", "أوبر", ("uber", "اوبر"), ()),
+    ("IBM", "IBM", ("ibm",), ("IBM",)),
+    ("Oracle", "أوراكل", ("oracle", "اوراكل"), ("ORCL",)),
+    ("JPMorgan", "جي بي مورجان", ("jpmorgan", "jp morgan", "جي بي مورجان"), ("JPM",)),
+    ("PayPal", "باي بال", ("paypal", "باي بال"), ("PYPL",)),
+    ("Exxon Mobil", "إكسون موبيل", ("exxon", "exxonmobil", "اكسون"), ("XOM",)),
+)
+FOREIGN_TICKERS = {tk for *_, tks in _FOREIGN for tk in tks}
+
+
+def foreign_companies(question: str, lang: str) -> list[str]:
+    """Names of well-known non-Egyptian companies in the question, in the question's language, in order."""
+    text = f" {normalise(question or '')} "
+    found: dict[str, int] = {}
+    for en, ar, names, tickers in _FOREIGN:
+        label = ar if lang == "ar" else en
+        for n in names:
+            hit = re.search(_with_proclitic(normalise(n)), text)
+            if hit:
+                found.setdefault(label, hit.start())
+        for tk in tickers:
+            hit = re.search(rf"(?<![A-Za-z0-9]){tk}(?![A-Za-z0-9])", question or "")
+            if hit:
+                found.setdefault(label, hit.start())
+    return [n for n, _ in sorted(found.items(), key=lambda p: p[1])]

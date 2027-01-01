@@ -2,10 +2,11 @@ import Form from "next/form";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isIsoDate } from "@/lib/context";
 
 /** A day without a session gives the last session before it (or the first one available). */
 export function pickDate(param: string | string[] | undefined, dates: string[]) {
-  const wanted = typeof param === "string" && /^\d{4}-\d{2}-\d{2}$/.test(param) ? param : null;
+  const wanted = isIsoDate(param) ? param : null;
   const index = Math.max(0, wanted ? dates.findLastIndex((d) => d <= wanted) : dates.length - 1);
   return { wanted, index, current: dates[index] };
 }

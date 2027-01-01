@@ -1,0 +1,519 @@
+{
+  "meta": {
+    "title": "Market Intelligence & Advisory",
+    "description": "Does Arabic financial news improve EGX stock selection? Price-only models against models that also read the news, with explanations.",
+    "signIn": "Sign in",
+    "signUp": "Create your account"
+  },
+  "locale": {
+    "label": "Language",
+    "en": "English",
+    "ar": "العربية",
+    "switchTo": "Switch to {language}",
+    "hint": "The app's words change; data, numbers, news headlines and company tickers stay as they are."
+  },
+  "shell": {
+    "skip": "Skip to content",
+    "home": "Market Intelligence & Advisory, home",
+    "mainNav": "Main",
+    "loading": "Loading",
+    "collapse": "Collapse",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar",
+    "openNav": "Open navigation",
+    "toLight": "Switch to light theme",
+    "toDark": "Switch to dark theme",
+    "lightTheme": "Light theme",
+    "darkTheme": "Dark theme",
+    "accountMenu": "Account menu for {name}",
+    "profile": "Profile and settings",
+    "search": "Search",
+    "signOut": "Sign out",
+    "signingOut": "Signing out…"
+  },
+  "footer": {
+    "product": "Market Intelligence & Advisory, a graduation project by the",
+    "by": "By the",
+    "team": "NexaForge team",
+    "nav": "Footer",
+    "dataNotes": "Data notes",
+    "cosupervised": "Co-supervised by"
+  },
+  "nav": {
+    "groups": {
+      "models": "Models",
+      "news": "News",
+      "companies": "Companies"
+    },
+    "overview": "Overview",
+    "rankings": "Rankings",
+    "comparison": "Comparison",
+    "explainability": "Explainability",
+    "insights": "Insights",
+    "articles": "Articles",
+    "quality": "Quality checks",
+    "allCompanies": "All companies",
+    "compare": "Compare",
+    "watchlists": "Watchlists",
+    "alerts": "Alerts",
+    "data": "Data",
+    "settings": "Settings",
+    "heatmap": "Volatility heatmap"
+  },
+  "palette": {
+    "button": "Search companies, pages…",
+    "title": "Search",
+    "description": "Jump to a company or a page",
+    "placeholder": "Ticker, English or Arabic name, or page…",
+    "empty": "No company or page matches. Try a ticker such as COMI.",
+    "companies": "Companies",
+    "watchlists": "Watchlists",
+    "pages": "Pages",
+    "add": "Add {ticker} to {list}",
+    "remove": "Remove {ticker} from {list}"
+  },
+  "settings": {
+    "title": "Settings",
+    "description": "Your profile, how the app looks, language, keyboard shortcuts and your session.",
+    "profile": {
+      "title": "Profile details",
+      "description": "How you appear in the app. Saved to your account."
+    },
+    "appearance": {
+      "title": "Appearance",
+      "description": "Theme for this browser. System follows your device."
+    },
+    "language": {
+      "title": "Language",
+      "description": "The app's language on this browser. Switching keeps your page and your work."
+    },
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "or": "or",
+      "search": "Search companies and pages; add a company to a watchlist",
+      "close": "Close a dialog, menu or search",
+      "tab": "Move between controls; the first stop is “Skip to content”"
+    },
+    "theme": {
+      "legend": "Theme",
+      "dark": "Dark",
+      "light": "Light",
+      "system": "System",
+      "default": "Default"
+    },
+    "form": {
+      "name": "Full name",
+      "jobTitle": "Job title",
+      "organisation": "Organisation",
+      "jobTitlePlaceholder": "e.g. Research analyst",
+      "organisationPlaceholder": "e.g. Your firm or university",
+      "optional": "(optional)",
+      "email": "Email",
+      "emailNote": "The address you sign in with.",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "saved": "Profile saved",
+      "failed": "Couldn't save. Check your connection and try again."
+    },
+    "account": {
+      "label": "Your account",
+      "addDetail": "Add your job title and organisation below",
+      "session": "Signed in on this browser · session lasts 7 days",
+      "signOut": "Sign out",
+      "signingOut": "Signing out…"
+    }
+  },
+  "auth": {
+    "hero1": "Which stocks were expected to move most",
+    "hero2": "and why.",
+    "signIn": {
+      "title": "Sign in",
+      "submit": "Sign in",
+      "pending": "Signing in…",
+      "newHere": "New here?",
+      "create": "Create an account"
+    },
+    "signUp": {
+      "title": "Create your account",
+      "submit": "Create account",
+      "pending": "Creating account…",
+      "haveAccount": "Already have an account?",
+      "signIn": "Sign in"
+    },
+    "field": {
+      "email": "Email",
+      "password": "Password",
+      "name": "Full name",
+      "confirm": "Confirm password",
+      "passwordPlaceholder": "Your password",
+      "namePlaceholder": "Your name",
+      "newPasswordPlaceholder": "At least 8 characters",
+      "confirmPlaceholder": "Type it again",
+      "show": "Show {field}",
+      "hide": "Hide {field}"
+    },
+    "orContinue": "Or continue with",
+    "google": {
+      "button": "Continue with Google"
+    },
+    "err": {
+      "tooMany": "Too many attempts. Wait a minute, then try again.",
+      "server": "We couldn't reach the server. Check your connection and try again.",
+      "wrong": "Wrong email or password.",
+      "signInFailed": "Sign-in failed. Try again.",
+      "exists": "An account with this email already exists. Sign in instead.",
+      "invalidEmail": "Enter a valid email address, such as you@example.com.",
+      "passwordLength": "Use 8 to 128 characters.",
+      "createFailed": "We couldn't create your account. Try again.",
+      "emailRequired": "Enter your email address.",
+      "passwordMin": "Use at least {n} characters.",
+      "textMax": "Use at most {n} characters.",
+      "nameRequired": "Enter your full name.",
+      "passwordRequired": "Enter your password.",
+      "confirmRequired": "Confirm your password.",
+      "mismatch": "The passwords don't match.",
+      "googleCancelled": "Google sign-in was cancelled. You can try again, or use your email and password.",
+      "googleLinked": "This email already has an account with a password. Sign in with your password instead.",
+      "googleNotSetUp": "Google sign-in isn't set up on this server yet. Use your email and password for now.",
+      "googleUnfinished": "Google sign-in didn't finish. Please try again.",
+      "googleStart": "Couldn't start Google sign-in. Check your connection and try again."
+    },
+    "down": "Sign-in is unavailable: the database is not reachable. Start the app with scripts\\start_app.ps1 (or the database alone with docker compose up -d db), then reload this page."
+  },
+  "common": {
+    "study": "Historical study, Aug 2021 to Jul 2022"
+  },
+  "pages": {
+    "overview": {
+      "title": "Overview",
+      "description": "{study}: four models rank the 15 companies in this prototype by how much their prices are expected to move over the next 20 sessions. Choose a model and a day.",
+      "startDemo": "Start demo",
+      "startDemoSr": ": a {steps}-step guided tour of the real pages"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "description": "Rules that flag volatility rank changes and news for the companies you follow, and every time they would have fired during the study year."
+    },
+    "compare": {
+      "title": "Compare companies",
+      "description": "Two or three companies side by side: where the selected model placed them in the volatility ranking, what drove it, and what actually happened to their volatility, price and news."
+    },
+    "companies": {
+      "title": "Companies",
+      "description": "The 15 companies in this prototype. Each card shows the price over the year, the volatility group for the selected model and day and how much news there was. Open one for the details."
+    },
+    "company": {
+      "title": "Company"
+    },
+    "data": {
+      "title": "Data & universe",
+      "description": "What the research stands on: the data in the project database, who was in the EGX100 at each review, and how much news covers each company."
+    },
+    "explainability": {
+      "title": "Explainability",
+      "description": "Why each model ranks a company where it does, why its rank changed between two days, and how right the ranking turned out. The page is the same for every model; only the model changes."
+    },
+    "comparison": {
+      "title": "Model comparison",
+      "description": "Which model gives the best volatility ranking? All four models rank the same 15 companies on the same days, trained the same way; only what they learn from changes."
+    },
+    "articles": {
+      "title": "Articles",
+      "description": "Every article this prototype uses: the 15 companies, one year, with each article's news tone and quality-check result. Titles and short excerpts only, with a link to the source."
+    },
+    "market": {
+      "title": "News analysis: how the market reacts",
+      "description": "Does the market behave differently when there is news?"
+    },
+    "insights": {
+      "title": "News insights: what the news says",
+      "metaTitle": "News insights",
+      "description": "What the news says about the 15 companies, August 2021 to July 2022."
+    },
+    "value": {
+      "title": "News analysis: value beyond prices",
+      "description": "Does the news tell us anything about future volatility that past prices do not already?"
+    },
+    "newsProfile": {
+      "title": "Company news profile",
+      "description": "Volatility rank, news and events for one company on one timeline. The price model sets the rank; the news layer shows what was happening around it."
+    },
+    "quality": {
+      "title": "Quality checks",
+      "description": "Can the AI reading of the news be trusted? Every article goes through eight automatic quality checks on its news tone and news events. Each article ends as Approved, Needs review or Rejected."
+    },
+    "heatmap": {
+      "metaTitle": "Volatility heatmap"
+    },
+    "rankings": {
+      "title": "Rankings",
+      "heatmapDescription": "The volatility ranking: which of the 15 companies each model expected to move the most over the next 20 sessions. A high place means large moves up or down, not a forecast of losses.",
+      "description": "The volatility ranking: which of the 15 companies each model expected to move the most over the next 20 sessions, day by day. A high place means large moves up or down, not a forecast of losses."
+    },
+    "watchlists": {
+      "title": "Watchlists",
+      "description": "Your own lists of companies to follow, with their price, volatility group and news on any trading day of the study year."
+    },
+    "notFound": {
+      "title": "Page not found"
+    }
+  },
+  "notFound": {
+    "home": "Market Intelligence & Advisory, Overview",
+    "heading": "This page doesn’t exist",
+    "overview": "Go to Overview",
+    "companies": "Browse companies",
+    "body": "The link may be old or mistyped. Every research page is in the sidebar, and Ctrl K finds any company."
+  },
+  "context": {
+    "covers": "What these results cover",
+    "modelDays": "Model {letter}: {count, plural, one {# prediction day} other {# prediction days}}",
+    "period": "{period} period, {from} to {to} ({count, plural, one {# day} other {# days}})",
+    "predictionDate": "Prediction date",
+    "moved": "Model {letter} has no prediction for {from}, so the nearest prediction day, <b>{to}</b>, is shown.",
+    "prev": "{label}: previous prediction day, {date}",
+    "noPrev": "{label}: no earlier prediction day",
+    "next": "{label}: next prediction day, {date}",
+    "noNext": "{label}: no later prediction day",
+    "choose": "{label}: {date}. Choose another day",
+    "onlyDays": "Only {count, plural, one {# prediction day} other {# prediction days}} of this model can be chosen here.",
+    "model": "Model",
+    "modelLetter": "Model {letter}: ",
+    "early": "Early research",
+    "reference": "Reference"
+  },
+  "provenance": {
+    "illustrative": "Illustrative — pending backtest",
+    "illustrativeShort": "Illustrative",
+    "real": "Real data",
+    "mixed": "Real, partly illustrative",
+    "sources": "Sources: {list}"
+  },
+  "states": {
+    "loading": "Loading"
+  },
+  "tour": {
+    "steps": {
+      "1": {
+        "title": "The volatility ranking",
+        "text": "On each prediction day a model ranks the 15 companies by how much their price is expected to move over the next 20 sessions. Place 1 means the largest expected moves, up or down; it is not a buy or sell signal."
+      },
+      "2": {
+        "title": "Replay the ranking",
+        "text": "Play any of the four models day by day and watch companies change places. \"What happened next\" sets each prediction beside the actual rank 20 sessions later."
+      },
+      "3": {
+        "title": "Why did the rank change?",
+        "text": "The models are linear, so a score change splits exactly into changed inputs, new weights after a refit, and the other companies' moves. The summary is written by fixed rules, not by an AI model."
+      },
+      "4": {
+        "title": "Compare the four models",
+        "text": "Models A to D, the simple rule and a random order, all scored on the same 42 unseen days."
+      },
+      "5": {
+        "title": "Does news help?",
+        "text": "Each bar is the difference from model A with its range. The verdict: no evidence of improvement in this test period."
+      },
+      "6": {
+        "title": "Limits and next steps",
+        "text": "One market, one year, 15 companies and 42 unseen days: enough to demonstrate the method, not to prove a result. This block says what would make it firmer."
+      }
+    },
+    "header": "Guided demo · step {n} of {total} · {date}",
+    "exit": "Exit the demo (Esc)",
+    "missing": "This block did not load. Check that the API is running, or go on to the next step.",
+    "progress": "Progress",
+    "stepSr": "Step {n}: {title}",
+    "current": " (current)",
+    "back": "Back",
+    "backLabel": "Back ({key})",
+    "next": "Next",
+    "nextLabel": "Next ({key})",
+    "leftArrow": "Left arrow",
+    "rightArrow": "Right arrow",
+    "finish": "Finish"
+  },
+  "news": {
+    "arabicSource": "Arabic source",
+    "arabicSourceHint": "Headline and excerpt as published in Arabic. They are not translated."
+  },
+  "replay": {
+    "gap": "gap in dates",
+    "day": "Prediction day",
+    "movedInitial": "Model {letter} has no prediction for {from}, so the nearest day both models share, {to}, is shown.",
+    "moved": "Model {letter} has no prediction for {from}, so the nearest shared day, {to}, is shown.",
+    "title": "Ranking replay",
+    "intro": "Play the ranking through time. Each company slides to its new place; the highest place is the largest expected price moves.",
+    "viewLabel": "Replay view",
+    "ranking": "Ranking",
+    "outcome": "What happened next",
+    "side": "Side by side",
+    "pauseLabel": "Pause the replay",
+    "fromStartLabel": "Play from start (the first day of the replay)",
+    "playLabel": "Play the replay",
+    "pause": "Pause",
+    "fromStart": "Play from start",
+    "play": "Play",
+    "prev": "Previous prediction day",
+    "next": "Next prediction day",
+    "speed": "Speed",
+    "compareWith": "Compare with",
+    "modelOption": "Model {letter}: {label}",
+    "periodName": "{period} period",
+    "dayOf": "day {n} of {total}",
+    "gapLine": "Gap: no prediction days between {from} and {to} ({n} calendar days{between}).",
+    "between": ", between the development and unseen test periods",
+    "shared": "Both models on the {n} days they share. Select a company to follow it in both columns.",
+    "selectedRank": "Model {letter}: rank {rank}",
+    "actually": ", actually {n}",
+    "whyChange": "Why did the rank change?",
+    "compare": "Compare",
+    "companyPage": "Company page",
+    "clear": "Clear",
+    "columnTitle": "Model {letter}: {label}",
+    "columnLabel": "Model {letter} ranking",
+    "upSince": "up {n} since the previous day",
+    "downSince": "down {n} since the previous day",
+    "noChange": "no change",
+    "actual": "actual {n}",
+    "arrows": "Arrows: change since the previous prediction day. “Actual” is what happened next, known only 20 sessions later; the model never saw it.",
+    "noOutcome": "What happened next is not available for this day: the 20 sessions after it run past the end of the study’s price data.",
+    "modelRank": "Model {letter}’s rank",
+    "outcomeLabel": "Predicted against actual rank. Average miss {avg} places. Biggest misses: {list}.",
+    "noneOf3": "none of 3 places or more",
+    "avgMiss": "Average miss",
+    "places": "places",
+    "top3": "{n} of the predicted top 3 were among the 3 most volatile.",
+    "biggest": "Biggest misses",
+    "missMore": "<b>{ticker}</b>: ranked {p}, was actually {a} ({n} places more volatile than expected)",
+    "missCalmer": "<b>{ticker}</b>: ranked {p}, was actually {a} ({n} places calmer than expected)",
+    "noMiss": "No company was off by 3 places or more.",
+    "known": "Known only 20 sessions after the prediction day; the model never saw these outcomes.",
+    "views": "Rankings views",
+    "tabReplay": "Replay",
+    "tabHeatmap": "Heatmap",
+    "updating": "Updating"
+  },
+  "overview": {
+    "rankedAfter": "Ranked after the close of {day}",
+    "topTitle": "Expected to move most over the next {n} sessions",
+    "topNote": "A high place means large price moves up or down, not a forecast of losses. This is a volatility ranking, not advice to buy or sell.",
+    "fullRanking": "See the full ranking",
+    "rank": "Rank {n}",
+    "next": "What happened next: ",
+    "actual": "it was actually the <b>{ordinal}</b> most volatile.",
+    "notYet": "not available: the {n} sessions run past the study’s end.",
+    "biggest": "Biggest rank changes",
+    "since": "since {date}, 5 prediction days earlier",
+    "up": "up {n}, expected more volatile",
+    "down": "down {n}, expected calmer",
+    "noChange": "No company changed place.",
+    "firstDay": "This is the model's first prediction day, so there is nothing to compare with.",
+    "noOutcomes": "Outcomes for this day are not available yet in the data.",
+    "compareTitle": "How do the models compare?",
+    "best": "Model {letter} ranks the top 3 best on the unseen days.",
+    "aboveAll": "All models score above the simple rule.",
+    "aboveSome": "{count, plural, one {Model {letters} scores} other {Models {letters} score}} above the simple rule.",
+    "aboveNone": "No model scores above the simple rule.",
+    "noScores": "Scores are not available.",
+    "scoresLabel": "Top-3 ranking score on {days} unseen days",
+    "term": "Top-3 score",
+    "termText": "Top-3 ranking score: 1.00 means the three companies that turned out most volatile were ranked 1, 2 and 3. Random order scores about 0.35.",
+    "onDays": "on the {days} unseen test days, {from} to {to}.",
+    "newsHelp": "Does news help?",
+    "someEvidence": "Some evidence of improvement in this test period",
+    "newsExplain": "Each bar is how much a news model’s top-3 score differs from model A’s on the same {days} unseen days, with its 95% range. A range entirely left of zero means a lower score than prices alone.",
+    "newsLabel": "News model minus model A, unseen test, 95% range",
+    "lower": "lower than A",
+    "higher": "higher than A",
+    "method": "Development period and method",
+    "devLine": "Development ({days} days): {list}.",
+    "resampling": "Ranges come from repeated resampling of the daily differences: 20-day blocks, {samples} resamples. Other block sizes are on the Comparison page.",
+    "headlines": "Headlines around this day",
+    "allArticles": "All articles",
+    "headlinesNote": "{from} to {to}, with the tone the AI read in them. Context only: they do not change model A’s ranking.",
+    "newTab": " (opens the source in a new tab)",
+    "noHeadlines": "No articles about the 15 companies in these two weeks.",
+    "simpleRule": "Simple rule",
+    "random": "Random order",
+    "heatTitle": "How volatile each company actually was, week by week",
+    "heatOpen": "Open the full heatmap",
+    "heatNote": "Stronger colour means larger daily price moves that week. This is what happened, so it is the same for every model.",
+    "heatValue": "daily volatility",
+    "heatCaption": "Actual weekly volatility, 15 companies by week",
+    "heatExplain": "Open model {letter}'s explanation",
+    "heatCompany": "Open the company page",
+    "heatNone": "Weekly volatility is not available right now.",
+    "heatCell": "Each cell: the standard deviation of the company’s daily returns in that EGX week (Sunday to Thursday). Weeks with fewer than 3 returns are hatched.",
+    "loading": "Loading the overview"
+  },
+  "table": {
+    "region": "Volatility ranking table",
+    "caption": "Companies from the most volatile to the calmest expected over the next {n} sessions",
+    "rank": "Rank",
+    "company": "Company",
+    "group": "Group",
+    "reason": "Main reason",
+    "dailyTitle": "Standard deviation of daily returns over the last 20 sessions: how much the price typically moves in a day",
+    "daily": "Daily volatility",
+    "newsTitle": "Context only: the news did not change the ranking",
+    "news": "News, last 5 sessions",
+    "actual": "Actual rank later",
+    "fall": "Largest fall later",
+    "why": "Why here?",
+    "change": "Why did the rank change?",
+    "compare": "Compare",
+    "emptyLater": "The last two columns are empty because {n} sessions have not passed yet in the data."
+  },
+  "groups": {
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low"
+  },
+  "tone": {
+    "positive": "Positive",
+    "neutral": "Neutral",
+    "negative": "Negative"
+  },
+  "newsCell": {
+    "none": "no recent news",
+    "noArticles": "no articles",
+    "toneTitle": "Average news tone {value} (from −1 all negative to +1 all positive)",
+    "articlesLabel": "{ticker}: {count, plural, one {# article} other {# articles}} in the last 5 sessions, open the news profile",
+    "articles": "{count, plural, one {# article} other {# articles}}",
+    "risk": "Risk signal"
+  },
+  "rankings": {
+    "details": "Details for {day}",
+    "detailsDesc": "Model {letter}'s reasons for each place, the typical daily move, and what happened next once {n} sessions had passed.",
+    "detailsFoot": "Daily volatility: how much the price typically moved in a day over the last 20 sessions. Actual rank and largest fall were known only 20 sessions later; the model never saw them. The news column is context only and does not change the ranking.",
+    "typical": "Typical daily volatility",
+    "median": "Median of the 15 companies, last 20 sessions",
+    "whichBest": "Which model ranks best?",
+    "unseen": "Unseen test",
+    "development": "Development",
+    "reliable": "How reliable is model {letter}?",
+    "reliableDesc": "What happened next: how often companies in each group fell more than {fall} from a peak within the next {n} sessions, and the ranking score.",
+    "reliableFoot": "{note} The unseen test fell in a falling market. A low place does not mean safe, and it does not mean a higher return.",
+    "reliabilityTable": "Reliability table",
+    "period": "Period",
+    "range": "{from} to {to}, {count, plural, one {# day} other {# days}}",
+    "random": "random {value}, {perfect}",
+    "perfect": "perfect {value}"
+  },
+  "dayScore": {
+    "notYet": "How right this ranking was is known 20 sessions later, so this day has no score yet.",
+    "howRight": "How right it was: ",
+    "average": " (average {avg}, random {random})"
+  },
+  "metric": {
+    "measuredBy": "Measured by",
+    "default": " · default"
+  },
+  "chartPanel": {
+    "view": "View",
+    "chart": "Chart",
+    "table": "Table"
+  }
+}

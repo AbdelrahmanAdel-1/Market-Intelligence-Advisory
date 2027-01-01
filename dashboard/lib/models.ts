@@ -3,6 +3,11 @@
  * "News analysis" means both parts of the NLP layer: Laya tone and LLM events. Inputs say what each model learns from; status
  * says whether it is in use or tested only. All four are trained the same way (same companies, days, schedule and score).
  */
+import { currentLocale } from "@/lib/locale";
+import { byLocale } from "@/lib/by-locale";
+import { INPUT_LABEL_AR, MODELS_AR, PERIOD_LABEL_AR, STATUS_LABEL_AR, TEXT_AR } from "@/i18n/data-ar";
+
+
 export type ModelKey = "price" | "sentiment" | "analysis" | "newsOnly";
 export type ChallengerKey = Exclude<ModelKey, "price">;
 export type ModelInput = "prices" | "tone" | "events";
@@ -29,20 +34,20 @@ export type ModelInfo = {
   adds: string;
 };
 
-export const MODELS: Record<ModelKey, ModelInfo> = {
+const MODELS_EN: Record<ModelKey, ModelInfo> = {
   price: {
     key: "price", letter: "A", label: "Price", name: "model A (price)", early: false, hint: "Past prices only", inputs: ["prices"], status: "live",
     about: "Ranks the 15 companies by expected volatility from past prices and trading alone. It is the reference the other three are compared with.",
     question: "How well do prices alone rank risk?", adds: "nothing",
   },
   sentiment: {
-    key: "sentiment", letter: "B", label: "Price + sentiment", name: "model B (price + sentiment)", early: true, hint: "Prices plus news tone (Laya)", inputs: ["prices", "tone"], status: "tested",
-    about: "The price model plus six measures of how positive or negative each company's news sounds, from Laya.",
+    key: "sentiment", letter: "B", label: "Price + news tone", name: "model B (price + news tone)", early: true, hint: "Prices plus how positive or negative the news sounds", inputs: ["prices", "tone"], status: "tested",
+    about: "The price model plus six measures of how positive or negative each company's news sounds, as scored by an AI model.",
     question: "Does the tone of the news add what prices miss?", adds: "the news tone",
   },
   analysis: {
-    key: "analysis", letter: "C", label: "Price + news analysis", name: "model C (price + news analysis)", early: true, hint: "Prices plus news tone and events (Laya + LLM)", inputs: ["prices", "tone", "events"], status: "tested",
-    about: "The price model plus the full news analysis: six measures of news tone from Laya and four measures of the events the JAIS LLM found in approved articles over the last 20 sessions (how many, how many still pending, how many strongly negative, and their tone).",
+    key: "analysis", letter: "C", label: "Price + news events", name: "model C (price + news events)", early: true, hint: "Prices plus news tone and the business events found in the news", inputs: ["prices", "tone", "events"], status: "tested",
+    about: "The price model plus the full AI reading of the news: six measures of news tone and four measures of the business events an AI language model found in approved articles over the last 20 trading days (how many, how many still pending, how many strongly negative, and their tone).",
     question: "Do news events add what prices miss?", adds: "the news tone and events",
   },
   newsOnly: {
@@ -52,11 +57,15 @@ export const MODELS: Record<ModelKey, ModelInfo> = {
   },
 };
 
-export const MODEL_ORDER: ModelKey[] = ["price", "sentiment", "analysis", "newsOnly"];
+const MODEL_KEYS: ModelKey[] = ["price", "sentiment", "analysis", "newsOnly"];
+export const MODEL_ORDER: ModelKey[] = MODEL_KEYS;
 export const CHALLENGERS: ChallengerKey[] = ["sentiment", "analysis", "newsOnly"];
 
-export const INPUT_LABEL: Record<ModelInput, string> = { prices: "Prices", tone: "News tone", events: "News events" };
-export const STATUS_LABEL: Record<ModelStatus, string> = { live: "Reference", tested: "Early research", waiting: "Not trained yet" };
+/** Each model in the app language: an Arabic page reads the Arabic texts (i18n/data-ar.ts), keys and letters stay the same. */
+export const MODELS: Record<ModelKey, ModelInfo> = byLocale(MODELS_EN, () => Object.fromEntries(MODEL_KEYS.map((k) => [k, { ...MODELS_EN[k], ...MODELS_AR[k] }])) as Record<ModelKey, ModelInfo>);
+
+export const INPUT_LABEL: Record<ModelInput, string> = byLocale({ prices: "Prices", tone: "News tone", events: "News events" }, () => INPUT_LABEL_AR);
+export const STATUS_LABEL: Record<ModelStatus, string> = byLocale({ live: "Reference", tested: "Early research", waiting: "Not trained yet" }, () => STATUS_LABEL_AR);
 
 /** One colour per model across the app (CSS variables in globals.css, validated for both themes). */
 export const MODEL_COLOR: Record<ModelKey, string> = {
@@ -66,10 +75,10 @@ export const MODEL_COLOR: Record<ModelKey, string> = {
 export const BASELINE_COLOR = "var(--series-bench)";
 
 /** The study is historical: every result belongs to this window. */
-export const STUDY_LABEL = "Historical study, Aug 2021 to Jul 2022";
+export const studyLabel = () => (currentLocale() === "ar" ? TEXT_AR.study : "Historical study, Aug 2021 to Jul 2022");
 
-export const PERIOD_LABEL = { development: "Development", final_test: "Unseen test" } as const;
-export const OUTSIDE_LABEL = "Outside both test periods";
+export const PERIOD_LABEL: { development: string; final_test: string } = byLocale({ development: "Development", final_test: "Unseen test" }, () => PERIOD_LABEL_AR);
+export const outsideLabel = () => (currentLocale() === "ar" ? TEXT_AR.outside : "Outside both test periods");
 
 /** URL value → model; the old `news` value still opens the sentiment model. */
 export function modelFromParam(v: string | string[] | undefined): ModelKey {
@@ -88,7 +97,7 @@ export function challengerFromParam(v: string | string[] | undefined): Challenge
 }
 
 /** Shown wherever unseen-test results appear: the unseen period is short. */
-export const UNSEEN_NOTE = "42 test days contain only about 2 independent 20-session windows, so treat these intervals as approximate.";
+export const unseenNote = () => (currentLocale() === "ar" ? TEXT_AR.unseen : "42 test days contain only about 2 independent 20-session windows, so treat these intervals as approximate.");
 
 /** The wording for news models that do not beat the price model. */
-export const NO_EVIDENCE = "no evidence of improvement in this test period";
+export const noEvidence = () => (currentLocale() === "ar" ? TEXT_AR.noEvidence : "no evidence of improvement in this test period");

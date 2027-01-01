@@ -7,14 +7,15 @@
  *   whose outcome is known (20 sessions later). Weeks without such days stay empty.
  */
 import type { ModelHistory, WeeklyVolatility } from "@/lib/data/schemas";
+import { bi } from "@/lib/bi";
 
 export type HeatView = "actual" | "predicted" | "error";
 export type HeatUnit = "pct" | "rank" | "places";
 
 export function formatHeat(unit: HeatUnit, v: number): string {
-  if (unit === "pct") return `${(v * 100).toFixed(1)}%`;
+  if (unit === "pct") return bi(`${(v * 100).toFixed(1)}%`, `\u2066${(v * 100).toFixed(1)}%\u2069`);
   if (unit === "rank") return v.toFixed(1);
-  return `${v.toFixed(1)} places`;
+  return bi(`${v.toFixed(1)} places`, `${v.toFixed(1)} مركز`);
 }
 
 export type HeatGrid = {

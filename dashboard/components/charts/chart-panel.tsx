@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { ChartLine, Table2 } from "lucide-react";
 import { Panel } from "@/components/data/panel";
 import type { Provenance } from "@/lib/data/schemas";
@@ -32,12 +33,13 @@ export function ChartPanel({
   children: React.ReactNode;
 }) {
   const [view, setView] = useState<"chart" | "table">("chart");
+  const tc = useTranslations("chartPanel");
   const toggle = (
-    <div role="group" aria-label="View" className="flex h-7 items-center rounded-md border border-border p-0.5">
+    <div role="group" aria-label={tc("view")} className="flex min-h-8 items-stretch rounded-md border border-border p-0.5">
       {(
         [
-          ["chart", ChartLine, "Chart"],
-          ["table", Table2, "Table"],
+          ["chart", ChartLine, tc("chart")],
+          ["table", Table2, tc("table")],
         ] as const
       ).map(([v, Icon, label]) => (
         <button
@@ -46,7 +48,7 @@ export function ChartPanel({
           aria-pressed={view === v}
           onClick={() => setView(v)}
           className={cn(
-            "flex h-full items-center gap-1 rounded-[5px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground",
+            "flex items-center gap-1 rounded-[5px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground",
             view === v && "bg-surface-3 text-foreground",
           )}
         >

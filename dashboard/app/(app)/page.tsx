@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
+import { currentLocale } from "@/lib/locale";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -12,30 +15,33 @@ import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { getBaseline, getModelHistory, getNewsFeed, getRiskDay, getRiskScorecard, getWeeklyVolatility, listPocCompanies } from "@/lib/data";
 import { hrefWith, one } from "@/lib/context";
 import { actualGrid, predictedGrid, steps } from "@/lib/heatmap";
-import { MODEL_ORDER, MODEL_PARAM, MODELS, STUDY_LABEL } from "@/lib/models";
+import { MODEL_ORDER, MODEL_PARAM, MODELS } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 import { TOUR, tourHref } from "@/lib/tour";
 
-export const metadata: Metadata = { title: "Overview" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations("pages"))("overview.title") };
+}
 
 /** "What changed" compares with the ranking 5 prediction days earlier. */
 const STEP_BACK = 5;
 const DAY = 86_400_000;
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const tp = await getTranslations("pages");
   return (
     <>
       <PageHeader
-        title="Overview"
-        description={`${STUDY_LABEL}: four models rank 15 EGX companies by how much their prices are expected to move over the next 20 sessions. Choose a model and a day.`}
+        title={tp("overview.title")}
+        description={tp("overview.description", { study: (await getTranslations("common"))("study") })}
         actions={
           <Link
             href={tourHref(1)}
             data-start-demo
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary-hover px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed"
           >
             <Play className="size-4" aria-hidden />
-            Start demo<span className="sr-only">: a {TOUR.length}-step guided tour of the real pages</span>
+            {tp("overview.startDemo")}<span className="sr-only">{tp("overview.startDemoSr", { steps: TOUR.length })}</span>
           </Link>
         }
       />
@@ -64,7 +70,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
     getNewsFeed({ from, to: date, pageSize: 4 }),
     listPocCompanies(),
   ]);
-  const names: Record<string, string> = companies.ok ? Object.fromEntries(companies.data.map((c) => [c.ticker, c.nameEn])) : {};
+  const names: Record<string, string> = companies.ok ? Object.fromEntries(companies.data.map((c) => [c.ticker, (currentLocale() === "ar" ? c.nameAr : null) ?? c.nameEn])) : {};
   if (!day.ok) return <RiskUnavailable problem={day.problem} />;
 
   // Biggest moves against 5 prediction days earlier, from the model's own history.
@@ -89,10 +95,11 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const unseen = cards.map((c) => (c.ok ? c.data.periods.find((p) => p.key === "final_test") : undefined));
   const first = unseen.find(Boolean);
   const basePeriod = baseline.ok ? baseline.data.periods.find((p) => p.key === "final_test") : undefined;
+  const to = await getTranslations("overview");
   const scoreRows: ScoreRow[] = [
     ...MODEL_ORDER.map((k, i) => ({ key: k, label: MODELS[k].label, value: unseen[i]?.scores.ndcg_3 ?? null })),
-    { key: "baseline" as const, label: "Naive baseline", value: basePeriod?.metrics.ndcg_3?.baseline ?? null },
-    { key: "random" as const, label: "Random order", value: first?.random.ndcg_3 ?? null },
+    { key: "baseline" as const, label: to("simpleRule"), value: basePeriod?.metrics.ndcg_3?.baseline ?? null },
+    { key: "random" as const, label: to("random"), value: first?.random.ndcg_3 ?? null },
   ];
 
   const rankingHref = hrefWith("/risk-ranking", {}, { ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date });
@@ -105,42 +112,42 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
     <>
       <ContextBar ctx={ctx} path="/" params={params} />
       <div className="grid grid-cols-12 gap-5">
-        <div className="col-span-12 xl:col-span-8">
+        <div className="col-span-12 main-xl:col-span-8">
           <TopThree names={names} model={model} date={date} rows={day.data.rows} moves={moves} before={before} horizon={ctx.catalogue.horizonSessions} rankingHref={rankingHref} />
         </div>
-        <div className="col-span-12 xl:col-span-4">
+        <div className="col-span-12 main-xl:col-span-4">
           {first ? <ModelScores rows={scoreRows} days={first.dates} first={first.first} last={first.last} /> : <RiskUnavailable problem="empty" />}
         </div>
         <div className="col-span-12">{baseline.ok ? <NewsVerdict baseline={baseline.data} /> : <RiskUnavailable problem={baseline.problem} />}</div>
-        <section aria-labelledby="heat-title" className="col-span-12 rounded-xl border border-border bg-surface-1 p-5 lg:col-span-7">
+        <section aria-labelledby="heat-title" className="col-span-12 rounded-xl border border-border bg-surface-1 p-5 main-lg:col-span-7">
           <header className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="heat-title" className="text-[15px] leading-6 font-semibold text-foreground">How volatile each company actually was, week by week</h2>
-            <Link href={heatmapHref} className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">Open the full heatmap <ArrowRight className="size-3.5" aria-hidden /></Link>
+            <h2 id="heat-title" className="text-[15px] leading-6 font-semibold text-foreground">{to("heatTitle")}</h2>
+            <Link href={heatmapHref} className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">{to("heatOpen")} <ArrowRight className="size-3.5" aria-hidden /></Link>
           </header>
-          <p className="mt-0.5 mb-3 text-dense text-muted-foreground">Stronger colour means larger daily price moves that week. This is what happened, so it is the same for every model.</p>
+          <p className="mt-0.5 mb-3 text-dense text-muted-foreground">{to("heatNote")}</p>
           {grid ? (
             <Heatmap
               grid={grid}
               edges={steps(grid.values)}
               unit="pct"
-              valueLabel="daily volatility"
+              valueLabel={to("heatValue")}
               compact
-              caption="Actual weekly volatility, 15 companies by week"
+              caption={to("heatCaption")}
               links={grid.tickers.map((t) =>
                 grid.weeks.map((_, w) => {
                   const d = lastDay?.[w];
                   return d
-                    ? { href: hrefWith("/explainability", {}, { ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date: d, company: t }), label: `Open model ${MODELS[model].letter}'s explanation` }
-                    : { href: `/companies/${t}`, label: "Open the company page" };
+                    ? { href: hrefWith("/explainability", {}, { ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date: d, company: t }), label: to("heatExplain", { letter: MODELS[model].letter }) }
+                    : { href: `/companies/${t}`, label: to("heatCompany") };
                 }),
               )}
             />
           ) : (
-            <p className="text-dense text-muted-foreground">Weekly volatility is not available right now.</p>
+            <p className="text-dense text-muted-foreground">{to("heatNone")}</p>
           )}
-          <p className="mt-2 text-caption text-muted-foreground">Each cell: the standard deviation of the company&rsquo;s daily returns in that EGX week (Sunday to Thursday). Weeks with fewer than 3 returns are hatched.</p>
+          <p className="mt-2 text-caption text-muted-foreground">{to("heatCell")}</p>
         </section>
-        <div className="col-span-12 lg:col-span-5">
+        <div className="col-span-12 main-lg:col-span-5">
           {feed.ok ? <Headlines items={feed.data.items} from={from} to={date} /> : <Headlines items={[]} from={from} to={date} />}
         </div>
       </div>
@@ -149,11 +156,12 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 }
 
 function OverviewSkeleton() {
+  const t = useTranslations("overview");
   return (
-    <div className="grid grid-cols-12 gap-5" aria-busy="true" aria-label="Loading the overview">
+    <div className="grid grid-cols-12 gap-5" aria-busy="true" aria-label={t("loading")}>
       <PanelSkeleton className="col-span-12" height={60} />
-      <PanelSkeleton className="col-span-12 xl:col-span-8" height={360} />
-      <PanelSkeleton className="col-span-12 xl:col-span-4" height={360} />
+      <PanelSkeleton className="col-span-12 main-xl:col-span-8" height={360} />
+      <PanelSkeleton className="col-span-12 main-xl:col-span-4" height={360} />
       <PanelSkeleton className="col-span-12" height={180} />
     </div>
   );

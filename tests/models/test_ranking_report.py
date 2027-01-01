@@ -354,7 +354,14 @@ def test_lockbox_reads_only_the_configured_execution_directory(env, monkeypatch)
     _approve(monkeypatch)
     cfg = train_ranker.load_config(env["config"])
     assert ranking_report.lockbox_execution_dir(cfg) == env["lockbox"]
-    moved = env["tmp"] / "elsewhere"
-    env["lockbox"].rename(moved)
+    # The artifacts stay where they are; the config now names another output_dir. The reader must not find them.
+    # (Renaming the freshly written directory instead was flaky on Windows: antivirus or the search indexer can
+    # still hold a new file open, so the rename sometimes failed with PermissionError.)
+    other = env["tmp"] / "other_config.yaml"
+    other.write_text(yaml.safe_dump({**yaml.safe_load(env["config"].read_text(encoding="utf-8")),
+                                     "output_dir": str(env["tmp"] / "elsewhere")}), encoding="utf-8")
+    assert env["lockbox"].exists()
+    assert ranking_report.lockbox_execution_dir(train_ranker.load_config(other)) == \
+        env["tmp"] / "elsewhere" / "nested_lockbox_execution"
     with pytest.raises(RuntimeError, match="completed US-04 lockbox execution"):
-        _lockbox(env, env["tmp"] / "lockbox_out")
+        ranking_report.evaluate_lockbox(env["manifest"], APPROVAL, env["splits"], env["tmp"] / "lockbox_out", other)
