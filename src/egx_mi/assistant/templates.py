@@ -1081,6 +1081,27 @@ def outside_sentence(lang: str, f: Fmt, tickers: list[str], total: int) -> str:
              f"{RLM}{who} {'ليستا' if len(tickers) == 2 else 'ليست'} ضمن الشركات الـ{n} في هذا النموذج الأولي.")
 
 
+def foreign_sentence(lang: str, f: Fmt, names: list[str], total: int) -> str:
+    """"Apple is not listed on the Egyptian Exchange. ..." Names come from our fixed list, never guessed."""
+    n, who = f.int(total), _join(lang, names)
+    if lang == "ar":
+        verb = "ليست مدرجة" if len(names) == 1 else "ليستا مدرجتين" if len(names) == 2 else "ليست مدرجة"
+        return (f"{RLM}{who} {verb} في البورصة المصرية. يعمل دليل على سوق الأسهم المصري (EGX) فقط، "
+                f"ويدرس هذا النموذج الأولي {n} شركة مدرجة فيه.")
+    verb = "is" if len(names) == 1 else "are"
+    return (f"{who} {verb} not listed on the Egyptian Exchange. Dalil covers the Egyptian stock market (EGX) only, "
+            f"and this prototype studies {n} EGX companies.")
+
+
+def foreign_only(lang: str, f: Fmt, names: list[str], total: int) -> Answer:
+    """Every company asked about is outside Egypt: say which market we cover, offer the list, answer nothing else."""
+    return Answer("not_found", lang, "not_supported", foreign_sentence(lang, f, names, total),
+                  sources=[Source(t(lang, "Open the Companies page", "افتح صفحة الشركات"), href("/companies"))],
+                  buttons=[see_companies(lang, f, total),
+                           Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"),
+                                  {"intent": "capabilities", "language": lang})])
+
+
 def model_sentence(lang: str, f: Fmt, letters: list[str]) -> str:
     who = _join(lang, [t(lang, f"model {x}", f"نموذج {x}") for x in letters])
     return t(lang, f"There is no {who}: this prototype has {f.int(4)} models, A to D.",

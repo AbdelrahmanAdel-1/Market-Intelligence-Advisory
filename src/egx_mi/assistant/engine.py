@@ -44,7 +44,7 @@ from egx_mi.assistant.plan import (
     plan,
 )
 from egx_mi.assistant.provider import Provider, ProviderUnavailable, build_payload
-from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY, unknown_tickers
+from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY, foreign_companies, normalise, unknown_tickers
 from egx_mi.assistant.schema import (
     InvalidUnderstanding,
     Understood,
@@ -248,6 +248,15 @@ class Engine:
                     step("understand", via="button")
                     u = understood_from_action(action, lang)
                 else:
+                    # "Why is Apple not in the ranking?": only companies outside Egypt are named. Say which market
+                    # Dalil covers, before any reading (no Gemini request), never answer about another company.
+                    foreign = foreign_companies(asked or "", lang)
+                    if foreign and not ref.companies.spans(f" {normalise(asked or '')} ") \
+                            and not ref.outside.scan(asked or "", ref.companies):
+                        f = T.Fmt(lang)
+                        total = len(ref.companies.refs)
+                        step("understand", via="local")
+                        return Result(T.check(T.foreign_only(lang, f, foreign, total), f), None, False, path="local")
                     # "Which company is best?": never choose; explain and offer three structured options.
                     # "why?", "and model B?": the last confirmed answer, when it is clear what changes.
                     follow = _follow_up(asked or "", prev, lang)
@@ -280,6 +289,11 @@ class Engine:
                             u = parse_understood(raw, asked or "")
                         except InvalidUnderstanding:
                             u = Understood(intent="clarification_needed", language=lang)
+                # Our own cross-check: "the least volatile company" is the ranking from the calmest up, never the
+                # usual most-volatile list, whichever reader took it.
+                if action is None and L.asks_least(asked or "") and u.order is None and not u.companies \
+                        and u.intent in ("ranking", "clarification_needed"):
+                    u, planned = u.model_copy(update={"intent": "ranking", "order": "least"}), None
                 answer, query = self._answer(conn, u, ctx, ref, asked or "", planned=planned, step=step, conv=conv)
                 if talk.lead:
                     lead, named = S.LEAD[talk.lead], S.LEAD_NAMED[talk.lead]
@@ -337,7 +351,7 @@ class Engine:
                 return T.check(T.outside_only(u.language, f, named, total, u.intent), f), None
             a = T.clarify(planned, f, study)
             return T.check(T.with_dropped(a, f, dropped.sentences(u.language, f, total, None),
-                                          total if dropped.outside else None), f), None
+                                          total if dropped.outside or dropped.foreign else None), f), None
         q = planned
         # A one-company question whose company is outside the prototype: never answer about the page's company.
         if (dropped.outside or dropped.unknown) and q.intent in ONE_COMPANY and "company" in q.from_context:
@@ -352,7 +366,7 @@ class Engine:
         try:
             step("data", via=q.intent)   # which answer is being prepared, for the interface's label
             a = T.with_related(self._render(conn, q, f, ref, latest), q)
-            a = T.with_dropped(a, f, dropped.sentences(q.language, f, total, q), total if dropped.outside else None)
+            a = T.with_dropped(a, f, dropped.sentences(q.language, f, total, q), total if dropped.outside or dropped.foreign else None)
             step("verify")
             allowed = T.FIXED_TEXT + list(T.TOP_ZERO.values()) + ([TERMS[q.term][2], TERMS[q.term][3]] if q.intent == "glossary" and q.term else [])
             return T.check(a, f, tuple(allowed)), q.action()
@@ -402,11 +416,14 @@ class Dropped:
     # otherwise be answered instead; elsewhere an unknown word is left alone, never called a company.
     unknown: list[str] = field(default_factory=list)
     top_zero: bool = False
+    foreign: list[str] = field(default_factory=list)   # well-known companies outside Egypt, by name
 
     def sentences(self, lang: str, f: T.Fmt, total: int, q: Query | None) -> list[str]:
         out = []
         if self.outside:
             out.append(T.outside_sentence(lang, f, self.outside, total))
+        if self.foreign:
+            out.append(T.foreign_sentence(lang, f, self.foreign, total))
         if self.models:
             out.append(T.model_sentence(lang, f, self.models))
         if q is not None and self.dates:
@@ -428,7 +445,8 @@ def _dropped(question: str, ref: D.Reference) -> Dropped:
         return Dropped([], [], [], False)
     dates, bad = L.written_dates(question)
     return Dropped(ref.outside.scan(question, ref.companies), L.unknown_models(question), dates, bad,
-                   unknown_tickers(question, ref.companies, ref.outside), bool(_TOP_ZERO.search(question)))
+                   unknown_tickers(question, ref.companies, ref.outside), bool(_TOP_ZERO.search(question)),
+                   foreign_companies(question, L.detect_language(question)))
 
 
 def _conversation(raw: dict | None) -> dict:

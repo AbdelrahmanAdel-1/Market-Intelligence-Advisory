@@ -28,7 +28,6 @@ from psycopg.rows import dict_row
 
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.engine import Engine
-from egx_mi.assistant.plan import Clarify
 from egx_mi.assistant.provider import PACIFIC, GeminiProvider
 from egx_mi.config import ROOT, pg_dsn
 
@@ -133,7 +132,8 @@ def expected(questions=None) -> dict[int, dict]:
     for qid, _, question, action, _ in questions or ALL:
         act = {**action, "language": _lang(question)}
         if act.get("companies") == ["Apple"]:
-            ans = T.clarify(Clarify(_lang(question), "company_unknown"), T.Fmt(_lang(question)), (None, None))
+            # A company outside Egypt: the market Dalil covers and the prototype's size, never "which company?".
+            ans = T.foreign_only(_lang(question), T.Fmt(_lang(question)), ["Apple"], 15)
             out[qid] = {"status": ans.status, "intent": action["intent"], "text": ans.text, "answer": ans.to_dict()}
             continue
         r = engine.ask(action=act, context=CTX)

@@ -227,10 +227,61 @@ def unknown_tickers(question: str, ours: Companies, outside: Outside) -> list[st
     found: list[str] = []
     for m in re.finditer(r"(?<![A-Za-z0-9])([A-Z]{3,5})(?![A-Za-z0-9])", question or ""):
         tok = m[1]
-        if tok in ours.refs or tok in outside.tickers or tok in _KNOWN_CAPS or tok in found:
+        if tok in ours.refs or tok in outside.tickers or tok in _KNOWN_CAPS or tok in FOREIGN_TICKERS or tok in found:
             continue
         hit = ours.match(tok)
         if hit.company or hit.candidates:   # one of ours by a short name (CIB) or a near spelling: asked about as usual
             continue
         found.append(tok)
     return found
+
+
+# ── well-known companies outside Egypt ────────────────────────────────────────────────────────────────────────
+# (English name, Arabic name, names and tickers to look for). Names are matched as whole words in the normalised
+# question; tickers only when written in capitals. A fixed list, so nothing is guessed: any other word is left alone.
+_FOREIGN: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("Apple", "أبل", ("apple", "ابل"), ("AAPL",)),
+    ("Microsoft", "مايكروسوفت", ("microsoft", "مايكروسوفت", "ميكروسوفت"), ("MSFT",)),
+    ("Google", "جوجل", ("google", "alphabet", "جوجل", "قوقل", "غوغل"), ("GOOG", "GOOGL")),
+    ("Amazon", "أمازون", ("amazon", "امازون"), ("AMZN",)),
+    ("Tesla", "تسلا", ("tesla", "تسلا", "تيسلا"), ("TSLA",)),
+    ("Meta", "ميتا", ("meta", "facebook", "ميتا", "فيسبوك", "فيس بوك"), ("META",)),
+    ("Nvidia", "إنفيديا", ("nvidia", "انفيديا", "نفيديا"), ("NVDA",)),
+    ("Netflix", "نتفليكس", ("netflix", "نتفليكس"), ("NFLX",)),
+    ("Samsung", "سامسونج", ("samsung", "سامسونج", "سامسونغ"), ()),
+    ("Toyota", "تويوتا", ("toyota", "تويوتا"), ()),
+    ("Saudi Aramco", "أرامكو", ("aramco", "ارامكو"), ()),
+    ("Alibaba", "علي بابا", ("alibaba", "علي بابا"), ("BABA",)),
+    ("Intel", "إنتل", ("intel", "انتل"), ("INTC",)),
+    ("Coca-Cola", "كوكاكولا", ("coca cola", "cocacola", "كوكاكولا", "كوكا كولا"), ()),
+    ("PepsiCo", "بيبسيكو", ("pepsico", "pepsi", "بيبسي", "بيبسيكو"), ()),
+    ("Nike", "نايكي", ("nike", "نايكي"), ("NKE",)),
+    ("Walmart", "وولمارت", ("walmart", "وولمارت"), ("WMT",)),
+    ("Disney", "ديزني", ("disney", "ديزني"), ()),
+    ("Boeing", "بوينج", ("boeing", "بوينج", "بوينغ"), ()),
+    ("Sony", "سوني", ("sony", "سوني"), ()),
+    ("Uber", "أوبر", ("uber", "اوبر"), ()),
+    ("IBM", "IBM", ("ibm",), ("IBM",)),
+    ("Oracle", "أوراكل", ("oracle", "اوراكل"), ("ORCL",)),
+    ("JPMorgan", "جي بي مورجان", ("jpmorgan", "jp morgan", "جي بي مورجان"), ("JPM",)),
+    ("PayPal", "باي بال", ("paypal", "باي بال"), ("PYPL",)),
+    ("Exxon Mobil", "إكسون موبيل", ("exxon", "exxonmobil", "اكسون"), ("XOM",)),
+)
+FOREIGN_TICKERS = {tk for *_, tks in _FOREIGN for tk in tks}
+
+
+def foreign_companies(question: str, lang: str) -> list[str]:
+    """Names of well-known non-Egyptian companies in the question, in the question's language, in order."""
+    text = f" {normalise(question or '')} "
+    found: dict[str, int] = {}
+    for en, ar, names, tickers in _FOREIGN:
+        label = ar if lang == "ar" else en
+        for n in names:
+            hit = re.search(_with_proclitic(normalise(n)), text)
+            if hit:
+                found.setdefault(label, hit.start())
+        for tk in tickers:
+            hit = re.search(rf"(?<![A-Za-z0-9]){tk}(?![A-Za-z0-9])", question or "")
+            if hit:
+                found.setdefault(label, hit.start())
+    return [n for n, _ in sorted(found.items(), key=lambda p: p[1])]

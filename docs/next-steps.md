@@ -1,31 +1,52 @@
 # Next steps
 
-Written at the end of the master task (branch `feat/app-final`). First what is left before the demo, then ideas for
-semester 2. Evidence for each item is in `docs/bug-hunt.md`, `docs/design-audit.md` and `docs/master-report.md`.
+Written at the end of the master task (branch `feat/app-final`). First the two data issues for semester 2, then what
+is left before the demo, then other semester-2 ideas. Evidence for each item is in `docs/bug-hunt.md`,
+`docs/design-audit.md` and `docs/master-report.md`.
 
-## Before the demo (team decisions first)
+## Semester 2, first: two data issues
 
-1. **Frozen adjusted prices (B1, URGENT).** 107 company-days have an `adjusted_close` that does not move while the raw
-   close does (ASCM 54 days from 15 Jun to 20 Jul 2022; PHAR, MASR, EGAL, EAST, ETEL, PHDC, SKPC, ISPH, SWDY fewer).
-   The ranker uses the adjusted return, so the inputs of all four models may be affected. Evidence:
-   `D:/MIA-screenshots/evidence/B1-frozen-adjusted-close.csv`. Decide: fix the source prices with evidence in
-   `db/queries/corrections.sql`, then rebuild features and retrain; or state the limit in the results.
-2. **REVIEW tone in features (B6, URGENT).** Laya tone from articles marked REVIEW feeds models B to D, while the
-   project rule says only PASS records feed features. Decide which is right, then make the code or the wording match.
-   Changing the code means retraining B to D.
-3. **Safari.** The session cookie is Secure in production builds, so Safari cannot sign in to the local production
+**Rule: decide and write down the correction method for both issues before looking at any new score.** Then apply
+it, rebuild, retrain and report the new numbers next to the old ones, whatever they show. Do not try several fixes
+and keep the one that scores best.
+
+1. **Frozen adjusted prices (B1).** 107 company-days in the study year have an `adjusted_close` equal to the day
+   before while the raw close moved, so `daily_adjusted_return` is 0: ASCM 54 (spread from 21 Feb to 28 Jul 2022),
+   PHAR 20, MASR 14, EGAL 6, EAST 5, ETEL 2, PHDC 2, SKPC 2, ISPH 1, SWDY 1. ABUK has none.
+   - Evidence: `D:/MIA-screenshots/evidence/B1-frozen-adjusted-close.csv` (every row) and `B1-README.md` next to it,
+     from a read-only SELECT on `poc_stock_prices_daily`. `src/egx_mi/models/risk_ranker.py:115-116` takes the
+     adjusted return first, so the zeros reach the input features (5/10/20/60-day windows and all-history
+     volatility) and the 20-day future-volatility target.
+   - Effect on the demo day (ABUK, 26 May 2022): ABUK's own inputs (22 Feb to 26 May) and its 20-day outcome (30 May
+     to 26 Jun) have no frozen day. But the ranking is relative across the 15 companies, and 8 peers have frozen days
+     in those windows (ASCM 21 in the inputs and 18 in the outcome; PHAR 14 and 1; EAST 3 and 1; MASR 1 and 1; SWDY 0
+     and 1; ETEL, PHDC, SKPC in the inputs only). No date in the unseen test (17 Apr to 22 Jun 2022) is free of them,
+     because ASCM is frozen throughout; 26 May is among the least affected dates. So the demo keeps ABUK on 26 May
+     and says this limit out loud.
+   - Method to decide: reload `adjusted_close` for these days from the source, or recompute it from the close and
+     corporate actions, with each change recorded in `db/queries/corrections.sql`.
+2. **REVIEW tone in features (B6).** The Laya tone of articles marked REVIEW feeds models B to D
+   (`src/egx_mi/models/sentiment_daily.py:68-75`), while the project rule says only PASS records feed features.
+   - Evidence: `docs/bug-hunt.md` (B6), by code reading; the reviewer labels are PASS 916 and REVIEW 887.
+   - Method to decide: either the rule covers JAIS events only (then the wording changes and nothing is retrained), or
+     REVIEW tone is removed and models B to D are retrained.
+
+## Before the demo
+
+1. **Safari.** The session cookie is Secure in production builds, so Safari cannot sign in to the local production
    build at http://localhost. Demo in Chrome, Edge or Firefox, or serve the app over HTTPS.
-4. **Unknown company pages return HTTP 200** (they show the right "not found" card). A 404 needs the ticker checked
+2. **Unknown company pages return HTTP 200** (they show the right "not found" card). A 404 needs the ticker checked
    before the signed-in layout starts streaming, for example in `dashboard/proxy.ts`.
-5. **Dalil's real-provider misses** in the last run: Q37 (an outside company, Apple) asked "Which company?" instead of
-   "not in our data"; Q39 (summarise an article) was refused instead of showing the news list. Both were safe. Add the
-   two phrasings to the local reader if the team wants them handled without Gemini.
-6. **Article counts by month.** "How many articles about SUGR in March 2022?" gets the general data summary from the
+3. **Dalil's real-provider miss** in the last run: Q39 (summarise an article) was refused instead of showing the news
+   list. It was safe. Add the phrasing to the local reader if the team wants it handled without Gemini. (Q37, Apple,
+   is now answered before any reading: well-known companies outside Egypt get "not listed on the Egyptian Exchange;
+   this prototype studies 15 EGX companies", from a fixed list in `resolve.py`.)
+4. **Article counts by month.** "How many articles about SUGR in March 2022?" gets the general data summary from the
    real provider (English and Arabic), which is true but does not answer. Teach the local reader month spans ("in March
    2022") for the news answer, then rerun the evaluation.
-7. **SUGR has no Arabic name** in the data (`name_ar` is empty), so "Delta Sugar" shows in Arabic pages and answers.
+5. **SUGR has no Arabic name** in the data (`name_ar` is empty), so "Delta Sugar" shows in Arabic pages and answers.
    Add it through a correction with a source.
-8. **Rehearse** the guided demo in both languages, with Dalil closed and open, on the demo machine and browser. Start
+6. **Rehearse** the guided demo in both languages, with Dalil closed and open, on the demo machine and browser. Start
    the app with the real provider (no environment variables) and check that the Gemini key and the daily budget are
    set.
 

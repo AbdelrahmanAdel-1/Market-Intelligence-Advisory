@@ -62,6 +62,9 @@ _CHANGE = (r"\b(?:change|changed|changes|move|moved|shift|shifted|drop|dropped|f
            r"|(?<!\w)(?:اتغير|تغير|تغيير|اتحرك|تحرك|نزل|طلع|اتغيرت|تغيرت)(?!\w)")
 _RANK = r"\b(?:rank|ranked|ranking|rankings|position|place|placed|sit|sits|stand|stands)\b|(?<!\w)(?:ترتيب|ترتيبها|ترتيبه|مركز|مركزها|مركزه|رتب)(?!\w)"
 _TOP = r"\b(?:top|most volatile|highest|riskiest|biggest)\b|(?<!\w)(?:اعلي|اكتر|اكثر|الاكثر)(?!\w)"
+# "Least volatile": a ranking read from the calmest company up (the same list, the other end).
+_LEAST = (r"\b(?:least|lowest|calmest|steadiest|less volatile|low volatility|lower volatility)\b"
+          r"|(?<!\w)(?:اقل|الاقل|اهدا|الاهدا)(?!\w)")
 _MODELS_CMP = (r"\b(?:compare|comparison|versus|vs|against|better|best|beat|beats|outperform)\b"
                r"|(?<!\w)(?:قارن|مقارنه|احسن|افضل|انهي|اي|بين)(?!\w)")
 _MODELS_WORD = r"\bmodels\b|\bbaseline\b|(?<!\w)(?:النماذج|نماذج|الموديلات|خط الاساس|نموذج|النموذج)(?!\w)"
@@ -90,7 +93,8 @@ moved shift shifted news headlines headline articles article latest recent new a
 add adding value difference make worth does compare comparison versus vs against better best beat beats
 outperform baseline naive four all score scores mean meaning define definition explain term stand should buy
 sell hold invest purchase good now right price target will next week forecast where under according give gave
-given riskiest biggest there here s some
+given riskiest biggest there here s some least lowest calmest steadiest less low lower want wants choose pick
+find
 """) | _words("""
 ما ماذا ايه اي انهي مين كام هو هي هم ده دي دا هذا هذه في يوم حسب النموذج نموذج موديل الموديل للنموذج بالنموذج
 شركه الشركه شركات الشركات سهم اسهم الاسهم السهم ترتيب الترتيب ترتيبها ترتيبه مركز مركزها مركزه رتب عن من علي الي
@@ -99,7 +103,7 @@ given riskiest biggest there here s some
 اخبار خبر عناوين مقالات بتساعد تساعد ساعدت فرقت بتفرق تفرق فرق تحسن بتحسن حسنت مفيده فايده افضل احسن قارن مقارنه
 بين النماذج نماذج الموديلات خط الاساس البسيط الاربعه اربعه يعني معني تعريف المقصود اشتري اشتريه اشتريها ابيع
 ابيعه ابيعها شراء استثمر هيطلع هينزل توقع السعر سعره سعرها هيبقي ولا اخر احدث جديده جديد الجديده فيه هل كده كدا
-دقه درجه
+دقه درجه اقل الاقل اهدا الاهدا هدوءا
 """)
 _PROCLITICS = ("وال", "بال", "فال", "لل", "ال", "و", "ف", "ب", "ل")
 
@@ -271,6 +275,9 @@ def read(question: str, companies: Companies, *, page_company: str | None = None
     change = re.search(_CHANGE, cue_text) is not None
     rank = re.search(_RANK, cue_text) is not None
     top = re.search(_TOP, cue_text) is not None
+    least = re.search(_LEAST, cue_text) is not None
+    if least and top:
+        return LocalReading(None, "most and least")
     news = re.search(_NEWS, cue_text) is not None
     helps = re.search(_HELP, cue_text) is not None
     models_cmp = all_models or (re.search(_MODELS_CMP, cue_text) is not None and re.search(_MODELS_WORD, cue_text) is not None
@@ -304,7 +311,7 @@ def read(question: str, companies: Companies, *, page_company: str | None = None
             intents.append("rank_change")
         elif why:
             intents.append("why_rank")
-        elif rank or top:
+        elif rank or top or least:
             intents.append("company_rank" if tickers or this_company else "ranking")
     if len(intents) != 1:
         return LocalReading(None, "no single intent" if not intents else "several intents")
@@ -356,7 +363,7 @@ def read(question: str, companies: Companies, *, page_company: str | None = None
     return LocalReading(Understood(
         intent=intent, language=lang, companies=tuple(tickers), model=model_letter, date=date, date_from=date_from,
         date_keyword=keyword, top_n=top_n, term=term if intent == "glossary" else None,
-        period=period if intent == "news" else None), "clear")
+        period=period if intent == "news" else None, order="least" if least and intent == "ranking" else None), "clear")
 
 
 # "Which company is best?" / "أحسن شركة": Dalil never chooses; the engine asks what the user means instead.
@@ -365,6 +372,11 @@ _BEST = re.compile(
     r"|\b(?:which|what)\s+(?:company|stock|share)\s+(?:is|would be)\s+(?:the\s+)?(?:best|better)\b"
     r"|(?<!\w)(?:احسن|افضل|اقوي|اجدع)\s+(?:شركه|شركات|سهم|اسهم|الشركات|الاسهم)(?!\w)"
     r"|(?<!\w)(?:شركه|سهم)\s+(?:هي\s+)?(?:الاحسن|الافضل|احسن|افضل)(?!\w)")
+
+
+def asks_least(question: str) -> bool:
+    """The question asks for the least volatile companies ("least volatile", "lowest", "الأقل تذبذبًا")."""
+    return re.search(_LEAST, normalise(question or "")) is not None
 
 
 def asks_best(question: str) -> bool:
