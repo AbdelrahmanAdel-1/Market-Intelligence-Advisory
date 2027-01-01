@@ -46,7 +46,7 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, mode
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.ticker} className="border-b border-border last:border-0 hover:bg-surface-2">
+            <tr key={r.ticker} data-evidence-row={r.ticker} className="border-b border-border last:border-0 hover:bg-surface-2">
               <td className={cn(td, "num text-[15px] font-semibold text-foreground")}>{r.rank}</td>
               <th scope="row" className={cn(td, "text-left font-normal")}>
                 {r.ticker in names ? (

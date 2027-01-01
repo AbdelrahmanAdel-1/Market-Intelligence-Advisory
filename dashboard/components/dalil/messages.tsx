@@ -7,7 +7,7 @@
  */
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Check, CloudOff, Copy, ExternalLink, HelpCircle, Info, ListOrdered, Newspaper, RotateCcw, Scale, SearchX, Timer } from "lucide-react";
+import { ArrowRight, Check, CloudOff, Copy, ExternalLink, HelpCircle, Info, ListOrdered, Loader2, Newspaper, RotateCcw, Scale, SearchX, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DalilMascot, type MascotState } from "./mascot";
 import { Visual } from "./visuals";
@@ -130,6 +130,8 @@ export function DalilMessage({
   mood,
   disabled,
   onAction,
+  onEvidence,
+  opening,
   onRetry,
   full = false,
   chosen,
@@ -143,6 +145,10 @@ export function DalilMessage({
   mood: MascotState;
   disabled: boolean;
   onAction: (a: DalilAction, label: string) => void;
+  /** A plain click on an evidence link: Dalil makes room and the page opens at the evidence. */
+  onEvidence?: (href: string) => void;
+  /** The evidence link being opened, if any (shown busy; other clicks are ignored). */
+  opening?: string | null;
   onRetry?: () => void;
 }) {
   const ar = a.language === "ar";
@@ -261,8 +267,20 @@ export function DalilMessage({
           <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
             <span className="text-muted-foreground">{ar ? "الدليل في التطبيق:" : "Evidence:"}</span>
             {a.sources.map((s) => (
-              <Link key={s.href} href={s.href} className="inline-flex min-h-8 items-center gap-1 font-medium text-link underline-offset-2 hover:underline">
-                {s.label}<ArrowRight className="size-3.5 rtl:-scale-x-100" aria-hidden />
+              <Link
+                key={s.href}
+                href={s.href}
+                aria-busy={opening === s.href || undefined}
+                onClick={(e) => {
+                  // Ctrl/Cmd/Shift-click and middle-click keep the browser's own behaviour (a new tab or window).
+                  if (!onEvidence || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  onEvidence(s.href);
+                }}
+                className="inline-flex min-h-8 items-center gap-1 font-medium text-link underline-offset-2 hover:underline aria-busy:opacity-70"
+              >
+                {s.label}
+                {opening === s.href ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> : <ArrowRight className="size-3.5 rtl:-scale-x-100" aria-hidden />}
               </Link>
             ))}
           </p>

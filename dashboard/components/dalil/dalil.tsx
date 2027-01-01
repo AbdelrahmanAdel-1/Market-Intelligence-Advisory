@@ -14,7 +14,7 @@
  * Exactly one scroll area (the messages); header and input stay fixed.
  * Progress shows only the steps the server reports as they really start (streamed), nothing invented.
  */
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, Info, Maximize2, Minimize2, SendHorizontal, Square, SquarePen, X } from "lucide-react";
@@ -51,12 +51,12 @@ const NOTICE = {
 const UI = {
   en: {
     placeholder: "Ask about rankings, news or models…", footnote: "Answers come only from this app's data", notice: "About Dalil's answers",
-    full: "Full screen", exitFull: "Exit full screen", newChat: "New chat", close: "Close Dalil", send: "Send", stop: "Stop", jump: "Jump to latest",
+    full: "Full screen", exitFull: "Exit full screen", backToChat: "Back to conversation", backToFull: "Back to full screen", opening: "Opening the page…", evidenceMissing: "That part of the page is not shown here, so nothing is highlighted.", evidenceFailed: "The page did not open. Try the link again.", newChat: "New chat", close: "Close Dalil", send: "Send", stop: "Stop", jump: "Jump to latest",
     ready: "Ready", working: "Working", unavailable: "Unavailable",
   },
   ar: {
     placeholder: "اسأل عن الترتيب أو الأخبار أو النماذج…", footnote: "الإجابات من بيانات هذا التطبيق فقط", notice: "عن إجابات دليل",
-    full: "ملء الشاشة", exitFull: "الخروج من ملء الشاشة", newChat: "محادثة جديدة", close: "أغلق دليل", send: "أرسل", stop: "أوقف", jump: "انتقل إلى الأحدث",
+    full: "ملء الشاشة", exitFull: "الخروج من ملء الشاشة", backToChat: "العودة إلى المحادثة", backToFull: "العودة إلى ملء الشاشة", opening: "جارٍ فتح الصفحة…", evidenceMissing: "هذا الجزء غير معروض في الصفحة، لذلك لم يُميَّز شيء.", evidenceFailed: "لم تُفتح الصفحة. جرّب الرابط مرة أخرى.", newChat: "محادثة جديدة", close: "أغلق دليل", send: "أرسل", stop: "أوقف", jump: "انتقل إلى الأحدث",
     ready: "جاهز", working: "يعمل", unavailable: "غير متاح",
   },
 } as const;
@@ -133,6 +133,33 @@ function useGaze(enabled: boolean) {
   return [ref, enabled ? gaze : null] as const;
 }
 
+/**
+ * The evidence on the page: a ranking row for a company on the Rankings page, else the section named in the link's
+ * #anchor, else the page heading. Nothing else is ever highlighted; if the exact item is missing, nothing is.
+ * Waits up to 6 s for streamed sections.
+ */
+async function highlight(url: URL): Promise<boolean> {
+  const company = url.searchParams.get("company");
+  const find = (): HTMLElement | null => {
+    if (url.pathname === "/risk-ranking" && company) return document.querySelector<HTMLElement>(`[data-evidence-row="${CSS.escape(company)}"]`);
+    if (url.hash) return document.getElementById(decodeURIComponent(url.hash.slice(1)));
+    return document.querySelector<HTMLElement>("main h1");
+  };
+  let el = find();
+  for (let waited = 0; !el && waited < 6000; waited += 150) {
+    await new Promise((r) => window.setTimeout(r, 150));
+    el = find();
+  }
+  if (!el) return false;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: el.tagName === "TR" ? "center" : "start", behavior: reduced ? "auto" : "smooth" });
+  if (!el.hasAttribute("tabindex") && !/^(A|BUTTON|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
+  el.setAttribute("data-evidence-highlight", "");
+  window.setTimeout(() => el.removeAttribute("data-evidence-highlight"), 2000);
+  return true;
+}
+
 /** The first word of the user's name, letters only (Latin or Arabic), for a greeting. Never sent anywhere. */
 function firstName(name: string | null): string | null {
   const w = (name ?? "").trim().split(/\s+/)[0] ?? "";
@@ -148,6 +175,14 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(false);
+  const router = useRouter();
+  // Evidence links: Dalil makes room for the page (side panel on wide screens, tucked away on phones and tablets),
+  // the page scrolls to the evidence and highlights it; Back restores Dalil as it was.
+  const [minimized, setMinimized] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [evidenceNote, setEvidenceNote] = useState<"missing" | "failed" | null>(null);
+  const [shrunk, setShrunk] = useState(false);
+  const back = useRef<{ url: string; full: boolean; fromBottom: number } | null>(null);
   const [width, setWidth] = useState(DEFAULT_W);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -281,7 +316,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
   // Esc: a chip's menu first (it handles its own), then full screen, then the panel.
   useEffect(() => {
-    if (!open) return;
+    if (!open || minimized) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.querySelector("[data-dalil-popover]")) return;
       e.preventDefault();
@@ -291,7 +326,94 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, full, tier, notice, close]);
+  }, [open, minimized, full, tier, notice, close]);
+
+  // ── evidence links ──
+  const here = () => window.location.pathname + window.location.search + window.location.hash;
+  const restore = useCallback((how: "bar" | "back") => {
+    const saved = back.current;
+    back.current = null;
+    setMinimized(false);
+    setShrunk(false);
+    setEvidenceNote(null);
+    if (saved) {
+      fromBottom.current = saved.fromBottom;
+      setFull(saved.full);
+      // Put the conversation back where it was, now and again once the 300 ms resize has settled (text reflows
+      // while the width changes).
+      const put = () => {
+        const el = log.current;
+        if (el) el.scrollTop = el.scrollHeight - el.clientHeight - saved.fromBottom;
+      };
+      window.requestAnimationFrame(put);
+      window.setTimeout(put, 340);
+    }
+    window.setTimeout(() => field.current?.focus({ preventScroll: how === "back" }), 30);
+  }, []);
+  const openEvidence = (href: string) => {
+    if (opening) return;   // repeated clicks are ignored while the page opens
+    back.current = { url: here(), full, fromBottom: fromBottom.current };
+    setEvidenceNote(null);
+    if (tier === "desktop") {
+      if (full) {
+        setFull(false);
+        setShrunk(true);
+      }
+    } else {
+      setMinimized(true);
+    }
+    const target = new URL(href, window.location.origin);
+    setOpening(href);
+    if (target.pathname + target.search === window.location.pathname + window.location.search) {
+      window.history.replaceState(window.history.state, "", href);
+      void highlight(target).then((found) => { setOpening(null); if (!found) setEvidenceNote("missing"); });
+    } else {
+      router.push(href, { scroll: false });
+    }
+  };
+  // The new page is there: find the exact evidence, scroll to it, highlight it softly for 2 s and move focus to it.
+  useEffect(() => {
+    if (!opening) return;
+    const target = new URL(opening, window.location.origin);
+    if (pathname !== target.pathname) return;
+    let live = true;
+    void highlight(target).then((found) => {
+      if (!live) return;
+      setOpening(null);
+      if (!found) setEvidenceNote("missing");
+    });
+    return () => {
+      live = false;
+    };
+  }, [opening, pathname, params]);
+  // A page that never opens (network error): stop waiting and say so.
+  useEffect(() => {
+    if (!opening) return;
+    const id = window.setTimeout(() => {
+      setOpening(null);
+      setEvidenceNote("failed");
+    }, 20_000);
+    return () => window.clearTimeout(id);
+  }, [opening]);
+  // Browser Back (or the phone's back gesture) to the page the evidence was opened from restores Dalil.
+  useEffect(() => {
+    const onPop = () => {
+      if (back.current && here() === back.current.url) restore("back");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [restore]);
+  useEffect(() => {
+    if (!evidenceNote) return;
+    const id = window.setTimeout(() => setEvidenceNote(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [evidenceNote]);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (open && minimized) root.setAttribute("data-dalil-min", "");
+    else root.removeAttribute("data-dalil-min");
+    return () => root.removeAttribute("data-dalil-min");
+  }, [open, minimized]);
 
   // Desktop side panel: push the page by the panel's width. The page needs room to stay readable: first the sidebar
   // collapses, and if the page would still be narrower than PAGE_MIN, the panel covers it instead of pushing.
@@ -333,14 +455,14 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
   // Full screen and phones: the page behind does not scroll (one scroll area: the messages).
   useEffect(() => {
-    if (!open || !isFull) return;
+    if (!open || !isFull || minimized) return;
     const root = document.documentElement;
     const before = root.style.overflow;
     root.style.overflow = "hidden";
     return () => {
       root.style.overflow = before;
     };
-  }, [open, isFull]);
+  }, [open, isFull, minimized]);
 
   // Phones: keep the input above the on-screen keyboard.
   useEffect(() => {
@@ -599,6 +721,23 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
         noteSlot,
       )}
 
+      {/* Phones and tablets, while evidence is open: a small bar back to the conversation (nothing is lost). */}
+      {open && minimized && (
+        <div data-dalil-back className="dalil-rise fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 flex justify-center px-3 pointer-events-none">
+          <div dir={uiLang === "ar" ? "rtl" : "ltr"} lang={uiLang} className={cn("pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-border bg-surface-1 py-1 ps-1 pe-1.5 shadow-lg", uiLang === "ar" && "font-arabic")}>
+            <button type="button" onClick={() => restore("bar")} className="inline-flex min-h-11 items-center gap-2 rounded-full ps-1 pe-3 text-dense font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+              <DalilMascot state={busy ? "thinking" : "idle"} size={28} />
+              {t.backToChat}
+            </button>
+            {(opening || evidenceNote) && (
+              <span role="status" className="max-w-[14rem] truncate pe-2 text-caption text-muted-foreground">
+                {opening ? t.opening : evidenceNote === "missing" ? t.evidenceMissing : t.evidenceFailed}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {open && (
         <section
           ref={panel}
@@ -608,13 +747,17 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
           aria-labelledby={`${panelId}-title`}
           data-dalil-panel
           data-size={isFull ? "full" : "side"}
+          data-minimized={minimized || undefined}
+          inert={minimized}
           onPointerMove={wake}
           onKeyDown={wake}
           className={cn(
             "dalil-panel dalil-panel-enter fixed z-50 flex flex-col overflow-hidden bg-background",
-            isFull ? "inset-0" : "inset-y-0 right-0 border-l border-border shadow-2xl xl:shadow-none",
+            isFull && tier === "mobile" ? "inset-0" : isFull ? "inset-y-0 right-0" : "inset-y-0 right-0 border-l border-border shadow-2xl xl:shadow-none",
+            minimized && "dalil-min",
           )}
-          style={isFull ? { height: tier === "mobile" ? undefined : "100dvh" } : { width: `min(${width}px, 100vw)`, height: "100dvh" }}
+          // Full screen is the full width (not inset-0), so shrinking to the side panel animates the width.
+          style={isFull ? (tier === "mobile" ? undefined : { width: "100vw", height: "100dvh" }) : { width: `min(${width}px, 100vw)`, height: "100dvh" }}
         >
           {!isFull && (
             <div
@@ -663,6 +806,22 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
             </span>
           </header>
 
+          {/* Wide screens, after evidence shrank full screen to the side panel: the way back, and what happened. */}
+          {!minimized && (shrunk || opening || evidenceNote) && !isFull && (
+            <div dir={uiLang === "ar" ? "rtl" : "ltr"} lang={uiLang} className={cn("flex flex-wrap items-center gap-2 border-b border-border bg-surface-2/60 px-3 py-1.5 text-caption", uiLang === "ar" && "font-arabic")}>
+              {(opening || evidenceNote) && (
+                <span role="status" className="min-w-0 flex-1 text-muted-foreground">
+                  {opening ? t.opening : evidenceNote === "missing" ? t.evidenceMissing : t.evidenceFailed}
+                </span>
+              )}
+              {shrunk && (
+                <button type="button" onClick={() => restore("bar")} className="ms-auto inline-flex min-h-8 items-center rounded-md px-2 font-medium text-link hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                  {t.backToFull}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="border-b border-border bg-surface-1/60 px-3 py-2">
             <div className={column}>
               <ContextChips ctx={ctx} calendar={calendar} companies={companies} onChange={setCtx} />
@@ -671,7 +830,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
           <div className="flex min-h-0 flex-1">
             <div className="relative flex min-w-0 flex-1 flex-col">
-              <div ref={log} onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) follow.current = false; }} onTouchMove={() => { follow.current = false; }} role="log" aria-label="Conversation with Dalil" aria-live="off" className="dalil-log min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div ref={log} data-dalil-log onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) follow.current = false; }} onTouchMove={() => { follow.current = false; }} role="log" aria-label="Conversation with Dalil" aria-live="off" className="dalil-log min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <div className={cn(column, "px-4 pt-4 pb-6")}>
                   {messages.length === 0 && !busy && (
                     <Welcome cards={cards} mood={shown} wide={isFull} onPick={(c) => void send({ action: c.action, shown: c.text })} />
@@ -685,6 +844,8 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
                             <UserMessage text={m.text} at={m.at} user={user} />
                           ) : (
                             <DalilMessage
+                              onEvidence={openEvidence}
+                              opening={opening}
                               answer={m.answer}
                               full={isFull}
                               at={m.at}

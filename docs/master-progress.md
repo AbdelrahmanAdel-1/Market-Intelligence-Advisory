@@ -50,6 +50,20 @@ Reread both files after any interruption and continue from the first unchecked s
   rotation, name slot, follow-ups, unclear, limits); 3 new e2e tests in dalil.spec.ts
 - [x] 2.10 checks: pytest 1,654 passed / 3 skipped; ruff, tsc, eslint clean; Playwright 88/88
 ## Part 3: evidence links
+- [x] 3.1 wide screens (1280 px+): from full screen Dalil shrinks to the side panel (width animates 300 ms) and the page
+  opens beside it; already a side panel: stays open; a "Back to full screen" control appears
+- [x] 3.2 phones and tablets: Dalil slides down (kept mounted, inert), the page shows in full, a small "Back to
+  conversation" / "العودة إلى المحادثة" bar; the page gets bottom padding so the bar covers nothing
+- [x] 3.3 same model, date, company: the links carry them; the page scrolls to the exact evidence (company row on
+  Rankings, #anchor section, else the page heading), soft 2 s highlight, focus moved to it; missing: said, nothing highlighted
+- [x] 3.4 browser Back / phone back restore the size, answer and scroll; messages, typed text, context and loading
+  answers are kept (minimising never aborts)
+- [x] 3.5 labels say where they go ("Open in Rankings", "Open why here in Explainability"); Ctrl/Cmd-click keeps the
+  browser's new tab; news stories open in a new tab; progress shown, repeated clicks ignored
+- [x] 3.6 reduced motion respected; Arabic bar and notes in Arabic
+- [x] 3.7 tests: e2e/evidence.spec.ts (12): full screen, side panel, company row, why section, Ctrl-click, slow page,
+  missing evidence, refresh, phone bar, phone Back, Arabic bar; Back/Forward
+- [x] 3.8 checks: pytest 1,654 / 3 skipped; ruff, tsc, eslint clean; Playwright 99/99
 ## Part 4: English and Arabic
 ## Part 5: design audit
 ## Part 6: bug hunt
@@ -73,3 +87,7 @@ Reread both files after any interruption and continue from the first unchecked s
 - Part 2: the user's first name never leaves the browser: the server returns a "{name}" form of greeting replies.
 
 ## Blocked / left for the user
+- Part 3, not covered: a page that fails to load during evidence navigation. Next.js then falls back to a full page
+  load, which resets Dalil's conversation (client state). Dalil shows "The page did not open" after 20 s if the
+  navigation never completes, but no browser test simulates a network failure; left for the user to decide whether
+  to keep the conversation in sessionStorage.

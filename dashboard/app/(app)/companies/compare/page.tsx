@@ -204,7 +204,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
       {bar}
       {picker}
       <div className="grid grid-cols-12 gap-6">
-        <section aria-labelledby="differences-title" className="col-span-12 rounded-lg border border-border bg-surface-1 p-5 main-md:p-6" data-tour="compare-summary">
+        <section id="differences" aria-labelledby="differences-title" className="col-span-12 scroll-mt-20 rounded-lg border border-border bg-surface-1 p-5 main-md:p-6" data-tour="compare-summary">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="differences-title" className="text-title-lg font-semibold text-foreground">The main differences</h2>
             <ModelTag model={model} size="sm" />

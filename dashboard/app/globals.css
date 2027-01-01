@@ -789,3 +789,42 @@ html[data-dalil-resizing] .dalil-panel {
   width: var(--dalil-wide);
   margin-inline-start: calc(-1 * ((var(--dalil-wide) - (min(820px, 100cqw) - 2rem)) / 2 + 2.875rem));
 }
+
+/* Dalil evidence links: the panel slides away on phones and tablets while the evidence page is read; the evidence
+   itself gets a soft 2 s highlight. */
+.dalil-panel {
+  transition-duration: 300ms;
+}
+.dalil-panel.dalil-min {
+  transform: translateY(100%);
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 300ms ease, opacity 300ms ease, visibility 0s linear 300ms;
+}
+html[data-dalil-min] main#main {
+  padding-bottom: 5rem;
+}
+[data-evidence-highlight] {
+  outline: 2px solid color-mix(in oklab, var(--primary) 70%, transparent);
+  outline-offset: 3px;
+  animation: evidence-glow 2s ease-out both;
+}
+tr[data-evidence-highlight] > * {
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+}
+@keyframes evidence-glow {
+  0% {
+    box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 28%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-evidence-highlight] {
+    animation: none;
+  }
+  .dalil-panel.dalil-min {
+    transition: none !important;
+  }
+}

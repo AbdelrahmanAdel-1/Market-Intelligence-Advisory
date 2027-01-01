@@ -103,8 +103,8 @@ test.describe("Dalil", () => {
     await expect(answer.getByRole("list", { name: "What I understood" })).toBeVisible();
     await expect(answer).toContainText("Historical study, Aug 2021 to Jul 2022.");
     await expect(answer).toContainText("Model C is early research.");
-    const evidence = answer.getByRole("link", { name: "Risk ranking" });
-    await expect(evidence).toHaveAttribute("href", "/risk-ranking?model=analysis&date=2022-05-26");
+    const evidence = answer.getByRole("link", { name: "Open in Rankings" });
+    await expect(evidence).toHaveAttribute("href", "/risk-ranking?model=analysis&date=2022-05-26#risk-day");
 
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
@@ -128,7 +128,7 @@ test.describe("Dalil", () => {
     for (const b of await earlier.getByRole("button").all()) await expect(b).toBeDisabled();
     await expect(why.getByRole("list", { name: "Related questions" }).getByRole("button").first()).toBeVisible();
     await expect(why).toContainText("This explains why the model gave this rank, not why the real stock moved.");
-    await expect(why.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /\/explainability\?model=analysis&date=2022-05-26&company=[A-Z]+#why/);
+    await expect(why.getByRole("link", { name: "Open why here in Explainability" })).toHaveAttribute("href", /\/explainability\?model=analysis&date=2022-05-26&company=[A-Z]+#why/);
 
     await panel.getByRole("button", { name: "New chat" }).click();
     await panel.getByRole("textbox").fill("ما أعلى 3 شركات في التذبذب المتوقع؟");
@@ -182,7 +182,7 @@ test.describe("Dalil", () => {
     await panel.getByRole("textbox").press("Enter");
     const a = panel.locator("article").last();
     await expect(a).toContainText(/^.*Hi E2E! On the unseen test days/);
-    await expect(a.getByRole("link", { name: "Model comparison" })).toBeVisible();
+    await expect(a.getByRole("link", { name: "Open in Model comparison" })).toBeVisible();
   });
 
   test("follow-ups use the last answer: and model B? / why?", async ({ page }) => {
@@ -275,7 +275,8 @@ test.describe("Dalil", () => {
     await panel.getByRole("textbox").fill("draft");
     await panel.getByRole("button", { name: "Full screen" }).click();
     await expect(panel.getByRole("button", { name: "Exit full screen" })).toBeVisible();
-    expect((await panel.boundingBox())!.width).toBeGreaterThan(1400);
+    // The width animates for 300 ms (so evidence links can shrink it smoothly); wait for it to settle.
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(1400);
     await expect(panel.locator("article")).toHaveCount(1);
     await expect(panel.getByRole("textbox")).toHaveValue("draft");
     await page.keyboard.press("Escape");
@@ -364,7 +365,7 @@ test.describe("Dalil", () => {
     await page.keyboard.press("Enter");
     const answer = panel.locator("article").first();
     await expect(answer).toContainText("This explains why the model gave this rank, not why the real stock moved.");
-    await expect(answer.getByRole("link", { name: "Explainability: why here" })).toHaveAttribute("href", /model=analysis&date=2022-05-26&company=ABUK/);
+    await expect(answer.getByRole("link", { name: "Open why here in Explainability" })).toHaveAttribute("href", /model=analysis&date=2022-05-26&company=ABUK/);
     await expect(panel.getByLabel("Ask Dalil about the data in this app")).toHaveValue("");   // the box is cleared once sent
     const related = answer.getByRole("list", { name: "Related questions" });
     await expect(related).toContainText("Why did its rank change?");

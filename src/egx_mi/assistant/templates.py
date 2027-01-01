@@ -358,7 +358,7 @@ def ranking(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
          "value": r.daily_volatility} for r in rows]}
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, {"head": head, "rows": body},
                   notes=_notes(q, NOT_ADVICE), visual=visual,
-                  sources=[Source(t(lang, "Risk ranking", "ترتيب المخاطر"), href("/risk-ranking", q.model, day.date))],
+                  sources=[Source(t(lang, "Open in Rankings", "افتح في الترتيب"), href("/risk-ranking", q.model, day.date, anchor="risk-day"))],
                   buttons=[_btn(lang, f"Why is {top} first?", f"لماذا {top} في المركز الأول؟",
                                 _act(q, "why_rank", companies=[top])),
                            _btn(lang, "Predicted vs actual", "المتوقع مقابل الفعلي", _act(q, "predicted_vs_actual",
@@ -385,8 +385,8 @@ def company_rank(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
     else:
         extra.insert(0, OUTCOME_UNKNOWN)
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, notes=_notes(q, *extra),
-                  sources=[Source(t(lang, "Risk ranking", "ترتيب المخاطر"),
-                                  href("/risk-ranking", q.model, day.date, ticker))],
+                  sources=[Source(t(lang, "Open in Rankings", "افتح في الترتيب"),
+                                  href("/risk-ranking", q.model, day.date, ticker, anchor="risk-day"))],
                   buttons=[_btn(lang, f"Why is {ticker} ranked here?", f"لماذا هذا ترتيب {ticker}؟",
                                 _act(q, "why_rank")),
                            _btn(lang, "Why did its rank change?", "لماذا تغيّر ترتيبها؟", _act(q, "rank_change"))],
@@ -435,7 +435,7 @@ def why_rank(q: Query, w: D.Why, f: Fmt, companies: Companies) -> Answer:
                   visual=visual,
                   notes=_notes(q, WHY_NOTE, {"en": "Points: 100 points is the full width of the volatility score scale.",
                                              "ar": "النقاط: 100 نقطة هي العرض الكامل لمقياس درجة التذبذب."}),
-                  sources=[Source(t(lang, "Explainability: why here", "قابلية التفسير: لماذا هذا الترتيب"),
+                  sources=[Source(t(lang, "Open why here in Explainability", "افتح سبب الترتيب في التفسير"),
                                   href("/explainability", q.model, w.date, ticker, anchor="why"))],
                   buttons=[_btn(lang, "Why did its rank change?", "لماذا تغيّر ترتيبها؟", _act(q, "rank_change")),
                            _btn(lang, f"{ticker} summary", f"ملخص {ticker}", _act(q, "company_summary"))],
@@ -506,7 +506,7 @@ def rank_change(q: Query, c: D.RankChange, f: Fmt, companies: Companies) -> Answ
               "moved_label": where, "bars": bars}
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, notes=_notes(q, extra),
                   visual=visual,
-                  sources=[Source(t(lang, "Explainability: rank change", "قابلية التفسير: تغير الترتيب"),
+                  sources=[Source(t(lang, "Open the rank change in Explainability", "افتح تغير الترتيب في التفسير"),
                                   href("/explainability", q.model, c.date_to, ticker,
                                        {"from": c.date_from.isoformat()}, "change"))],
                   buttons=[_btn(lang, f"Why is {ticker} ranked here?", f"لماذا هذا ترتيب {ticker}؟",
@@ -517,8 +517,9 @@ def rank_change(q: Query, c: D.RankChange, f: Fmt, companies: Companies) -> Answ
 
 def predicted_vs_actual(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
     lang = q.language
-    src = [Source(t(lang, "Risk ranking", "ترتيب المخاطر"),
-                  href("/risk-ranking", q.model, day.date, q.companies[0].ticker if q.companies else None))]
+    src = [Source(t(lang, "Open in Rankings", "افتح في الترتيب"),
+                  href("/risk-ranking", q.model, day.date, q.companies[0].ticker if q.companies else None,
+                                anchor="risk-day"))]
     buttons = [_btn(lang, "Show the ranking", "اعرض الترتيب", _act(q, "ranking", companies=[])),
                _btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models", model=None, date=None,
                                                                     companies=[]))]
@@ -597,8 +598,8 @@ def compare_companies(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Ans
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), table={"head": head, "rows": body},
                   visual=visual,
                   notes=_notes(q, *([] if known else [OUTCOME_UNKNOWN]), NOT_ADVICE),
-                  sources=[Source(t(lang, "Compare companies", "مقارنة الشركات"),
-                                  href("/companies/compare", q.model, day.date, rows[0].ticker, {"companies": tickers}))],
+                  sources=[Source(t(lang, "Open in Compare companies", "افتح في مقارنة الشركات"),
+                                  href("/companies/compare", q.model, day.date, rows[0].ticker, {"companies": tickers}, "differences"))],
                   buttons=[_btn(lang, f"Why is {first.ticker} ranked here?", f"لماذا هذا ترتيب {first.ticker}؟",
                                 _act(q, "why_rank", companies=[first.ticker])),
                            _btn(lang, "Show the full ranking", "اعرض الترتيب كاملًا", _act(q, "ranking", companies=[]))],
@@ -639,8 +640,8 @@ def compare_models(q: Query, unseen: D.ModelScores, dev: D.ModelScores, f: Fmt, 
                    "display": f.num(unseen.random, 2)}}
     return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows}, visual=visual,
                   notes=[UNSEEN_NOTE[lang], STUDY[lang]] + ([PART_SKIPPED[q.unsupported_part][lang]] if q.unsupported_part else []),
-                  sources=[Source(t(lang, "Model comparison", "مقارنة النماذج"), href("/model-comparison")),
-                           Source(t(lang, "Overview", "نظرة عامة"), href("/", anchor="does-news-help"))],
+                  sources=[Source(t(lang, "Open in Model comparison", "افتح في مقارنة النماذج"), href("/model-comparison", anchor="all-models")),
+                           Source(t(lang, "Open in Overview", "افتح في النظرة العامة"), href("/", anchor="does-news-help"))],
                   buttons=[_btn(lang, "Does news help?", "هل تساعد الأخبار؟", _act(q, "news_help", model=None, date=None, companies=[])),
                            _btn(lang, "What is the top-3 score?", "ما درجة أعلى 3؟",
                                 _act(q, "glossary", model=None, date=None, companies=[], term="ndcg3"))],
@@ -675,9 +676,9 @@ def news_help(q: Query, h: D.NewsHelp, f: Fmt, companies: Companies) -> Answer:
     return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows}, visual=visual,
                   notes=[UNSEEN_NOTE[lang], t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي."),
                          STUDY[lang]] + ([PART_SKIPPED[q.unsupported_part][lang]] if q.unsupported_part else []),
-                  sources=[Source(t(lang, "Overview: does news help?", "نظرة عامة: هل تساعد الأخبار؟"),
+                  sources=[Source(t(lang, "Open \"Does news help?\" in Overview", "افتح \"هل تساعد الأخبار؟\" في النظرة العامة"),
                                   href("/", anchor="does-news-help")),
-                           Source(t(lang, "Model comparison", "مقارنة النماذج"), href("/model-comparison"))],
+                           Source(t(lang, "Open in Model comparison", "افتح في مقارنة النماذج"), href("/model-comparison", anchor="all-models"))],
                   buttons=[_btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models", model=None, date=None, companies=[])),
                            _btn(lang, "What is the unseen test?", "ما الاختبار غير المرئي؟",
                                 _act(q, "glossary", model=None, date=None, companies=[], term="unseen_test"))],
@@ -712,8 +713,8 @@ def company_summary(q: Query, c: D.CompanyFacts, day: D.Day, f: Fmt, companies: 
         points.append(t(lang, f"Daily volatility over the last 20 sessions: ±{f.pct(r.daily_volatility)}.",
                         f"التذبذب اليومي خلال آخر 20 جلسة: ±{f.pct(r.daily_volatility)}."))
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, notes=_notes(q, NOT_ADVICE),
-                  sources=[Source(t(lang, f"{ticker} company page", f"صفحة {ticker}"), href(f"/companies/{ticker}")),
-                           Source(t(lang, "Risk ranking", "ترتيب المخاطر"), href("/risk-ranking", q.model, day.date, ticker))],
+                  sources=[Source(t(lang, f"Open the {ticker} company page", f"افتح صفحة {ticker}"), href(f"/companies/{ticker}")),
+                           Source(t(lang, "Open in Rankings", "افتح في الترتيب"), href("/risk-ranking", q.model, day.date, ticker, anchor="risk-day"))],
                   buttons=[_btn(lang, f"Why is {ticker} ranked here?", f"لماذا هذا ترتيب {ticker}؟", _act(q, "why_rank")),
                            _btn(lang, f"News for {ticker}", f"أخبار {ticker}",
                                 _act(q, "news", model=None, date=None))],
@@ -735,7 +736,7 @@ def news(q: Query, n: D.NewsList, f: Fmt, companies: Companies) -> Answer:
         extra["from"] = n.date_from.isoformat()
     if n.date_to:
         extra["to"] = n.date_to.isoformat()
-    src = [Source(t(lang, "News", "الأخبار"), href("/news", extra=extra))]
+    src = [Source(t(lang, "Open in News articles", "افتح في مقالات الأخبار"), href("/news", extra=extra, anchor="feed"))]
     if n.total == 0 or not n.items:
         text = t(lang, f"No stored articles{' about ' + who if who else ''}{when}.",
                  f"لا توجد مقالات مخزنة{' عن ' + who if who else ''}{when}.")
@@ -767,7 +768,7 @@ def available_data(q: Query, a: D.Available, f: Fmt, companies: Companies) -> An
     rows = [[model_name(lang, m.model), f.int(m.days), f.date(m.first), f.date(m.last)] for m in a.models]
     return Answer("answer", lang, q.intent, text, [], [], {"head": head, "rows": rows},
                   notes=[t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي."), STUDY[lang]],
-                  sources=[Source(t(lang, "Data universe", "نطاق البيانات"), href("/data-universe"))],
+                  sources=[Source(t(lang, "Open in Data", "افتح في البيانات"), href("/data-universe", anchor="database"))],
                   buttons=[_btn(lang, "Latest ranking (model A)", "أحدث ترتيب (النموذج A)",
                                 {**_act(q, "ranking"), "model": "A", "date": a.models[0].last.isoformat(), "companies": []}),
                            _btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models"))],
@@ -781,7 +782,7 @@ def glossary(q: Query, f: Fmt, latest: dt.date) -> Answer:
     name_en, name_ar, mean_en, mean_ar, page = TERMS[q.term]
     text = t(lang, f"{name_en}: {mean_en}", f"{name_ar}: {mean_ar}")
     return Answer("answer", lang, q.intent, text, [t(lang, name_en, name_ar)], notes=[STUDY[lang]],
-                  sources=[Source(t(lang, "Where it is used", "أين يُستخدم"), href(page))],
+                  sources=[Source(t(lang, "Open where it is used", "افتح مكان استخدامه"), href(page))],
                   buttons=[_btn(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟", _act(q, "capabilities")),
                            _btn(lang, "Latest ranking (model A)", "أحدث ترتيب (النموذج A)",
                                 {**_act(q, "ranking"), "model": "A", "date": latest.isoformat(), "companies": []})],
@@ -811,7 +812,7 @@ def capabilities(q: Query, latest: dt.date) -> Answer:
                   notes=[t(lang, "I don't give buy or sell advice, predict prices, search the web or change data.",
                            "لا أقدم نصائح بالشراء أو البيع، ولا أتوقع الأسعار، ولا أبحث في الإنترنت، ولا أغير البيانات."),
                          STUDY[lang]],
-                  sources=[Source(t(lang, "Overview", "نظرة عامة"), href("/"))],
+                  sources=[Source(t(lang, "Open in Overview", "افتح في النظرة العامة"), href("/"))],
                   buttons=[_btn(lang, "Latest ranking (model A)", "أحدث ترتيب (النموذج A)",
                                 {**_act(q, "ranking"), "model": "A", "date": latest.isoformat(), "companies": []}),
                            _btn(lang, "Does news help?", "هل تساعد الأخبار؟", _act(q, "news_help"))])
@@ -893,7 +894,7 @@ def clarify(c: Clarify, f: Fmt, study: tuple[dt.date, dt.date]) -> Answer:
                                                "Companies page.",
                                          f"يغطي التطبيق {n} شركة في هذا النموذج الأولي؛ اختر واحدة من صفحة الشركات.")
         return Answer("not_found", lang, "clarification_needed", text,
-                      sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))],
+                      sources=[Source(t(lang, "Open the Companies page", "افتح صفحة الشركات"), href("/companies"))],
                       buttons=[see_companies(lang, f, (c.detail or {}).get("total", 15))])
     elif c.reason == "best_company":
         text = t(lang, "I can't say which company is best: Dalil ranks companies by expected volatility (how much their "
@@ -1103,7 +1104,7 @@ def with_dropped(a: Answer, f: Fmt, sentences: list[str], total: int | None) -> 
 def outside_only(lang: str, f: Fmt, tickers: list[str], total: int, intent: str) -> Answer:
     """Every company asked about is outside the prototype: say so, offer the list, never answer about another one."""
     text = outside_sentence(lang, f, tickers, total)
-    return Answer("not_found", lang, intent, text, sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))],
+    return Answer("not_found", lang, intent, text, sources=[Source(t(lang, "Open the Companies page", "افتح صفحة الشركات"), href("/companies"))],
                   buttons=[see_companies(lang, f, total),
                            Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"),
                                   {"intent": "capabilities", "language": lang})])
@@ -1117,7 +1118,7 @@ def company_list(q: Query, companies: Companies, f: Fmt) -> Answer:
              f"يغطي هذا النموذج الأولي {f.int(len(refs))} شركة:")
     points = [f"{c.ticker} · {(c.name_ar or c.name_en) if lang == 'ar' else c.name_en}" for c in refs]
     return Answer("answer", lang, q.intent, text, [], points, notes=[STUDY[lang]],
-                  sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))],
+                  sources=[Source(t(lang, "Open the Companies page", "افتح صفحة الشركات"), href("/companies"))],
                   buttons=[_btn(lang, "Compare two companies", "قارن بين شركتين", _act(q, "compare_companies")),
                            _btn(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟", _act(q, "capabilities"))],
                   mascot="happy")
