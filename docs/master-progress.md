@@ -151,7 +151,16 @@ Reread both files after any interruption and continue from the first unchecked s
   setting, works over HTTPS); WebKit and the iPhone-size Arabic run use the dev server on the same port instead.
 - Incident: the compose change made start_app.ps1 recreate egx-postgres; the first start failed on the port, a manual
   `docker start` fixed it; all data present (counts checked).
+- Round 2 (fresh reviewer agent): all 9 round-1 fixes verified; 0 critical, 0 major, 5 minor + 3 wording, all
+  reproduced and fixed with tests R2-1..R2-5. Stop rule met after 2 rounds. Random clicks: 15 min, 178 actions, 0 errors.
 ## Part 7: final check
+- [x] pytest 1,671 passed / 3 skipped; CI ruff rules clean; tsc, lint clean; Chrome 141/141, 3 runs on the final build
+  141/140/141 (the unstable evidence test: race in the test, fixed, 5/5); Firefox 33/34, WebKit 33/34 (dev server),
+  phone Arabic 5/5 (Chromium) and 4/5 (WebKit dev, dev badge over "Finish")
+- [x] Dalil local evaluation 24/24 and 17/17 (first unseen run 16); real provider: 25 requests in total
+- [x] demo in both languages, Dalil closed (the tour) and open, normal settings: D:/MIA-screenshots/demo/
+- [x] research values unchanged (below); README, docs/next-steps.md, docs/master-report.md
+- [x] app left running with the normal settings (no environment variables; .env has DALIL_PROVIDER=decision)
 
 ## Decisions (for review)
 - Part 6: the auth session cookie stays Secure in production builds. Safari (WebKit) therefore cannot sign in to the
@@ -215,3 +224,13 @@ Reread both files after any interruption and continue from the first unchecked s
 - Part 4: full translation of the deeper page bodies (about 1,000 strings) and of API-supplied notes is not done; the
   translated surfaces are listed in 4.2. Arabic mode is usable for the shell, the demo path headers, Settings, sign-in
   and Dalil, but mixes English on inner pages.
+
+## Research values unchanged (checked 2027-01-01, Part 7)
+- git: no change since 7d8a83d (task start) under src/egx_mi/{models,features,nlp,ingestion,evaluation},
+  database/migrations, config, qlib_workflows or data.
+- Database: every model run predates the task (latest 2026-12-31 17:48 UTC; task start 2027-01-01 12:30 UTC);
+  `predictions` has had 0 row updates (pg_stat_user_tables). Only auth tables (user, account, session) were written
+  (throwaway e2e accounts). Prediction fingerprints (md5 over company, day, score, rank), for later comparison:
+  A run 5: 62f5b93ad041464c6bc162cc17ad8932 (2,745 rows) · B run 19: d5dc6500e322385705b65c1e294f0e8f (2,115) ·
+  C run 24: 804b09f3e837eadca87f88adf9059877 (2,115) · D run 25: c0b694e3d46c77680a11a2a3d4bfcec5 (2,115) ·
+  simple rule run 28: 823feaa0ee5e894b25df13081990d333 (2,115).

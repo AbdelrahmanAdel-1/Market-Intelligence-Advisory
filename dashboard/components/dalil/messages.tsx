@@ -87,7 +87,7 @@ export function UserMessage({ text, at, user }: { text: string; at: number; user
   return (
     <div dir={ar ? "rtl" : "ltr"} className="dalil-rise flex items-end justify-end gap-2">
       <div className="flex max-w-[82%] flex-col items-end">
-        <p lang={ar ? "ar" : "en"} className={cn("rounded-2xl rounded-ee-md bg-primary-hover px-3.5 py-2 text-dense whitespace-pre-wrap text-primary-foreground shadow-sm", ar && "font-arabic")}>
+        <p lang={ar ? "ar" : "en"} className={cn("rounded-2xl rounded-ee-md bg-primary-hover px-3.5 py-2 text-dense whitespace-pre-wrap [overflow-wrap:anywhere] text-primary-foreground shadow-sm", ar && "font-arabic")}>
           <span className="sr-only">{ar ? "أنت: " : "You: "}</span>{text}
         </p>
         <time className="num mt-1 text-[11px] text-muted-foreground" dateTime={new Date(at).toISOString()}>{timeOf(at, ar ? "ar" : "en")}</time>

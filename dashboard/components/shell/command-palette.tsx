@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Grid3x3, Search, Star } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -21,7 +21,20 @@ export interface PaletteCompany {
 }
 
 export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  // Focus goes back where it was when the palette closes (Esc, a choice, or Ctrl+K again): bug hunt round 2.
+  const opener = useRef<HTMLElement | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const setOpen = (next: boolean | ((o: boolean) => boolean)) =>
+    setOpenState((o) => {
+      const v = typeof next === "function" ? next(o) : next;
+      if (v && !o) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (!v && o) {
+        const back = opener.current && opener.current.isConnected && opener.current !== document.body ? opener.current : trigger.current;
+        window.setTimeout(() => back?.focus(), 0);
+      }
+      return v;
+    });
   const [query, setQuery] = useState("");
   const router = useRouter();
   const { lists, setLists } = useWatchlists();
@@ -47,6 +60,7 @@ export function CommandPalette({ companies }: { companies: PaletteCompany[] }) {
   return (
     <>
       <button
+        ref={trigger}
         type="button"
         onClick={() => setOpen(true)}
         className="flex h-8 w-full min-w-9 max-w-[280px] items-center gap-2 rounded-lg border border-border bg-surface-1 px-2.5 text-[13px] text-muted-foreground hover:border-border-strong hover:text-foreground"

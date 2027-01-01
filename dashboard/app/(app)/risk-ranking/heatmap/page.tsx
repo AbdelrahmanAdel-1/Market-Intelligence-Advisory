@@ -30,8 +30,8 @@ const VIEWS: Record<HeatView, { label: string; follows: boolean; unit: HeatUnit;
     invert: false,
     get how() {
       return bi(
-        "What happened: the standard deviation of the company's daily returns in that EGX week (Sunday to Thursday), from at least 3 returns. The same for every model.",
-        "ما حدث فعلًا: الانحراف المعياري للعوائد اليومية للشركة في ذلك الأسبوع من أسابيع البورصة (من الأحد إلى الخميس)، من 3 عوائد على الأقل. هو نفسه لكل النماذج.",
+        "What happened: the standard deviation of the company's daily returns in that EGX week (Sunday to Thursday), from at least 3 returns.",
+        "ما حدث فعلًا: الانحراف المعياري للعوائد اليومية للشركة في ذلك الأسبوع من أسابيع البورصة (من الأحد إلى الخميس)، من 3 عوائد على الأقل.",
       );
     },
   },

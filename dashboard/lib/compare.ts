@@ -25,6 +25,17 @@ export function parseCompanies(raw: string | string[] | undefined, known: string
   return out;
 }
 
+/** What ?companies= asked for but the page does not show, so it can say so (bug hunt round 2): tickers that are
+ * not among the 15, and companies past the limit of 3. */
+export function droppedCompanies(raw: string | string[] | undefined, kept: string[], known: string[]): { unknown: string[]; extra: string[] } {
+  const value = Array.isArray(raw) ? raw.join(",") : (raw ?? "");
+  const asked = [...new Set(value.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean))].slice(0, 20);
+  return {
+    unknown: asked.filter((t) => !known.includes(t)).map((t) => t.replace(/[^A-Z0-9.]/g, "").slice(0, 12)).filter(Boolean),
+    extra: asked.filter((t) => known.includes(t) && !kept.includes(t)),
+  };
+}
+
 const list = (items: string[]) => listOf(items);
 const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 

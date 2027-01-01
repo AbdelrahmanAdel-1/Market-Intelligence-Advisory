@@ -146,7 +146,7 @@ Each round's screenshots were read by eye, in both languages and themes. What th
 | Arabic pages: most page bodies in English (Part 4 incomplete) | major | fixed (Part 4, 0431653) |
 | Heatmap colour legend reversed in Arabic while the grid runs left to right | minor | fixed (round 4) |
 | Quality checks, Arabic: "fixed by" line left in English (API text reworded before lookup) | minor | fixed (round 4) |
-| Data page, Arabic: the review column headers wrap to 3–4 lines at 1440 px (longer month names) | minor | open: readable, fix later with short month names |
+| Data page, Arabic: the review column headers wrap to 3–4 lines at 1440 px (longer month names) | minor | fixed (Part 6): two lines of short month names, full name in a tooltip; checked at 1400, 1024 and 390 px |
 | Full-page screenshots show the footer mid-page | none | screenshot artefact of a fixed element, not on screen |
 
 Signs and digits in Arabic were checked by measuring positions in the page, not by eye: an earlier eye check misread

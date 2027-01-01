@@ -480,8 +480,8 @@
     "none": "لا أخبار حديثة",
     "noArticles": "لا مقالات",
     "toneTitle": "متوسط نبرة الأخبار {value} (من −1 كلها سلبية إلى +1 كلها إيجابية)",
-    "articlesLabel": "{ticker}: {count, plural, zero {# مقال} one {# مقال} two {# مقال} few {# مقالات} many {# مقالًا} other {# مقال}} في آخر 5 أيام تداول، افتح ملف الأخبار",
-    "articles": "{count, plural, zero {# مقال} one {# مقال} two {# مقال} few {# مقالات} many {# مقالًا} other {# مقال}}",
+    "articlesLabel": "{ticker}: {count, plural, zero {# مقالة} one {# مقالة} two {# مقالتان} few {# مقالات} many {# مقالة} other {# مقالة}} في آخر 5 أيام تداول، افتح ملف الأخبار",
+    "articles": "{count, plural, zero {# مقالة} one {# مقالة} two {# مقالتان} few {# مقالات} many {# مقالة} other {# مقالة}}",
     "risk": "إشارة خطر"
   },
   "rankings": {

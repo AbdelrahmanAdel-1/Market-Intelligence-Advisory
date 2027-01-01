@@ -16,6 +16,7 @@ import { date, int } from "@/lib/format";
 import { arN, bi } from "@/lib/bi";
 import { byLocale } from "@/lib/by-locale";
 import { SOURCE_AR } from "@/i18n/data-ar";
+import { redirect } from "next/navigation";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("pages"))("articles.title") };
@@ -79,6 +80,8 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
     .map((t) => ({ ticker: t, name: names[t] ?? t, ar: info.get(t)?.nameAr ?? null, count: feed.facets.companies[t] ?? 0 }))
     .sort((a, b) => b.count - a.count || a.ticker.localeCompare(b.ticker));
   const pages = Math.max(1, Math.ceil(feed.total / PAGE_SIZE));
+  // A page past the end (an old link, ?page=9999) opens the last page instead of an empty one (bug hunt round 2).
+  if (feed.total > 0 && page > pages) redirect(hrefWith("/news", params, { page: String(pages) }));
   const allPass = quality.ok && !quality.data.decisions.REVIEW && !quality.data.decisions.REJECT;
 
   const drop = (key: keyof FeedFilterValues) => {
@@ -116,7 +119,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
       <Panel
         id="feed"
-        title={bi(`${int(feed.total)} ${feed.total === 1 ? "article" : "articles"}`, arN(feed.total, "مقال", "مقالات"))}
+        title={bi(`${int(feed.total)} ${feed.total === 1 ? "article" : "articles"}`, arN(feed.total, "مقالة", "مقالات", "مقالتان"))}
         description={bi(`Newest first.${allPass ? " Every article passed the quality checks." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`, `الأحدث أولًا.${allPass ? " اجتاز كل مقال فحوصات الجودة." : feed.facets.held ? ` ${arN(feed.facets.held, "مقال معلَّق", "مقالات معلَّقة")} للمراجعة؛ ويوضح كل منها السبب.` : ""}`)}
         provenance={result.provenance}
         footnote={

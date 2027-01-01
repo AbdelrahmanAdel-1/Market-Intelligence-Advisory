@@ -178,7 +178,8 @@ function NewRule({ lists, onCreate }: { lists: Watchlist[]; onCreate: (rule: Ale
   const K = KINDS[kind];
   const needsValue = K.min != null;
   const value = Number(threshold);
-  const valid = !needsValue || (Number.isFinite(value) && value >= K.min! && value <= K.max!);
+  // Our own check decides (noValidate): the browser's step message would be English in Arabic mode (bug hunt round 2).
+  const valid = !needsValue || (Number.isFinite(value) && value >= K.min! && value <= K.max! && (kind !== "rank-move" || Number.isInteger(value)));
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -187,7 +188,7 @@ function NewRule({ lists, onCreate }: { lists: Watchlist[]; onCreate: (rule: Ale
   };
 
   return (
-    <form onSubmit={submit} aria-labelledby="new-rule-title" className="rounded-lg border border-border bg-surface-1 p-5">
+    <form onSubmit={submit} noValidate aria-labelledby="new-rule-title" className="rounded-lg border border-border bg-surface-1 p-5">
       <h2 id="new-rule-title" className="text-[15px] leading-6 font-semibold text-foreground">{bi("New rule", "قاعدة جديدة")}</h2>
       <div className="mt-4 grid gap-4">
         <div className="grid gap-1.5">

@@ -3,7 +3,6 @@ import json
 
 import pytest
 
-from egx_mi.assistant import data as D
 from egx_mi.assistant import smalltalk as S
 from egx_mi.assistant.engine import Engine
 from egx_mi.assistant.provider import FakeProvider

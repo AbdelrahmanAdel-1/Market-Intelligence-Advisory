@@ -15,13 +15,13 @@ import { EmptyState, PanelSkeleton } from "@/components/data/states";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
 import { getModelHistory, getPocDaily, getRiskDay, getRiskExplanation, getWeeklyVolatility, listPocCompanies } from "@/lib/data";
 import type { RiskExplanation } from "@/lib/data";
-import { COMPANY_STYLE, parseCompanies, summarise } from "@/lib/compare";
+import { COMPANY_STYLE, MAX_COMPARE, droppedCompanies, parseCompanies, summarise } from "@/lib/compare";
 import { CONTEXT_KEYS, one } from "@/lib/context";
 import { DASH, date as fmtDate, num, pct } from "@/lib/format";
 import { MODEL_PARAM, MODELS } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 import { cn } from "@/lib/utils";
-import { arN, bi } from "@/lib/bi";
+import { arN, bi, listOf } from "@/lib/bi";
 import { GROUP_AR } from "@/i18n/data-ar";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -77,6 +77,13 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   let tickers = parseCompanies(params.companies, known);
   if (!tickers.length && ctx.company && known.includes(ctx.company)) tickers = [ctx.company];
   const name = new Map(options.map((o) => [o.ticker, o.name]));
+  const dropped = droppedCompanies(params.companies, tickers, known);
+  const droppedNote = [
+    dropped.extra.length > 0 && bi(`${listOf(dropped.extra)} left out: up to ${MAX_COMPARE} companies can be compared at once.`,
+      `تُركت ${listOf(dropped.extra)}: يمكن مقارنة ${MAX_COMPARE} شركات على الأكثر في المرة الواحدة.`),
+    dropped.unknown.length > 0 && bi(`${listOf(dropped.unknown)} ${dropped.unknown.length === 1 ? "is" : "are"} not among the 15 companies in this prototype.`,
+      `${listOf(dropped.unknown)} ليست ضمن الشركات الـ15 في هذا النموذج الأولي.`),
+  ].filter(Boolean) as string[];
 
   const bar = (
     <ContextBar ctx={ctx} path="/companies/compare" params={params} />
@@ -84,6 +91,9 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const picker = (
     <div className="mb-6">
       <CompanyPicker selected={tickers} options={options} />
+      {droppedNote.length > 0 && (
+        <p role="note" data-compare-dropped className="mt-2 text-dense text-text-2">{droppedNote.join(" ")}</p>
+      )}
     </div>
   );
 

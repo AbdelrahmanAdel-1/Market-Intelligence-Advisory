@@ -102,3 +102,47 @@ test("B7: in Arabic, chart axis numbers stay beside the plot, not over the bars"
     expect(overlap, `chart ${i}: axis numbers overlap the plot by ${overlap}px`).toBeLessThanOrEqual(2);
   }
 });
+
+// ── round 2 (docs/bug-hunt.md) ────────────────────────────────────────────────────────────────────────────────
+test("R2-1: a very long word in Dalil wraps instead of scrolling the chat sideways", async ({ page }) => {
+  await page.route("**/api/dalil", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ answer: { status: "refused", language: "en", intent: "unsupported", text: "I can only answer questions about the stocks in this app.", understood: [], points: [], table: null, stories: [], notes: [], sources: [], mascot: "idle", buttons: [] }, query: null }) }));
+  await open(page, "/risk-ranking");
+  await page.getByRole("button", { name: "Open Dalil" }).click();
+  const panel = page.getByRole("dialog", { name: /Dalil/ });
+  await panel.getByRole("textbox").fill("x".repeat(250));
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.locator("article").first()).toBeVisible();
+  const log = panel.getByRole("log");
+  const over = await log.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(over).toBeLessThanOrEqual(1);
+});
+
+test("R2-2: closing the search palette with Esc gives focus back", async ({ page }) => {
+  await open(page, "/");
+  const trigger = page.getByRole("button", { name: /Search/ }).first();
+  await trigger.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
+test("R2-3: the compare page names companies it leaves out", async ({ page }) => {
+  await open(page, "/companies/compare?companies=ABUK,COMI,SUGR,ETEL,ZZZZ");
+  const note = page.locator("[data-compare-dropped]");
+  await expect(note).toContainText("ETEL left out: up to 3 companies");
+  await expect(note).toContainText("ZZZZ is not among the 15 companies");
+});
+
+test("R2-4: a news page past the end opens the last page", async ({ page }) => {
+  await open(page, "/news?page=9999");
+  await expect(page).toHaveURL(/page=\d{1,3}(&|$)/);
+  await expect(page.getByText("No more results")).toHaveCount(0);
+});
+
+test("R2-5: an alert threshold that is not a whole number gets our message, in Arabic too", async ({ page }) => {
+  await arabic(page);
+  await open(page, "/alerts");
+  await page.locator("#rule-kind").selectOption("rank-move");
+  await page.locator("#rule-threshold").fill("2.5");
+  await expect(page.locator("form").getByRole("alert")).toContainText("أدخل عددًا صحيحًا من 1 إلى 14.");
+});

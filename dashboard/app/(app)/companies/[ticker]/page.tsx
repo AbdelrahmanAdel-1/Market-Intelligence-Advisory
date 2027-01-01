@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { evidenceIn, GROUP_AR, reasonIn } from "@/i18n/data-ar";
+import { evidenceIn, GROUP_AR, reasonIn, sourceIn } from "@/i18n/data-ar";
 import { currentLocale } from "@/lib/locale";
 import { ArabicSource } from "@/components/news/arabic-source";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -320,7 +320,7 @@ function Headlines({ items }: { items: PocCompanyDetail["news"]["latest"] }) {
       {items.map((a) => (
         <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0">
           <ToneTag tone={a.tone} />
-          <span className="num text-caption whitespace-nowrap text-muted-foreground">{date(a.date)} · {a.source}</span>
+          <span className="num text-caption whitespace-nowrap text-muted-foreground">{date(a.date)} · {sourceIn(a.source, currentLocale())}</span>
           <ArabicSource />
           <a href={a.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar group ms-auto flex min-w-0 max-w-full flex-1 basis-[280px] items-center justify-end gap-1.5 text-right text-dense text-text-2 hover:text-link rtl:justify-start">
             <span className="truncate group-hover:underline" title={a.title}>{a.title}</span>

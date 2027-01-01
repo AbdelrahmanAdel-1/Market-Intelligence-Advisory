@@ -3,9 +3,20 @@
 Graduation project: does Arabic financial-news sentiment improve EGX stock selection
 compared with the EGX30 benchmark?
 
-- **Model A:** quantitative features only (OHLCV → Alpha158) → ranks EGX100 stocks
-- **Model B:** the same plus news-sentiment features
-- Both use the same data, splits and backtest, so any difference comes from the news.
+**Current proof of concept (what the app shows):** 15 EGX companies over one study year
+(1 Aug 2021 to 31 Jul 2022). Four linear (Ridge) rankers order the companies by expected volatility over
+the next 20 trading days, on the same days, with a purged walk-forward test (development 27 Oct 2021 to
+16 Mar 2022, unseen test 17 Apr to 22 Jun 2022):
+
+- **Model A:** prices only (the reference)
+- **Model B:** prices + news tone (Laya sentiment)
+- **Model C:** prices + news events (one LLM, JAIS)
+- **Model D:** news only
+
+So any difference between them comes from the news. Models B to D are early research. The app explains
+each ranking exactly (the models are linear), in English and Arabic, and has an assistant (Dalil) that
+answers questions from the same data. The original Qlib plan (Model A/B on EGX100, below) is kept for
+reference.
 
 ```
 news sites ──► scrapers ──► news_articles ──► entity linking ──► sentiment + guardrails ─┐
@@ -151,14 +162,17 @@ Before trusting the backtest, set real EGX trading costs and the price-limit rul
 ## Run the dashboard
 
 The web dashboard lives in `dashboard/` (Next.js; Node 20+). It has its own guide in
-`dashboard/README.md` and its own data rules in `dashboard/CLAUDE.md`.
+`dashboard/README.md` and its own data rules in `dashboard/CLAUDE.md`. Teammates who only need the app
+running: follow `docs/team_setup_auth_and_data.md`.
 
 ```powershell
 cd dashboard
 npm ci
-npm run prepare-data      # needs data/raw/EGX_News_100MB_Sample.json inside dashboard/ (never in git)
-npm run dev               # http://localhost:3100
+copy .env.example .env.local   # sign-in settings; DATABASE_URL is the same database as PG_DSN
+npm run dev                    # http://localhost:3100
 ```
+
+Use host `127.0.0.1` (not `localhost`) in `PG_DSN` and `DATABASE_URL`: the database listens on IPv4 only.
 
 **One command for the whole app** (database, API and production dashboard), once setup and
 data loading are done:
@@ -170,10 +184,46 @@ data loading are done:
 
 It starts the `db` container and waits until it is healthy. It then starts the API on
 http://localhost:8000 and the production dashboard on http://localhost:3100. Logs and process
-ids are in `.run/`, which git ignores.
+ids are in `.run/`, which git ignores. If you edited `docker-compose.yml`, the first start recreates the
+database container (the data stays in its volume).
 
 Model results reach the dashboard through the API, which reads PostgreSQL and the saved
 research outputs. The dashboard never reads files from `data/` directly.
+
+### Languages
+English and Arabic (right to left), switched with the button in the top bar; the choice is a cookie, so
+every address works in both. Arabic terms follow `docs/glossary.md`.
+
+### Dalil, the assistant
+Dalil answers questions about the rankings, models and news from the database. It never writes free text:
+every sentence is a fixed template filled with checked numbers. Clear questions are read on our server; an
+unclear one is sent to Gemini only to choose what is being asked. Settings (root `.env`, never
+`NEXT_PUBLIC_`):
+
+| Variable | Meaning |
+|---|---|
+| `DALIL_PROVIDER` | `decision` (Gemini Decision), `gemini`, `fake` (tests, no requests) or `off` |
+| `GEMINI_API_KEY` | needed for `decision` and `gemini` |
+| `DALIL_API_SECRET` | shared by the API and the dashboard (`dashboard/.env.local`); the browser never sees it |
+| `DALIL_PER_MINUTE`, `DALIL_PER_DAY` | typed questions per user (default 6 and 60) |
+| `DALIL_GEMINI_DAILY_BUDGET` | Gemini requests per day for the whole app (default 400) |
+| `DALIL_CACHE_FILE`, `DALIL_QUOTA_FILE` | cache and request counter files, or `off` |
+
+Details: `docs/dalil.md`; results: `docs/dalil-evaluation.md`.
+
+## Tests
+
+```powershell
+$env:PYTHONPATH="src"; python -m pytest -q tests          # Python: data, models, API, Dalil
+python -m egx_mi.assistant.evaluate --local                 # Dalil on the 60 evaluation questions, no requests
+cd dashboard
+npm run typecheck; npm run lint
+npm run test:e2e                                            # browser tests (Chrome) against the running app
+npx playwright test -c playwright.cross.config.ts           # Firefox, WebKit and a phone screen in Arabic
+```
+Start the app with `DALIL_PROVIDER=fake` for the browser tests. WebKit cannot sign in to a production build
+over plain http://localhost (the session cookie is Secure); run the WebKit projects against `npm run dev`.
+Bug-hunt results: `docs/bug-hunt.md`; design audit: `docs/design-audit.md`.
 
 ## Reset the database
 

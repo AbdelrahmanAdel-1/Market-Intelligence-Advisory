@@ -158,7 +158,8 @@ test.describe("evidence links, phone", () => {
     await panel.getByRole("textbox").fill("draft question");
     await answer.getByRole("link", { name: "Open in Rankings" }).click();
     await expect(page).toHaveURL(/\/risk-ranking/);
-    await expect(panel).toHaveAttribute("data-minimized", "true");
+    // includeHidden: the minimized panel is hidden, and a plain role locator skips hidden elements (a race when the app is fast).
+    await expect(page.getByRole("dialog", { name: /Dalil/, includeHidden: true })).toHaveAttribute("data-minimized", "true");
     await expect(panel).toBeHidden();
     const bar = page.getByRole("button", { name: "Back to conversation" });
     await expect(bar).toBeVisible();
