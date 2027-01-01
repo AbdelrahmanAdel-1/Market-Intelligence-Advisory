@@ -30,7 +30,7 @@ export const dayLabel = (iso: string) => fmtDay(iso);
 /** Interface text of the chips, in the app language. */
 const CHIP = {
   en: { about: "What the next question is about", model: "Model", modelN: "Model {l}", latest: "Latest day", all: "All companies", day: "Prediction day", company: "Company", early: " · Early research", prevMonth: "Previous month", nextMonth: "Next month", none: "No prediction days are loaded for this model.", week: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"], count: (n: number) => `${n} prediction ${n === 1 ? "day" : "days"} this month` },
-  ar: { about: "موضوع السؤال التالي", model: "النموذج", modelN: "النموذج {l}", latest: "آخر يوم", all: "كل الشركات", day: "يوم التوقع", company: "الشركة", early: " · بحث مبكر", prevMonth: "الشهر السابق", nextMonth: "الشهر التالي", none: "لا توجد أيام توقع محمّلة لهذا النموذج.", week: ["أحد", "إثن", "ثلا", "أرب", "خمي", "جمع", "سبت"], count: (n: number) => (n === 1 ? "يوم توقع واحد هذا الشهر" : n === 2 ? "يوما توقع هذا الشهر" : n >= 3 && n <= 10 ? `${n} أيام توقع هذا الشهر` : `${n} يوم توقع هذا الشهر`) },
+  ar: { about: "موضوع السؤال التالي", model: "النموذج", modelN: "النموذج {l}", latest: "آخر يوم", all: "كل الشركات", day: "يوم التوقع", company: "الشركة", early: " · بحث مبكر", prevMonth: "الشهر السابق", nextMonth: "الشهر التالي", none: "لا توجد أيام توقع محمّلة لهذا النموذج.", week: ["أحد", "إثن", "ثلا", "أرب", "خمي", "جمع", "سبت"], count: (n: number) => (n >= 3 && n <= 10 ? `${n} أيام توقع هذا الشهر` : `${n} يوم توقع هذا الشهر`) },
 } as const;
 export const useChipText = () => CHIP[useLocale() === "ar" ? "ar" : "en"];
 

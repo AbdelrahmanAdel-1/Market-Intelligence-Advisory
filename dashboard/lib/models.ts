@@ -4,19 +4,9 @@
  * says whether it is in use or tested only. All four are trained the same way (same companies, days, schedule and score).
  */
 import { currentLocale } from "@/lib/locale";
+import { byLocale } from "@/lib/by-locale";
 import { INPUT_LABEL_AR, MODELS_AR, PERIOD_LABEL_AR, STATUS_LABEL_AR, TEXT_AR } from "@/i18n/data-ar";
 
-/** A table that reads in the app language at the moment it is used (server: this request; browser: the page). */
-function byLocale<T extends object>(en: T, ar: () => T): T {
-  let cached: T | null = null;
-  const pick = () => (currentLocale() === "ar" ? (cached ??= ar()) : en);
-  return new Proxy(en, {
-    get: (_, k) => Reflect.get(pick(), k),
-    has: (_, k) => Reflect.has(pick(), k),
-    ownKeys: () => Reflect.ownKeys(pick()),
-    getOwnPropertyDescriptor: (_, k) => Reflect.getOwnPropertyDescriptor(pick(), k),
-  });
-}
 
 export type ModelKey = "price" | "sentiment" | "analysis" | "newsOnly";
 export type ChallengerKey = Exclude<ModelKey, "price">;

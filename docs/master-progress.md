@@ -69,13 +69,15 @@ Reread both files after any interruption and continue from the first unchecked s
   no DB change); the same URL re-renders in place (router.refresh), so page, model, date, company, filters, sign-in and
   Dalil's conversation stay; `<html lang dir>` rendered on the server, so no flash; first visit: Arabic if the browser's
   Accept-Language starts with "ar", otherwise English
-- [~] 4.2 next-intl 4.17.5; messages/en.json + ar.json (233 keys) plus typed Arabic tables in i18n/data-ar.ts (model
+- [~] 4.2 next-intl 4.17.5; messages/en.json + ar.json (389 keys) plus typed Arabic tables in i18n/data-ar.ts (model
   names, inputs, periods, study labels, industries) and Dalil's own two-language interface table. Translated: shell
   (sidebar, top bar, footer, search, skip link), Settings, sign-in / sign-up / errors, not-found, every page title and
   header, the model switch, date picker + calendar, study chips, provenance badges, loading labels, the guided demo,
-  Dalil's interface (chips, calendar, side column, welcome, suggestions), the replay timeline legend, company page header.
-  NOT yet translated: the body text of the deeper pages (about 1,000 strings by a rough count: data-universe, quality
-  checks, company tabs, news insights, explainability, compare, watchlists, alerts, charts) and API-supplied notes
+  Dalil's interface (chips, calendar, side column, welcome, suggestions), company page header, and the full body of
+  Overview and Rankings (top 3, model scores, does news help, heatmap block, headlines, ranking replay, predicted vs
+  actual, rankings table, reliability, metric picker, ranking reasons, volatility groups, news tone tags).
+  NOT yet translated: the body text of the other pages (about 850 strings by a rough count: data-universe, quality
+  checks, company tabs, news insights, explainability, model comparison, compare, watchlists, alerts, charts) and API-supplied notes
   (provenance notes, verdict sentences). In Arabic mode those parts show English.
 - [x] 4.3 Modern Standard Arabic, terms from docs/glossary.md; warnings kept as strong (checked in docs/arabic-review.md)
 - [x] 4.4 headlines, excerpts, source names, tickers, emails and technical names untranslated; "Arabic source" label next

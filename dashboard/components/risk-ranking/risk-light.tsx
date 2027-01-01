@@ -1,4 +1,5 @@
 import { ShieldCheck, TriangleAlert, Waves, type LucideIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { RiskLight } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils";
 
@@ -14,11 +15,12 @@ export const LIGHTS: Record<RiskLight, { label: string; meaning: string; icon: L
 
 /** Volatility group as colour + icon + word, so it never depends on colour alone. */
 export function RiskLightTag({ light }: { light: RiskLight }) {
-  const { label, icon: Icon, className } = LIGHTS[light];
+  const { icon: Icon, className } = LIGHTS[light];
+  const t = useTranslations("groups");
   return (
     <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-sm px-2 text-[12px] font-semibold whitespace-nowrap", className)}>
       <Icon className="size-3.5" aria-hidden />
-      {label}
+      {t(light === "red" ? "high" : light === "yellow" ? "medium" : "low")}
     </span>
   );
 }

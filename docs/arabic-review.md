@@ -6,7 +6,7 @@ English source for meaning, strength and numbers. Differences were fixed in `das
 `suggestions.ts`). Automated checks (`e2e/i18n.spec.ts`) cover what a machine can check: same keys, same
 variables, same numbers, 0-9 digits, one Arabic term per idea.
 
-Scope: 233 message keys, the model / period / industry tables, and Dalil's interface strings. Page body text that is
+Scope: 389 message keys, the model / period / industry tables, and Dalil's interface strings. Page body text that is
 still English (see docs/master-progress.md, 4.2) was not reviewed because it is not translated yet.
 
 Status: reviewed by the developer (an AI assistant), **not by a native Arabic-speaking reviewer**. A native reader
@@ -18,6 +18,7 @@ should check the texts marked ⚠ before the demo.
 |---|---|---|---|---|
 | meta.title, shell.home, footer.product | ذكاء السوق والاستشارات | "Market intelligence and consulting" | brand name translated, and "Advisory" drifted to "consulting" | brand kept in Latin letters: Market Intelligence & Advisory |
 | palette.remove | احذف {ticker} من {list} | "Delete X from list" | "delete" is stronger than "remove" (nothing is deleted from data) | أزل {ticker} من {list} |
+| table.daily | التحرك اليومي المعتاد | "typical daily move" | the English header says "Daily volatility" | التذبذب اليومي |
 | nav.quality | فحوص الجودة | "quality checks" | a second spelling of the glossary term فحوصات الجودة | فحوصات الجودة everywhere (test) |
 
 ## Sensitive texts (warnings and results): strength compared
@@ -50,7 +51,10 @@ should check the texts marked ⚠ before the demo.
 ## Plurals and gender
 
 - Counts use ICU plurals with all six Arabic forms (zero, one, two, few, many, other): `context.modelDays`,
-  `context.period`, `context.onlyDays`. Dalil's month count uses the same rules in code (1 / 2 / 3-10 / 11+).
+  `context.period`, `context.onlyDays`, `newsCell.articles`, `overview.aboveSome`. Every form keeps the digit
+  («1 مقال», «2 مقال», «3 مقالات», «11 مقالًا») instead of number words (مقال واحد، مقالان), so the same numbers show in
+  both languages (a test checks this). ⚠ A native reader may prefer number words for 1 and 2 in running text.
+- Dalil's month count in code: 3-10 → «n أيام», otherwise «n يوم».
 - "15 companies" is written الشركات الـ15 (definite, avoids the number-noun agreement problem with a variable).
 - Imperatives address the user in the masculine singular (اختر، أدخل، سجّل), the usual neutral form in Arabic interfaces. ⚠
   A native reviewer may prefer a neutral plural or a noun form.

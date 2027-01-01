@@ -1,4 +1,5 @@
 import { CircleMinus, CirclePlus, DatabaseZap, Minus, Radar, ServerOff } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Panel } from "@/components/data/panel";
 import { EmptyState } from "@/components/data/states";
 import type { NewsInterval, Polarity } from "@/lib/data/schemas";
@@ -31,13 +32,19 @@ const POLARITY: Record<Polarity, { label: string; icon: typeof CirclePlus; tone:
 /** Sentiment label with an icon, never colour alone. `null` = no view (not neutral). */
 export function PolarityTag({ polarity, className }: { polarity: Polarity | null; className?: string }) {
   if (polarity == null) return <span className={cn("text-muted-foreground", className)}>{DASH}</span>;
-  const { label, icon: Icon, tone } = POLARITY[polarity];
+  const { icon: Icon, tone } = POLARITY[polarity];
+  const label = <PolarityLabel polarity={polarity} />;
   return (
     <span className={cn("inline-flex items-center gap-1 text-[12px] font-medium", tone, className)}>
       <Icon className="size-3.5" aria-hidden />
       {label}
     </span>
   );
+}
+
+function PolarityLabel({ polarity }: { polarity: Polarity }) {
+  const t = useTranslations("tone");
+  return <>{t(polarity)}</>;
 }
 
 /**

@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { reasonIn } from "@/i18n/data-ar";
+import { currentLocale } from "@/lib/locale";
 import { ArabicSource } from "@/components/news/arabic-source";
 import { getLocale, getTranslations } from "next-intl/server";
 import { industryIn } from "@/i18n/data-ar";
@@ -157,7 +159,7 @@ function Summary({ d, href, ctx, row }: { d: PocCompanyDetail; href: (t: string)
         {row && (
           <Panel id="why" className="main-lg:col-span-2" title="Why it ranks here" description={`${m.name[0].toUpperCase()}${m.name.slice(1)} after the close of ${session(ctx.date)}, for the next 20 sessions.`}
             footnote={<Link href={href("risk")} className={linkCls}>Rank history and all reasons <ArrowRight className="size-3.5" aria-hidden /></Link>}>
-            <p className="text-[15px] font-semibold text-foreground">{row.reason}</p>
+            <p className="text-[15px] font-semibold text-foreground">{reasonIn(row.reason, currentLocale())}</p>
             <p className="mt-1 text-dense text-text-2">{row.evidence}</p>
             <p className="mt-3 text-caption text-muted-foreground">The rank measures expected price swings, not expected profit or loss. Place 1 is the company expected to swing the most.</p>
           </Panel>
