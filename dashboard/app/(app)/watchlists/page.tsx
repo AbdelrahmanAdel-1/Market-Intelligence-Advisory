@@ -28,7 +28,7 @@ export default async function WatchlistsPage({ searchParams }: { searchParams: P
   return (
     <>
       <PageHeader title={tp("watchlists.title")} description={tp("watchlists.description")} provenance={REAL} />
-      <Suspense fallback={<PanelSkeleton height={360} />}>
+      <Suspense fallback={<PanelSkeleton height={360} className="min-h-[80dvh] lg:min-h-0" />}>
         <Watchlists searchParams={searchParams} />
       </Suspense>
     </>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { bi } from "@/lib/bi";
 import { cn } from "@/lib/utils";
 
 /** Removable chips for the active filters (plain links: work without JS). */
@@ -23,16 +24,16 @@ export function ActiveFilters({ chips }: { chips: { label: string; href: string 
 export function Pagination({ page, pages, href }: { page: number; pages: number; href: (p: number) => string }) {
   if (pages <= 1) return null;
   const nums = [...new Set([1, page - 1, page, page + 1, pages].filter((p) => p >= 1 && p <= pages))].sort((a, b) => a - b);
-  const item = "inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-border px-2.5 text-[13px]";
+  const item = "tap inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-border px-2.5 text-[13px]";
   return (
-    <nav aria-label="Pages" className="flex flex-wrap items-center gap-1">
+    <nav aria-label={bi("Pages", "الصفحات")} className="flex flex-wrap items-center gap-1">
       {page > 1 ? (
         <Link href={href(page - 1)} className={cn(item, "text-text-2 hover:border-border-strong")}>
-          Previous
+          {bi("Previous", "السابق")}
         </Link>
       ) : (
         <span className={cn(item, "text-subtle opacity-60")} aria-disabled="true">
-          Previous
+          {bi("Previous", "السابق")}
         </span>
       )}
       {nums.map((p, i) => (
@@ -45,11 +46,11 @@ export function Pagination({ page, pages, href }: { page: number; pages: number;
       ))}
       {page < pages ? (
         <Link href={href(page + 1)} className={cn(item, "text-text-2 hover:border-border-strong")}>
-          Next
+          {bi("Next", "التالي")}
         </Link>
       ) : (
         <span className={cn(item, "text-subtle opacity-60")} aria-disabled="true">
-          Next
+          {bi("Next", "التالي")}
         </span>
       )}
     </nav>

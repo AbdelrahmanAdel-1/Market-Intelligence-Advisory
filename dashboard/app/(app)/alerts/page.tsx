@@ -26,7 +26,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader title={tp("alerts.title")} description={tp("alerts.description")} provenance={REAL} />
-      <Suspense fallback={<PanelSkeleton height={360} />}>
+      <Suspense fallback={<PanelSkeleton height={360} className="min-h-[80dvh] lg:min-h-0" />}>
         <Alerts searchParams={searchParams} />
       </Suspense>
     </>

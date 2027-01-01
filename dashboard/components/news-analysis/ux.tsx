@@ -119,8 +119,9 @@ export function HeatTable({ caption, columns, rows, columnLabel, rowLabel }: {
               {r.values.map((v, i) => (
                 <td key={i} className="p-0">
                   <div
-                    className={cn("num min-w-8 rounded-[3px] px-1 py-1.5 text-center", v / max > 0.55 ? "text-white" : v ? "text-foreground" : "text-subtle")}
-                    style={{ background: v ? `color-mix(in oklab, var(--series-news) ${Math.round(12 + (v / max) * 78)}%, transparent)` : "transparent" }}
+                    // Fill capped at 66 % so the normal text colour keeps at least 4.5:1 in both themes (WCAG AA; computed).
+                    className={cn("num min-w-8 rounded-[3px] px-1 py-1.5 text-center", v ? "text-foreground" : "text-subtle")}
+                    style={{ background: v ? `color-mix(in oklab, var(--series-news) ${Math.round(12 + (v / max) * 54)}%, transparent)` : "transparent" }}
                     title={`${typeof r.label === "string" ? r.label : r.key}, ${columnLabel(columns[i])}: ${v}`}
                   >
                     {v || "·"}

@@ -350,7 +350,7 @@
     "outcome": "What happened next",
     "side": "Side by side",
     "pauseLabel": "Pause the replay",
-    "fromStartLabel": "Play the replay from the first day",
+    "fromStartLabel": "Play from start (the first day of the replay)",
     "playLabel": "Play the replay",
     "pause": "Pause",
     "fromStart": "Play from start",

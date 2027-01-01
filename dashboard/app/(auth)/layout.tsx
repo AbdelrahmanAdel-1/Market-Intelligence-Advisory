@@ -27,7 +27,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
             <span className="bg-gradient-to-r from-[#9A66FF] to-[#E9B8FF] bg-clip-text text-transparent rtl:bg-gradient-to-l">{t("hero2")}</span>
           </p>
         </section>
-        <section className="flex flex-1 justify-center px-6 pt-4 pb-12 sm:px-10 lg:w-[42%] lg:items-center lg:py-12">
+        <section className="flex flex-1 justify-center px-6 pt-4 pb-12 sm:px-10 lg:w-[42%] lg:items-center lg:pt-20 lg:pb-12">
           <div className="w-full max-w-[390px]">{children}</div>
         </section>
       </main>
