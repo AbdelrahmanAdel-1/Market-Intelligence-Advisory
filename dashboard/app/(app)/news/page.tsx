@@ -118,7 +118,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
       <Panel
         id="feed"
         title={bi(`${int(feed.total)} ${feed.total === 1 ? "article" : "articles"}`, arN(feed.total, "مقال", "مقالات"))}
-        description={bi(`Newest first.${allPass ? " Every article passed the quality checks." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`, `الأحدث أولًا.${allPass ? " اجتاز كل مقال فحوص الجودة." : feed.facets.held ? ` ${arN(feed.facets.held, "مقال معلَّق", "مقالات معلَّقة")} للمراجعة؛ ويوضح كل منها السبب.` : ""}`)}
+        description={bi(`Newest first.${allPass ? " Every article passed the quality checks." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`, `الأحدث أولًا.${allPass ? " اجتاز كل مقال فحوصات الجودة." : feed.facets.held ? ` ${arN(feed.facets.held, "مقال معلَّق", "مقالات معلَّقة")} للمراجعة؛ ويوضح كل منها السبب.` : ""}`)}
         provenance={result.provenance}
         footnote={
           pages > 1 ? (

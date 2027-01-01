@@ -116,7 +116,7 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
 
 function HitChip({ hit }: { hit: AlertHit }) {
   return (
-    <Link href={`/companies/${hit.ticker}`} className="num inline-flex h-6 items-center gap-1.5 rounded-sm border border-border px-1.5 text-[12px] hover:border-border-strong">
+    <Link href={`/companies/${hit.ticker}`} className="num inline-flex h-6 items-center justify-center gap-1.5 rounded-sm border border-border px-1.5 text-[12px] hover:border-border-strong">
       <span className="font-semibold text-foreground">{hit.ticker}</span>
       <span className="text-muted-foreground">{hit.detail}</span>
     </Link>

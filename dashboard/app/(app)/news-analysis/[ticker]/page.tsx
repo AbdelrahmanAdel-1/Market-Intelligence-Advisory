@@ -63,7 +63,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
       <nav aria-label={bi("Other companies", "شركات أخرى")} className="mb-6 flex flex-wrap gap-1.5">
         {tickers.map((t) => (
           <Link key={t} href={`/news-analysis/${t}`} aria-current={t === ticker ? "page" : undefined}
-            className={cn("num rounded-md border px-2 py-1 text-[12px] font-medium", t === ticker ? "border-[var(--series-news)] text-foreground" : "border-border text-muted-foreground hover:text-foreground")}>
+            className={cn("tap num justify-center rounded-md border px-2 py-1 text-[12px] font-medium", t === ticker ? "border-[var(--series-news)] text-foreground" : "border-border text-muted-foreground hover:text-foreground")}>
             {t}
           </Link>
         ))}

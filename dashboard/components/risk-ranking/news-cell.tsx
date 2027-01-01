@@ -19,7 +19,7 @@ export function NewsCell({ ticker, context }: { ticker: string; context: Context
     <div className="grid gap-1 text-dense">
       <div className="flex flex-wrap items-center gap-2" title={net5 == null ? undefined : t("toneTitle", { value: num(net5, 2, true) })}>
         {articles5 ? (
-          <Link href={`/news-analysis/${ticker}`} className="num font-medium text-link hover:underline" aria-label={t("articlesLabel", { ticker, count: articles5 })}>
+          <Link href={`/news-analysis/${ticker}`} className="tap num justify-center font-medium text-link hover:underline" aria-label={t("articlesLabel", { ticker, count: articles5 })}>
             {t("articles", { count: articles5 })}
           </Link>
         ) : (

@@ -128,7 +128,7 @@ async function CompanyBody({ params, searchParams }: { params: Promise<{ ticker:
           <nav aria-label={bi("Other companies", "شركات أخرى")} className="flex flex-wrap gap-1">
             {tickers.map((t) => (
               <Link key={t} href={withTab(tab, t)} aria-current={t === c.ticker ? "page" : undefined}
-                className={cn("num rounded-md border px-1.5 py-0.5 text-[11px] font-medium", t === c.ticker ? "border-primary/60 bg-surface-3 text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground")}>
+                className={cn("tap num justify-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium", t === c.ticker ? "border-primary/60 bg-surface-3 text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground")}>
                 {t}
               </Link>
             ))}

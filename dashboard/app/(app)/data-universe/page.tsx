@@ -95,7 +95,7 @@ async function DataUniverse() {
         title={bi("The prototype study", "دراسة النموذج الأولي")}
         description={bi(`What every model and news page in this app uses: the ${int(db.poc.companies)} companies in this prototype, one year of news.`, `ما تستخدمه كل النماذج وصفحات الأخبار في هذا التطبيق: ${arN(db.poc.companies, "شركة", "شركات")} في هذا النموذج الأولي، وسنة واحدة من الأخبار.`)}
         provenance={live.provenance}
-        footnote={bi("Only articles that passed the quality checks feed the news-event numbers; held articles stay visible but unused.", "المقالات التي اجتازت فحوص الجودة وحدها تغذي أرقام أحداث الأخبار؛ أما المعلَّقة فتبقى ظاهرة لكنها غير مستخدمة.")}
+        footnote={bi("Only articles that passed the quality checks feed the news-event numbers; held articles stay visible but unused.", "المقالات التي اجتازت فحوصات الجودة وحدها تغذي أرقام أحداث الأخبار؛ أما المعلَّقة فتبقى ظاهرة لكنها غير مستخدمة.")}
       >
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
           <Stat label={bi("Companies", "الشركات")} value={int(db.poc.companies)} note={bi(`${int(db.poc.prices.rows)} daily prices`, `${int(db.poc.prices.rows)} سعر يومي`)} />

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -58,7 +58,11 @@ test.describe("translation files", () => {
   });
 
   test("one Arabic name per idea (docs/glossary.md)", () => {
-    const all = Object.values(AR).join("\n");
+    // The message files and every Arabic string written in the code (bi(), tables in i18n/data-ar.ts).
+    const code = ["app", "components", "lib", "i18n"].flatMap((d) =>
+      (readdirSync(path.join(root, d), { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => read(path.join(d, f))),
+    );
+    const all = [...Object.values(AR), ...code].join("\n");
     // Each pair: the glossary term, and a variant that must not appear.
     for (const [bad, good] of [["فحوص الجودة", "فحوصات الجودة"], ["المشاعر", "نبرة الأخبار"], ["التقلب", "التذبذب"]]) {
       expect(all.includes(bad), `use «${good}», not «${bad}»`).toBe(false);

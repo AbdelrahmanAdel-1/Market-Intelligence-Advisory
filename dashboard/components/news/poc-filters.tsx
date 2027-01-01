@@ -39,7 +39,7 @@ const TONES = [
 const DECISIONS = [
   { value: "", get label() { return bi("All", "الكل"); }, icon: null, tone: "" },
   { value: "PASS", get label() { return bi("Pass", "مقبول"); }, icon: ShieldCheck, tone: "text-pos" },
-  { value: "REVIEW", get label() { return bi("Review", "للمراجعة"); }, icon: ShieldAlert, tone: "text-warn" },
+  { value: "REVIEW", get label() { return bi("Review", "يحتاج مراجعة"); }, icon: ShieldAlert, tone: "text-warn" },
 ] as const;
 
 function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: string; hint?: string; children: React.ReactNode }) {
@@ -250,7 +250,7 @@ export function FeedFilters({
             );
           })}
         </div>
-        <p className="text-[11px] leading-4 text-subtle">{bi("Approved: used by the models. Needs review: held, with the reasons on each article.", "مقبول: تستخدمه النماذج. للمراجعة: معلَّق، مع الأسباب على كل مقال.")}</p>
+        <p className="text-[11px] leading-4 text-subtle">{bi("Approved: used by the models. Needs review: held, with the reasons on each article.", "مقبول: تستخدمه النماذج. يحتاج مراجعة: معلَّق، مع الأسباب على كل مقال.")}</p>
       </fieldset>
 
       <div className="flex items-center gap-3 main-sm:col-span-2 main-xl:col-span-1">

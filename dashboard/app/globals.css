@@ -838,6 +838,8 @@ tr[data-evidence-highlight] > * {
    effect on inline boxes, so links inside running text keep the line height. `.tap` makes a plain text link a box. */
 .tap { display: inline-flex; align-items: center; }
 :is(a[href], button, [role="button"], summary):not([role="grid"] *, [data-tap-exempt]) { min-block-size: 24px; }
+/* The replay slider: a 24 px band takes the pointer, not only the 16 px track (44 px on touch, below). */
+input[type="range"]:not([data-tap-exempt]) { min-block-size: 24px; }
 
 /* Touch widths (phones and tablets, up to 1024 px) and any coarse pointer: every control is at least 44 px tall and
    wide, so a finger hits it reliably (Part 5 design audit). Standalone links opt in with the `tap` class; links in
@@ -852,6 +854,10 @@ tr[data-evidence-highlight] > * {
   }
   summary { display: flex; align-items: center; }
   .tap { min-inline-size: 44px; }
+  /* Links drawn as boxes (ticker chips, filter chips, short table actions) are 44 px wide too. */
+  a[href]:is(.inline-flex, .flex, .tap):not([role="grid"] *, [data-tap-exempt]) { min-inline-size: 44px; }
+  /* The replay slider: the whole 44 px band takes the finger, not only the 16 px track. */
+  input[type="range"]:not([data-tap-exempt]) { min-block-size: 44px; }
 }
 /* Dalil's side panel covers the page (tablets, or a wide panel): dim the page behind it. Clicks still reach the page. */
 html[data-dalil-cover] [data-dalil-shell]::after {

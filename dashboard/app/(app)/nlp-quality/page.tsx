@@ -235,9 +235,9 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
         <CompanyQuality companies={q.companies} />
       </Panel>
 
-      <More label={bi("Show more: pass and review by month, timing notes and run details", "اعرض المزيد: المقبول والمعلَّق حسب الشهر، وملاحظات التوقيت، وتفاصيل التشغيل")}>
+      <More label={bi("Show more: pass and review by month, timing notes and run details", "اعرض المزيد: المقبول وما يحتاج مراجعة حسب الشهر، وملاحظات التوقيت، وتفاصيل التشغيل")}>
         <div className="grid gap-6 main-xl:grid-cols-2">
-          <Panel id="monthly" title={bi("By month", "حسب الشهر")} description={bi("Articles per month by the trading day they count for, split into Pass and Review.", "المقالات في كل شهر حسب يوم التداول الذي تُحتسب له، مقسمة إلى مقبول وللمراجعة.")} provenance={provenance}>
+          <Panel id="monthly" title={bi("By month", "حسب الشهر")} description={bi("Articles per month by the trading day they count for, split into Pass and Review.", "المقالات في كل شهر حسب يوم التداول الذي تُحتسب له، مقسمة إلى مقبول ويحتاج مراجعة.")} provenance={provenance}>
             <MonthlyQuality monthly={q.monthly} />
           </Panel>
           <Panel

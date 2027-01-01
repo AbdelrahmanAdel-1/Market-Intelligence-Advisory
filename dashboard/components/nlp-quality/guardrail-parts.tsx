@@ -14,7 +14,7 @@ const isAr = () => currentLocale() === "ar";
 
 const DECISIONS = [
   { key: "PASS", get label() { return bi("Pass", "مقبول"); }, icon: ShieldCheck, cls: "text-pos", get note() { return bi("Approved for use", "معتمد للاستخدام"); } },
-  { key: "REVIEW", get label() { return bi("Review", "للمراجعة"); }, icon: ShieldAlert, cls: "text-warn", get note() { return bi("Held until it is fixed and passes again", "معلَّق حتى يُصحَّح ويجتاز الفحوص مرة أخرى"); } },
+  { key: "REVIEW", get label() { return bi("Review", "يحتاج مراجعة"); }, icon: ShieldAlert, cls: "text-warn", get note() { return bi("Held until it is fixed and passes again", "معلَّق حتى يُصحَّح ويجتاز الفحوص مرة أخرى"); } },
   { key: "REJECT", get label() { return bi("Reject", "مرفوض"); }, icon: ShieldX, cls: "text-neg", get note() { return bi("Blocked for good", "ممنوع نهائيًا"); } },
 ] as const;
 
@@ -130,9 +130,9 @@ function Outcome({ g, total }: { g: GuardrailResult; total: number }) {
 /** The eight checks: what each one looks at, whether it can block, and what it found in this run. */
 export function GuardrailList({ guardrails, total }: { guardrails: GuardrailResult[]; total: number }) {
   return (
-    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={bi("Quality checks G1 to G8, scrollable", "فحوص الجودة من G1 إلى G8، قابلة للتمرير")}>
+    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={bi("Quality checks G1 to G8, scrollable", "فحوصات الجودة من G1 إلى G8، قابلة للتمرير")}>
       <table className="w-full min-w-[720px] text-dense">
-        <caption className="sr-only">{bi("Quality checks G1 to G8 with their result on the articles", "فحوص الجودة من G1 إلى G8 ونتيجتها على المقالات")}</caption>
+        <caption className="sr-only">{bi("Quality checks G1 to G8 with their result on the articles", "فحوصات الجودة من G1 إلى G8 ونتيجتها على المقالات")}</caption>
         <thead>
           <tr className="border-b border-border text-start text-[12px] text-muted-foreground">
             <th scope="col" className="w-[30%] py-2 pe-4 text-start font-medium">{bi("Check", "الفحص")}</th>
@@ -279,14 +279,14 @@ export function MonthlyQuality({ monthly }: { monthly: Guardrails["monthly"] }) 
   const max = Math.max(1, ...monthly.map((m) => m.articles));
   return (
     <table className="w-full text-dense">
-      <caption className="sr-only">{bi("Articles per month, split into Pass and Review", "المقالات في كل شهر، مقسمة إلى مقبول وللمراجعة")}</caption>
+      <caption className="sr-only">{bi("Articles per month, split into Pass and Review", "المقالات في كل شهر، مقسمة إلى مقبول ويحتاج مراجعة")}</caption>
       <thead>
         <tr className="text-start text-[12px] text-muted-foreground">
           <th scope="col" className="w-24 pb-2 text-start font-medium">{bi("Month", "الشهر")}</th>
           <th scope="col" className="pb-2 font-medium">
             <span className="inline-flex items-center gap-3">
               <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-[2px] bg-pos" aria-hidden />{bi("Pass", "مقبول")}</span>
-              <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-[2px] bg-warn/60" aria-hidden />{bi("Review", "للمراجعة")}</span>
+              <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-[2px] bg-warn/60" aria-hidden />{bi("Review", "يحتاج مراجعة")}</span>
             </span>
           </th>
           <th scope="col" className="w-16 pb-2 text-end font-medium">{bi("Articles", "المقالات")}</th>
@@ -298,7 +298,7 @@ export function MonthlyQuality({ monthly }: { monthly: Guardrails["monthly"] }) 
           <tr key={m.month}>
             <th scope="row" className="py-1 pe-3 text-start font-normal text-text-2">{month(`${m.month}-01`)}</th>
             <td className="py-1">
-              <div className="flex h-3 gap-[2px]" style={{ width: `${(m.articles / max) * 100}%` }} title={bi(`${m.pass} pass, ${m.review} review`, `${m.pass} مقبول، ${m.review} للمراجعة`)}>
+              <div className="flex h-3 gap-[2px]" style={{ width: `${(m.articles / max) * 100}%` }} title={bi(`${m.pass} pass, ${m.review} review`, `${m.pass} مقبول، ${m.review} يحتاج مراجعة`)}>
                 {m.pass > 0 && <span className="rounded-s-[4px] bg-pos" style={{ width: `${(m.pass / m.articles) * 100}%` }} />}
                 {m.articles - m.pass > 0 && <span className="rounded-e-[4px] bg-warn/60" style={{ width: `${((m.articles - m.pass) / m.articles) * 100}%` }} />}
               </div>
@@ -392,7 +392,7 @@ export function HeldFilters({
   href: (patch: Record<string, string>) => string;
 }) {
   const chip = (on: boolean) =>
-    cn("inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors", on ? "border-primary/60 bg-surface-3 text-foreground" : "border-border text-text-2 hover:border-border-strong");
+    cn("inline-flex h-7 items-center justify-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors", on ? "border-primary/60 bg-surface-3 text-foreground" : "border-border text-text-2 hover:border-border-strong");
   return (
     <div className="grid gap-3">
       <nav aria-label={bi("Held articles by group", "المقالات المعلَّقة حسب المجموعة")} className="flex flex-wrap gap-1.5">

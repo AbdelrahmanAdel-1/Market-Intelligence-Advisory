@@ -112,7 +112,7 @@ Reread both files after any interruption and continue from the first unchecked s
   header on 13 pages and in Settings, same numbers in the Rankings table, Arabic-source label
 - [x] 4.9 back-translation pass: docs/arabic-review.md
 - [x] checks: pytest 1,654 / 3 skipped; ruff, tsc, eslint clean; production build OK; Playwright 127/127
-## Part 5: design audit (in progress; details in docs/design-audit.md)
+## Part 5: design audit (done; details in docs/design-audit.md)
 - [x] 5.1 audit script dashboard/scripts/design-audit.mjs: production build, signed in, real data, 877 states (widths
   360-2560, 1366x768, zoom 125/150/200 %, Dalil closed/min/default/max/full, sidebar open/collapsed, EN dark full
   matrix, EN light, AR dark/light, Dalil open). Checks: sideways scroll, hidden under header/footer/Dalil, clipped,
@@ -124,8 +124,13 @@ Reread both files after any interruption and continue from the first unchecked s
   Found on the way (bugs, fixed): rare wrong-language text / hydration error when English and Arabic visitors load
   pages at the same time (language kept in one shared variable); API "database not reachable" when about a dozen
   page loads happen at once (over PostgreSQL's 100 connections): request connections now capped at 30 (async wait).
-- [ ] 5.3 round 2 audit, screenshots reviewed, remaining fixes
-- [ ] 5.4 scores before/after, both languages
+- [x] 5.3 rounds 2-4 (4053e11, 4c5c7ce, this commit): final 877 states: 0 critical, 0 major; 9 minor tap-target
+  states and 58 in-frame table scrollers (Data page, by design). Screenshots reviewed by eye in both languages.
+- [x] 5.4 scores before -> after (lowest page): EN 5.9 -> 9.5, AR 5.8 -> 9.5; every page >= 9.5 in both languages.
+  Arabic pages whose body was English before Part 4 are shown capped at 6 "before".
+  Open minor: Data page, Arabic review headers wrap to 3-4 lines.
+  Also: the glossary test now scans the Arabic written in code (it only read messages/ar.json); it found and we
+  fixed off-glossary terms (فحوص الجودة -> فحوصات الجودة, REVIEW -> يحتاج مراجعة). Playwright 128/128.
 ## Part 6: bug hunt
 ## Part 7: final check
 
@@ -136,6 +141,10 @@ Reread both files after any interruption and continue from the first unchecked s
   reflowed; pushing would leave the page under 700 px.
 - Part 5: the API's database connections are capped at 30 for page requests and 10 for Dalil (PostgreSQL allows 100);
   more requests wait up to 20 s for a slot.
+- Part 5: design score per page = average over its states of 10 - 3 (any critical) - 1.5 (any major) - 0.5 (any
+  minor). Mechanical on purpose, so before and after compare the same way.
+- Part 5: the Data page's two big tables keep their own scroll frame (counted as minor by the audit) instead of a
+  4,000 px page.
 - 0.1: outside companies are recognised by ticker (3-5 letters; word-like tickers such as UNIT or SPIN only in capitals) and
   by full official name. Short forms the database does not hold (e.g. "Fawry") are not recognised; such a question goes to
   the language model and, if its company cannot be matched, gets the "not in our data" reply with the companies button.

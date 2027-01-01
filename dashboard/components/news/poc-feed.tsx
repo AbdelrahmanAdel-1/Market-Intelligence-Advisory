@@ -71,8 +71,8 @@ export function FlagChip({ code, info }: { code: string; info?: Record<string, F
 
 export function DecisionChip({ decision }: { decision: FeedItem["decision"] }) {
   const map = {
-    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", label: bi("Pass", "مقبول"), title: bi("Passed the quality checks: approved for use", "اجتاز فحوص الجودة: معتمد للاستخدام") },
-    REVIEW: { icon: ShieldAlert, cls: "border-warn/40 bg-warn-bg text-warn", label: bi("Review", "للمراجعة"), title: bi("Held for review: not used until it is fixed and passes", "معلَّق للمراجعة: لا يُستخدم حتى يُصحَّح ويجتاز الفحوص") },
+    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", label: bi("Pass", "مقبول"), title: bi("Passed the quality checks: approved for use", "اجتاز فحوصات الجودة: معتمد للاستخدام") },
+    REVIEW: { icon: ShieldAlert, cls: "border-warn/40 bg-warn-bg text-warn", label: bi("Review", "يحتاج مراجعة"), title: bi("Held for review: not used until it is fixed and passes", "معلَّق للمراجعة: لا يُستخدم حتى يُصحَّح ويجتاز الفحوص") },
     REJECT: { icon: ShieldX, cls: "border-neg/40 bg-neg-bg text-neg", label: bi("Reject", "مرفوض"), title: bi("Rejected: never used", "مرفوض: لا يُستخدم أبدًا") },
   }[decision];
   return (
