@@ -63,7 +63,7 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
       </nav>
 
       <div className="grid gap-6">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 main-sm:grid-cols-2 main-xl:grid-cols-4">
           <KpiTile label="Latest volatility rank" provenance={blocks.research} value={latest ? `#${latest.rank} of 15` : DASH} sub={latest ? `After the close of ${session(latest.date)}, for the next 20 sessions.` : undefined} />
           <KpiTile label="News coverage" provenance={blocks.pulse} value={`${int(profile.articles)} articles`} sub={`on ${int(profile.newsDays)} of ${int(days.length)} ranked days.`} />
           <KpiTile label="Negative articles" provenance={blocks.pulse} value={pct(profile.negativeShare, 0)} sub="Share of this company's articles that Laya read as negative." />
@@ -86,8 +86,8 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
 
         <CalmWatch profile={profile} provenance={blocks.research} />
 
-        <div className="grid gap-6 xl:grid-cols-3">
-          <Panel id="events-timeline" className="xl:col-span-2" title="Event sentiment over time" description="Confidence-weighted direction of the events the LLM found for this company, per day, from approved articles only." provenance={blocks.events}>
+        <div className="grid gap-6 main-xl:grid-cols-3">
+          <Panel id="events-timeline" className="main-xl:col-span-2" title="Event sentiment over time" description="Confidence-weighted direction of the events the LLM found for this company, per day, from approved articles only." provenance={blocks.events}>
             <SentimentBars days={days} kind="events" />
             <ul className="mt-4 grid gap-2">
               {profile.eventTypes.map((t) => (
@@ -120,7 +120,7 @@ function CalmWatch({ profile, provenance }: { profile: NewsCompany["profile"]; p
       {calmNewsDays === 0 ? (
         <p className="text-dense text-muted-foreground">The model never ranked this company calm on a day with news, so there is nothing to compare.</p>
       ) : (
-        <dl className="grid gap-4 sm:grid-cols-3">
+        <dl className="grid gap-4 main-sm:grid-cols-3">
           <div><dt className="text-caption text-muted-foreground">Calm-ranked days with news</dt><dd className="num text-[20px] font-semibold text-foreground">{int(calmNewsDays)}</dd></div>
           <div><dt className="text-caption text-muted-foreground">Next session among the 3 most volatile, with news</dt><dd className="num text-[20px] font-semibold text-foreground">{pct(withNews, 0)}</dd></div>
           <div><dt className="text-caption text-muted-foreground">Same, on calm days without news</dt><dd className="num text-[20px] font-semibold text-foreground">{pct(quiet, 0)}</dd></div>
@@ -135,7 +135,7 @@ function ArticleList({ articles }: { articles: NewsCompany["articles"] }) {
   return (
     <ul className="divide-y divide-border">
       {articles.map((a) => (
-        <li key={a.id} className="grid gap-2 py-3 first:pt-0 md:grid-cols-[9rem_1fr]">
+        <li key={a.id} className="grid gap-2 py-3 first:pt-0 main-md:grid-cols-[9rem_1fr]">
           <div className="text-caption text-muted-foreground">
             <div className="num text-dense text-foreground">{date(a.date)}</div>
             {a.source}

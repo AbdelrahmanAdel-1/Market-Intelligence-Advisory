@@ -105,14 +105,14 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
     <>
       <ContextBar ctx={ctx} path="/" params={params} />
       <div className="grid grid-cols-12 gap-5">
-        <div className="col-span-12 xl:col-span-8">
+        <div className="col-span-12 main-xl:col-span-8">
           <TopThree names={names} model={model} date={date} rows={day.data.rows} moves={moves} before={before} horizon={ctx.catalogue.horizonSessions} rankingHref={rankingHref} />
         </div>
-        <div className="col-span-12 xl:col-span-4">
+        <div className="col-span-12 main-xl:col-span-4">
           {first ? <ModelScores rows={scoreRows} days={first.dates} first={first.first} last={first.last} /> : <RiskUnavailable problem="empty" />}
         </div>
         <div className="col-span-12">{baseline.ok ? <NewsVerdict baseline={baseline.data} /> : <RiskUnavailable problem={baseline.problem} />}</div>
-        <section aria-labelledby="heat-title" className="col-span-12 rounded-xl border border-border bg-surface-1 p-5 lg:col-span-7">
+        <section aria-labelledby="heat-title" className="col-span-12 rounded-xl border border-border bg-surface-1 p-5 main-lg:col-span-7">
           <header className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="heat-title" className="text-[15px] leading-6 font-semibold text-foreground">How volatile each company actually was, week by week</h2>
             <Link href={heatmapHref} className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">Open the full heatmap <ArrowRight className="size-3.5" aria-hidden /></Link>
@@ -140,7 +140,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
           )}
           <p className="mt-2 text-caption text-muted-foreground">Each cell: the standard deviation of the company&rsquo;s daily returns in that EGX week (Sunday to Thursday). Weeks with fewer than 3 returns are hatched.</p>
         </section>
-        <div className="col-span-12 lg:col-span-5">
+        <div className="col-span-12 main-lg:col-span-5">
           {feed.ok ? <Headlines items={feed.data.items} from={from} to={date} /> : <Headlines items={[]} from={from} to={date} />}
         </div>
       </div>
@@ -152,8 +152,8 @@ function OverviewSkeleton() {
   return (
     <div className="grid grid-cols-12 gap-5" aria-busy="true" aria-label="Loading the overview">
       <PanelSkeleton className="col-span-12" height={60} />
-      <PanelSkeleton className="col-span-12 xl:col-span-8" height={360} />
-      <PanelSkeleton className="col-span-12 xl:col-span-4" height={360} />
+      <PanelSkeleton className="col-span-12 main-xl:col-span-8" height={360} />
+      <PanelSkeleton className="col-span-12 main-xl:col-span-4" height={360} />
       <PanelSkeleton className="col-span-12" height={180} />
     </div>
   );

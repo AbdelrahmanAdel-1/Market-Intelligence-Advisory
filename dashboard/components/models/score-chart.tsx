@@ -199,7 +199,7 @@ export function AverageChart({ daily, metric, label = MODELS.sentiment.label }: 
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <dl className="grid gap-2 sm:grid-cols-2">
+      <dl className="grid gap-2 main-sm:grid-cols-2">
         {ends.map((e) => (
           <div key={e.period} className="rounded-md bg-surface-2 px-3 py-2">
             <dt className="text-caption text-muted-foreground">{PERIOD_NAME(e.period)}: final average over {e.days} days</dt>

@@ -216,10 +216,10 @@ export function Replay({ model, series, tickers, names, initialDate, initialView
           <RankColumn model={model} rows={order(ranks)} prev={prevRanks} actual={actual} names={names} selected={selected} onSelect={setSelected} wide />
         )}
         {view === "side" && otherSeries && (
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-6 main-md:grid-cols-2">
             <RankColumn model={model} rows={order(ranks)} prev={prevRanks} actual={null} names={names} selected={selected} onSelect={setSelected} />
             <RankColumn model={other} rows={order(otherSeries.ranks[otherSeries.dates.indexOf(date)])} prev={index > 0 ? otherSeries.ranks[otherSeries.dates.indexOf(shared[index - 1])] : null} actual={null} names={names} selected={selected} onSelect={setSelected} />
-            <p className="text-caption text-muted-foreground md:col-span-2">Both models on the {shared.length} days they share. Select a company to follow it in both columns.</p>
+            <p className="text-caption text-muted-foreground main-md:col-span-2">Both models on the {shared.length} days they share. Select a company to follow it in both columns.</p>
           </div>
         )}
         {view === "outcome" && <Outcome model={model} tickers={tickers} ranks={ranks} actual={actual} selected={selected} onSelect={setSelected} />}
@@ -307,13 +307,13 @@ function RankColumn({ model, rows, prev, actual, names, selected, onSelect, wide
                 style={isSel ? { boxShadow: `inset 3px 0 0 ${MODEL_COLOR[model]}` } : undefined}>
                 <span className="num w-6 shrink-0 text-right text-[15px] font-semibold text-foreground">{r.rank}</span>
                 <span className="num w-12 shrink-0 font-semibold text-foreground">{r.t}</span>
-                {wide && <span className="hidden min-w-0 flex-1 truncate text-dense text-muted-foreground sm:block">{names[r.t]}</span>}
+                {wide && <span className="hidden min-w-0 flex-1 truncate text-dense text-muted-foreground main-sm:block">{names[r.t]}</span>}
                 <span className={cn("ms-auto inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-[11px] font-semibold", g.cls)}>{g.label}</span>
                 <span className="num w-12 shrink-0 text-right text-caption text-muted-foreground" aria-label={change ? `${change > 0 ? "up" : "down"} ${Math.abs(change)} since the previous day` : "no change"}>
                   {change > 0 ? <><ArrowUp className="inline size-3" aria-hidden />{change}</> : change < 0 ? <><ArrowDown className="inline size-3" aria-hidden />{-change}</> : "·"}
                 </span>
                 {actual && wide && (
-                  <span className="num hidden w-24 shrink-0 text-right text-caption text-muted-foreground md:block">{actual[r.i] != null ? `actual ${actual[r.i]}` : "actual —"}</span>
+                  <span className="num hidden w-24 shrink-0 text-right text-caption text-muted-foreground main-md:block">{actual[r.i] != null ? `actual ${actual[r.i]}` : "actual —"}</span>
                 )}
               </button>
             </li>
@@ -337,7 +337,7 @@ function Outcome({ model, tickers, ranks, actual, selected, onSelect }: { model:
   const H = 15 * 28;
   const y = (r: number) => (r - 0.5) * 28;
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid gap-4 main-lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <figure className="min-w-0 max-w-[520px]">
         <div className="flex justify-between text-caption font-medium text-muted-foreground"><span>Model {MODELS[model].letter}&rsquo;s rank</span><span>What happened next</span></div>
         <svg viewBox={`0 0 400 ${H}`} className="mt-1 w-full" role="img" aria-label={`Predicted against actual rank. Average miss ${avg.toFixed(1)} places. Biggest misses: ${misses.join(", ") || "none of 3 places or more"}.`}>

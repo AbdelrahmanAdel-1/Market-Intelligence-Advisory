@@ -12,7 +12,7 @@ const PHASES = [
 /** The three research phases as tabs; each tab says which question it answers. */
 export function PhaseTabs({ active }: { active: 1 | 2 | 3 }) {
   return (
-    <nav aria-label="Research phases" className="mb-6 grid gap-2 sm:grid-cols-3">
+    <nav aria-label="Research phases" className="mb-6 grid gap-2 main-sm:grid-cols-3">
       {PHASES.map((p, i) => {
         const current = i + 1 === active;
         return (
@@ -44,7 +44,7 @@ export function Findings({ children }: { children: React.ReactNode }) {
   return (
     <section aria-label="What we found" className="grid gap-3">
       <h2 className="text-[15px] leading-6 font-semibold text-foreground">What we found</h2>
-      <div className="grid gap-3 md:grid-cols-3">{children}</div>
+      <div className="grid gap-3 main-md:grid-cols-3">{children}</div>
     </section>
   );
 }

@@ -162,9 +162,9 @@ export function FeedFilters({
         e.preventDefault();
         apply({ q: q.trim() });
       }}
-      className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)]"
+      className="grid grid-cols-1 gap-4 main-sm:grid-cols-2 main-xl:grid-cols-[minmax(0,1fr)]"
     >
-      <div className="sm:col-span-2 xl:col-span-1">
+      <div className="main-sm:col-span-2 main-xl:col-span-1">
         <Field label="Search headlines" htmlFor="f-q" hint="Arabic words or a ticker. Press Enter.">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />
@@ -251,7 +251,7 @@ export function FeedFilters({
         <p className="text-[11px] leading-4 text-subtle">Pass: approved for the next NLP stage. Review: held, with the reasons on each article.</p>
       </fieldset>
 
-      <div className="flex items-center gap-3 sm:col-span-2 xl:col-span-1">
+      <div className="flex items-center gap-3 main-sm:col-span-2 main-xl:col-span-1">
         <button type="submit" className="h-8 rounded-lg bg-primary-hover px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed">
           Search
         </button>

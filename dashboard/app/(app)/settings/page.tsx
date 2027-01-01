@@ -22,8 +22,8 @@ export default function SettingsPage() {
         <Suspense fallback={<SkeletonBlock className="h-[106px] rounded-lg" />}>
           <Account part="header" />
         </Suspense>
-        <div className="grid items-start gap-6 xl:grid-cols-3">
-          <Panel id="profile" className="xl:col-span-2" title="Profile details" description="How you appear in the app. Saved to your account.">
+        <div className="grid items-start gap-6 main-xl:grid-cols-3">
+          <Panel id="profile" className="main-xl:col-span-2" title="Profile details" description="How you appear in the app. Saved to your account.">
             <Suspense fallback={<SkeletonBlock className="h-[180px] rounded-md" />}>
               <Account part="form" />
             </Suspense>

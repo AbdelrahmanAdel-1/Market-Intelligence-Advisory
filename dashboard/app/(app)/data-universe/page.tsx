@@ -65,13 +65,13 @@ async function DataUniverse() {
       {/* ── what the research stands on ───────────────────────────────── */}
       <Panel
         id="database"
-        className="col-span-12 lg:col-span-7"
+        className="col-span-12 main-lg:col-span-7"
         title="The data layer"
         description={`Everything in the project database. Prices from ${date(db.prices.first)} to ${date(db.prices.last)}.`}
         provenance={live.provenance}
         footnote={`News by source: ${db.newsBySource.map((s) => `${sourceName(s.name)} ${int(s.rows)}`).join(", ")}. ${int(db.indexPeriods)} index review periods are stored for point-in-time membership.`}
       >
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 main-sm:grid-cols-4">
           <Stat label="Securities" value={int(db.securities)} note={`${int(db.securitiesWithPrices)} with prices`} />
           <Stat label="Daily price rows" value={int(db.prices.rows)} note={`${date(db.prices.first)} to ${date(db.prices.last)}`} />
           {db.indices.slice(0, 1).map((ix) => (
@@ -83,7 +83,7 @@ async function DataUniverse() {
 
       <Panel
         id="poc"
-        className="col-span-12 lg:col-span-5"
+        className="col-span-12 main-lg:col-span-5"
         title="The POC study"
         description={`What every model and news page in this app uses: ${int(db.poc.companies)} companies, one year of news.`}
         provenance={live.provenance}
@@ -161,12 +161,12 @@ async function DataUniverse() {
       {/* ── how articles reach the companies ──────────────────────────── */}
       <Panel
         id="links"
-        className="col-span-12 lg:col-span-7"
+        className="col-span-12 main-lg:col-span-7"
         title="How articles are linked to companies"
         description="Each link between an article and a company keeps the method that made it, exactly as recorded in the database."
         provenance={news.provenance}
       >
-        <dl className="mb-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+        <dl className="mb-5 grid grid-cols-2 gap-x-6 gap-y-4 main-sm:grid-cols-4">
           <Stat label="Linked articles" value={int(cov.links.linkedArticles)} note={`of ${int(cov.links.articles)}`} />
           <Stat label="Not linked" value={int(unlinked)} note="market or macro news" />
           <Stat label="Companies covered" value={int(cov.links.companies)} note="with at least one link" />
@@ -183,7 +183,7 @@ async function DataUniverse() {
         />
       </Panel>
 
-      <Panel id="records" className="col-span-12 lg:col-span-5" title="From source records to articles" description="Every scraped record is kept with its source snapshot, so each article can be traced back." provenance={news.provenance}>
+      <Panel id="records" className="col-span-12 main-lg:col-span-5" title="From source records to articles" description="Every scraped record is kept with its source snapshot, so each article can be traced back." provenance={news.provenance}>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
           <Stat label="Source records" value={int(cov.records.sourceRecords)} note="in news_article_provenance" />
           <Stat label="Unique articles" value={int(cov.records.articles)} note={`${int(merged)} repeat records merged`} />
@@ -192,7 +192,7 @@ async function DataUniverse() {
       </Panel>
 
       <Panel id="rules" className="col-span-12" title="Rules applied" description="Fixed for the whole project, so every page reads the same article set.">
-        <dl className="grid gap-4 text-dense md:grid-cols-3">
+        <dl className="grid gap-4 text-dense main-md:grid-cols-3">
           <Rule term="Session mapping">
             Sessions run Sunday to Thursday. An article published after the session&apos;s close in Cairo (14:30, or 13:30 in Ramadan), or on a Friday, Saturday or holiday, maps to the next session, using the trading calendar in the database.
           </Rule>

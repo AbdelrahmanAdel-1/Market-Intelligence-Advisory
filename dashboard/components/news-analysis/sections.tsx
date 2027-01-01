@@ -21,7 +21,7 @@ export function ResearchPanel({ research, provenance }: { research: Research; pr
       provenance={provenance}
       footnote={`Diagnostic, not a trading result. ${int(period.scoredDates)} ranked days, ${date(period.first)} to ${date(period.last)}. News and no-news days are compared at the same predicted rank, because the model's most volatile pick can only turn out calmer. 95% intervals resample whole dates. Nine tests were planned; after correcting for testing nine things, the smallest adjusted p-value is ${num(smallestHolmP, 2)}.`}
     >
-      <div className="mb-5 grid gap-3 md:grid-cols-3">
+      <div className="mb-5 grid gap-3 main-md:grid-cols-3">
         <Finding tone="neutral" title="Laya’s tone: no evidence of improvement">
           Negative news is not followed by more unexpected volatility than other news, at any horizon. A model that learns from Laya&apos;s features does not predict the errors better than a simple baseline.
         </Finding>
@@ -212,7 +212,7 @@ export function CompanyTable({ companies, negative, events = true }: { companies
 export function DisagreementList({ items }: { items: NewsAnalysis["disagreements"] }) {
   if (!items.length) return <p className="text-dense text-muted-foreground">No opposite readings in this period.</p>;
   return (
-    <ul className="grid gap-3 md:grid-cols-2">
+    <ul className="grid gap-3 main-md:grid-cols-2">
       {items.map((d, i) => (
         <li key={`${d.url}-${d.ticker}-${i}`} className="grid gap-2 rounded-md border border-border p-3.5">
           <div className="flex items-center gap-2 text-caption text-muted-foreground">

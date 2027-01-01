@@ -46,7 +46,7 @@ export async function RankChange({ model, ticker, to, from, fromDates, fromMoved
 }) {
   const m = MODELS[model];
   const shell = (body: React.ReactNode) => (
-    <section id="change" aria-labelledby="change-title" className="col-span-12 min-w-0 scroll-mt-20 rounded-lg border border-border bg-surface-1 p-4 sm:p-5 md:p-6">
+    <section id="change" aria-labelledby="change-title" className="col-span-12 min-w-0 scroll-mt-20 rounded-lg border border-border bg-surface-1 p-4 main-sm:p-5 main-md:p-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-[60ch]">
           <h2 id="change-title" className="text-title-lg font-semibold text-foreground">Why did the rank change?</h2>
@@ -100,12 +100,12 @@ export async function RankChange({ model, ticker, to, from, fromDates, fromMoved
 
   return shell(
     <div className="grid min-w-0 gap-6">
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
+      <div className="grid min-w-0 gap-5 main-lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] main-lg:items-start">
         <RankStory c={c} moved={moved} />
         <Waterfall c={c} rows={rows} />
       </div>
 
-      <div className="grid min-w-0 gap-5 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-5 main-lg:grid-cols-2">
         <RankSplit c={c} />
         <div>
           <h3 className="text-body font-semibold text-foreground">In plain words</h3>

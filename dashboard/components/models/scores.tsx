@@ -29,7 +29,7 @@ export function verdict(v: PeriodMetric, m: MetricId, challenger: ChallengerKey 
 
 export function CompareScores({ periods, metric, challenger = "sentiment" }: { periods: ComparePeriod[]; metric: MetricId; challenger?: ChallengerKey }) {
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-4 main-md:grid-cols-2">
       {periods.map((p) => {
         const v = periodMetric(p, metric);
         if (!v) return null;

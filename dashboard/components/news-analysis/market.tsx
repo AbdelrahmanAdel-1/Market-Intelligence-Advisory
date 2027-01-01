@@ -101,7 +101,7 @@ export function JumpList({ jumps }: { jumps: NewsMarket["jumps"] }) {
   return (
     <ul className="divide-y divide-border">
       {jumps.map((j) => (
-        <li key={`${j.ticker}-${j.date}`} className="grid gap-2 py-3 first:pt-0 md:grid-cols-[13rem_1fr]">
+        <li key={`${j.ticker}-${j.date}`} className="grid gap-2 py-3 first:pt-0 main-md:grid-cols-[13rem_1fr]">
           <div className="text-dense">
             <div className="flex items-center gap-2">
               <Link href={`/news-analysis/${j.ticker}`} className="num font-semibold text-link hover:underline">{j.ticker}</Link>

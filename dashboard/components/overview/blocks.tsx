@@ -27,13 +27,13 @@ export function TopThree({ model, date, rows, moves, before, horizon, rankingHre
   return (
     <section aria-labelledby="top3-title" data-tour="top3" className="relative overflow-hidden rounded-xl border border-border bg-surface-1">
       <div aria-hidden className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: MODEL_COLOR[model] }} />
-      <div className="grid gap-6 p-5 md:p-6">
+      <div className="grid gap-6 p-5 main-md:p-6">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
               <ModelTag model={model} size="sm" /> <span aria-hidden>·</span> <span>Ranked after the close of {session(date)}</span>
             </p>
-            <h2 id="top3-title" className="mt-1.5 text-title-lg font-semibold tracking-[-0.01em] text-foreground md:text-[24px] md:leading-8">
+            <h2 id="top3-title" className="mt-1.5 text-title-lg font-semibold tracking-[-0.01em] text-foreground main-md:text-[24px] main-md:leading-8">
               Expected to move most over the next {horizon} sessions
             </h2>
             <p className="mt-1 max-w-[62ch] text-dense text-muted-foreground">A high place means large price moves up or down, not a forecast of losses. This is a volatility ranking, not advice to buy or sell.</p>
@@ -43,7 +43,7 @@ export function TopThree({ model, date, rows, moves, before, horizon, rankingHre
           </Link>
         </header>
 
-        <ol className="grid gap-3 sm:grid-cols-3">
+        <ol className="grid gap-3 main-sm:grid-cols-3">
           {top.map((r) => (
             <li key={r.ticker} className="flex min-w-0 flex-col gap-2 rounded-lg bg-surface-2 p-4">
               <div className="flex items-baseline justify-between gap-2">
@@ -65,7 +65,7 @@ export function TopThree({ model, date, rows, moves, before, horizon, rankingHre
             Biggest rank changes {before ? <span className="font-normal text-muted-foreground">since {fmtDate(before)}, 5 prediction days earlier</span> : null}
           </h3>
           {before && moves.length ? (
-            <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+            <ul className="grid gap-x-6 gap-y-1.5 main-sm:grid-cols-2">
               {moves.map((m) => {
                 const up = m.to < m.from;
                 return (
@@ -179,7 +179,7 @@ export function NewsVerdict({ baseline }: { baseline: Baseline }) {
   const days = rows[0]?.days ?? 0;
   return (
     <section id="does-news-help" aria-labelledby="news-help-title" data-tour="news" className="scroll-mt-20 rounded-xl border border-border bg-surface-1 p-5">
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-center">
+      <div className="grid gap-5 main-lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] main-lg:items-center">
         <header>
           <p className="text-caption text-muted-foreground">Does news help?</p>
           <h2 id="news-help-title" className="mt-1 text-[22px] leading-7 font-semibold tracking-[-0.01em] text-foreground first-letter:uppercase">
@@ -192,7 +192,7 @@ export function NewsVerdict({ baseline }: { baseline: Baseline }) {
         <div>
           <ul className="grid gap-3" aria-label="News model minus model A, unseen test, 95% range">
             {rows.map((r) => (
-              <li key={r.key} className="grid grid-cols-[minmax(0,9.5rem)_1fr] items-center gap-3 sm:grid-cols-[minmax(0,11rem)_1fr_9.5rem]">
+              <li key={r.key} className="grid grid-cols-[minmax(0,9.5rem)_1fr] items-center gap-3 main-sm:grid-cols-[minmax(0,11rem)_1fr_9.5rem]">
                 <ModelTag model={r.key} early={false} size="sm" className="text-dense" />
                 <span className="relative h-4 w-full" aria-hidden>
                   <span className="absolute inset-y-0 left-1/2 w-px bg-[var(--axis)]" />
@@ -203,13 +203,13 @@ export function NewsVerdict({ baseline }: { baseline: Baseline }) {
                     <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface-1" style={{ left: `${x(r.mean)}%`, backgroundColor: MODEL_COLOR[r.key] }} />
                   )}
                 </span>
-                <span className="num col-span-2 text-caption text-muted-foreground sm:col-span-1 sm:text-right">
+                <span className="num col-span-2 text-caption text-muted-foreground main-sm:col-span-1 main-sm:text-right">
                   <span className="font-semibold text-foreground">{num(r.mean, 3, true)}</span> [{num(r.lo, 3, true)}, {num(r.hi, 3, true)}]
                 </span>
               </li>
             ))}
           </ul>
-          <div className="mt-1 grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 sm:grid-cols-[minmax(0,11rem)_1fr_9.5rem]" aria-hidden>
+          <div className="mt-1 grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 main-sm:grid-cols-[minmax(0,11rem)_1fr_9.5rem]" aria-hidden>
             <span />
             <span className="flex justify-between text-[11px] text-muted-foreground"><span>lower than A</span><span>0</span><span>higher than A</span></span>
           </div>

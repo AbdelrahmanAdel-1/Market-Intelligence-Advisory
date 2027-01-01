@@ -107,7 +107,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
 
       <section aria-labelledby="lineup" className="grid gap-3">
         <h2 id="lineup" className="text-[15px] leading-6 font-semibold text-foreground">The models</h2>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 main-sm:grid-cols-2 main-xl:grid-cols-4">
           {MODEL_ORDER.map((k) => (
             <ModelCard key={k} model={k} metric={metric} score={scores[k]} best={best === k} href={rankingHref(k)} />
           ))}
@@ -229,7 +229,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         <Segmented
           label="Choose the model to compare with model A (price)"
           value={vs}
-          className="grid grid-cols-1 sm:w-full sm:grid-cols-3"
+          className="grid grid-cols-1 main-sm:w-full main-sm:grid-cols-3"
           options={CHALLENGERS.map((k) => ({ value: k, label: MODELS[k].label, hint: MODELS[k].question, href: vsHref(k), icon: <ModelIcon model={k} /> }))}
         />
         {unseen && dev && (

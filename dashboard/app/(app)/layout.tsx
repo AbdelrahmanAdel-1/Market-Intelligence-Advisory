@@ -73,7 +73,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         {/* Large screens: a right gutter keeps Dalil's floating launcher off the data. Phones: it is in the header. */}
-        <main id="main" className="flex-1 px-4 pt-6 pb-8 lg:pr-24 lg:pl-6">
+        <main id="main" className="@container/main min-w-0 flex-1 px-4 pt-6 pb-8 lg:pr-24 lg:pl-6">
           {/* Phones and tablets: Dalil's first-visit note, in the page flow (it pushes content, never covers it). */}
           <div id="dalil-note" className="lg:hidden" />
           <Suspense fallback={<PanelSkeleton height={420} />}>

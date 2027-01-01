@@ -45,7 +45,7 @@ export function BusinessView({ ticker, rank, total, light, row, provenance }: {
         <RiskLightTag light={light} />
         <p className="text-dense text-text-2">Ranked <span className="font-semibold text-foreground">{rank} of {total}</span> for expected price swings. {USE[light]}</p>
       </div>
-      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <dl className="grid gap-3 main-sm:grid-cols-2 main-xl:grid-cols-4">
         <Fact icon={Banknote} label="Typical daily move" value={daily == null ? "—" : `±${pct(daily)}`}
           sub={daily == null ? "No recent prices" : <>about <span className="num font-medium text-foreground">{money(daily)}</span> up or down on a normal day</>} />
         <Fact icon={CalendarRange} label={`Likely range, next ${HORIZON} sessions`} value={range == null ? "—" : `±${pct(range)}`}
@@ -103,7 +103,7 @@ export function RankingCheck({ ex, rows, scorecard, metric, modelLabel, provenan
       <div className="grid gap-4">
         <DayScore scorecard={scorecard} date={ex.date} metric={metric} />
         {known && (
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 main-md:grid-cols-2">
             <TopList title={`Flagged most volatile (top ${k})`} note={`${hits} of ${k} really were among the ${k} most volatile`}
               items={flagged.map((c) => ({ ticker: c.ticker, rank: c.rank, hit: (actual.get(c.ticker) ?? 99) <= k, detail: `actual rank ${actual.get(c.ticker)}` }))} />
             <TopList title={`Really moved most (top ${k})`} note="Known 20 sessions later; the model never saw it"
@@ -111,7 +111,7 @@ export function RankingCheck({ ex, rows, scorecard, metric, modelLabel, provenan
           </div>
         )}
         {periods.length > 0 && (
-          <dl className="grid gap-2 sm:grid-cols-2">
+          <dl className="grid gap-2 main-sm:grid-cols-2">
             {periods.map((p) => (
               <div key={p.key} className="rounded-md bg-surface-2 px-3 py-2">
                 <dt className="text-caption text-muted-foreground">{p.key === "final_test" ? "Unseen test" : "Development"}: average over {p.dates} days</dt>

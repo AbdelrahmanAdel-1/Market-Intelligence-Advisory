@@ -161,7 +161,7 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
         <GuardrailList guardrails={q.guardrails} total={total} />
       </Panel>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-6 main-xl:grid-cols-2">
         <Panel
           id="laya"
           title="How sure is Laya?"
@@ -209,7 +209,7 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
       </Panel>
 
       <More label="Show more: pass and review by month, timing notes and run details">
-        <div className="grid gap-6 xl:grid-cols-2">
+        <div className="grid gap-6 main-xl:grid-cols-2">
           <Panel id="monthly" title="By month" description="Articles per month by the session they count for, split into Pass and Review." provenance={provenance}>
             <MonthlyQuality monthly={q.monthly} />
           </Panel>
@@ -221,8 +221,8 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
           >
             {q.examples.timing.length ? <ExampleList examples={q.examples.timing.slice(0, 6)} timing info={info} /> : <p className="text-dense text-muted-foreground">No timing notes.</p>}
           </Panel>
-          <Panel id="run" title="Run details" description="What the run used, for anyone checking it." provenance={provenance} className="xl:col-span-2">
-            <dl className="grid gap-x-8 gap-y-2 text-dense sm:grid-cols-2">
+          <Panel id="run" title="Run details" description="What the run used, for anyone checking it." provenance={provenance} className="main-xl:col-span-2">
+            <dl className="grid gap-x-8 gap-y-2 text-dense main-sm:grid-cols-2">
               {[
                 ["Run id", q.run.runId],
                 ["Config", q.run.configVersion],

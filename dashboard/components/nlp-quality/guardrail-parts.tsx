@@ -30,7 +30,7 @@ export function DecisionStrip({
   const review = decisions.REVIEW ?? 0;
   return (
     <div className="grid gap-3">
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-3 main-sm:grid-cols-2 main-lg:grid-cols-4">
       {DECISIONS.map((d) => (
         <div key={d.key} className="rounded-lg border border-border bg-surface-1 p-4">
           <div className={cn("flex items-center gap-1.5 text-dense font-semibold", d.cls)}>
@@ -53,7 +53,7 @@ export function DecisionStrip({
       </div>
     </div>
     {review > 0 && (
-      <div className="grid gap-2 rounded-lg border border-border bg-surface-1 p-4 text-dense text-text-2 sm:grid-cols-2">
+      <div className="grid gap-2 rounded-lg border border-border bg-surface-1 p-4 text-dense text-text-2 main-sm:grid-cols-2">
         <p className="flex items-start gap-2">
           <MinusCircle className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
           <span>

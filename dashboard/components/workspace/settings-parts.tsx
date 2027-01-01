@@ -93,7 +93,7 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-5">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 main-sm:grid-cols-2">
         {FIELDS.map((f) => (
           <div key={f.id} className="grid gap-1.5">
             <label htmlFor={`profile-${f.id}`} className="text-caption font-medium text-muted-foreground">
@@ -144,7 +144,7 @@ export function ProfileHeader({ user }: { user: ProfileUser }) {
         <div className="truncate text-dense text-text-2">{detail || "Add your job title and organisation below"}</div>
         <div className="mt-0.5 truncate text-caption text-muted-foreground">{user.email}</div>
       </div>
-      <div className="flex flex-col items-start gap-2 sm:items-end">
+      <div className="flex flex-col items-start gap-2 main-sm:items-end">
         <span className="text-caption text-muted-foreground">Signed in on this browser · session lasts 7 days</span>
         <Button variant="outline" disabled={leaving} onClick={() => { setLeaving(true); void signOutNow(); }}>
           <LogOut className="size-4" aria-hidden /> {leaving ? "Signing out…" : "Sign out"}

@@ -29,7 +29,7 @@ export function CompanyPicker({ selected, options }: { selected: string[]; optio
           <li key={t} className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface-1 pr-1 pl-2.5 text-[13px]">
             <LineKey series={COMPANY_STYLE[k]} />
             <span className="font-semibold text-foreground">{t}</span>
-            <span className="hidden max-w-[14rem] truncate text-muted-foreground sm:inline">{name.get(t)}</span>
+            <span className="hidden max-w-[14rem] truncate text-muted-foreground main-sm:inline">{name.get(t)}</span>
             <button
               type="button"
               onClick={() => go(selected.filter((s) => s !== t))}

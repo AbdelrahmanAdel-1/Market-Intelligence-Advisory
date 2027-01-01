@@ -76,7 +76,7 @@ function SentimentView({ data }: { data: NewsAnalysis }) {
         note="No news is shown as a gap, never as neutral."
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 main-sm:grid-cols-3">
         <KpiTile label="Articles read" provenance={blocks.pulse} value={int(pulse.articles)} sub={`${date(pulse.weeks[0]?.week)} to ${date(pulse.weeks.at(-1)?.week)}`} />
         <KpiTile label="Negative" provenance={blocks.pulse} value={pct(negShare, 0)} sub={`${int(pulse.labelCounts.negative)} articles`} />
         <KpiTile label="Positive" provenance={blocks.pulse} value={pct(pulse.labelCounts.positive / pulse.articles, 0)} sub={`${int(pulse.labelCounts.positive)} articles`} />
@@ -92,7 +92,7 @@ function SentimentView({ data }: { data: NewsAnalysis }) {
         <PulseChart weeks={pulse.weeks} />
       </ChartPanel>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-6 main-xl:grid-cols-2">
         <Panel id="negative-concentration" title="Negative share by company" description="Percent of each company's articles read as negative." provenance={blocks.pulse}>
           <ul className="grid gap-2">
             {pulse.companies.map((c) => (
@@ -143,13 +143,13 @@ function EventsView({ data }: { data: NewsAnalysis }) {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 main-sm:grid-cols-3">
         <KpiTile label="Events found" provenance={blocks.events} value={int(events.eventRows)} sub={real ? "approved articles, one per company named" : "one per company mentioned"} />
         <KpiTile label="Still pending" provenance={blocks.events} value={int(pendingCount)} sub="not completed yet" />
         <KpiTile label="Laya and LLM agree" provenance={blocks.events} value={pct(events.agreement.rate, 0)} sub={`of ${int(events.agreement.pairs)} articles`} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-6 main-xl:grid-cols-2">
         <Panel id="event-types" title="Events by type" provenance={blocks.events}>
           <EventTypes types={events.types} />
         </Panel>
@@ -175,7 +175,7 @@ function EventsView({ data }: { data: NewsAnalysis }) {
       </Panel>
 
       <Panel id="agreement" title="Do Laya and the LLM agree?" description="Rows: Laya's label. Columns: the LLM's direction. The diagonal is agreement." provenance={blocks.events}>
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
+        <div className="grid gap-6 main-lg:grid-cols-[minmax(0,22rem)_1fr]">
           <AgreementMatrix agreement={events.agreement} />
           <div className="grid content-start gap-3">
             <h3 className="text-dense font-semibold text-foreground">When they disagree</h3>

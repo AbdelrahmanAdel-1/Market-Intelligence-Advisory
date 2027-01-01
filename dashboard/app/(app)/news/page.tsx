@@ -92,8 +92,8 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
   ].filter(Boolean) as { label: string; href: string }[];
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="xl:sticky xl:top-[76px] xl:self-start">
+    <div className="grid grid-cols-1 gap-6 main-xl:grid-cols-[280px_minmax(0,1fr)]">
+      <aside className="main-xl:sticky main-xl:top-[76px] main-xl:self-start">
         <Panel title="Filters" dense>
           <FeedFilters
             key={JSON.stringify(values)}

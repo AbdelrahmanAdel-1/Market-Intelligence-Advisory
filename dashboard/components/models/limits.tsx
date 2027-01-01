@@ -40,10 +40,10 @@ export async function Limits() {
   ];
 
   return (
-    <section id="limits" aria-labelledby="limits-title" data-tour="limits" className="scroll-mt-20 rounded-xl border border-border bg-surface-1 p-5 md:p-6">
+    <section id="limits" aria-labelledby="limits-title" data-tour="limits" className="scroll-mt-20 rounded-xl border border-border bg-surface-1 p-5 main-md:p-6">
       <h2 id="limits-title" className="text-title-lg font-semibold text-foreground">Limits and next steps</h2>
       <p className="mt-1 max-w-[70ch] text-body text-text-2">Enough to demonstrate the method end to end, not enough to prove a result. Read every number on these pages with these limits in mind.</p>
-      <div className="mt-5 grid gap-6 lg:grid-cols-[3fr_2fr]">
+      <div className="mt-5 grid gap-6 main-lg:grid-cols-[3fr_2fr]">
         <div>
           <h3 className="inline-flex items-center gap-2 text-body font-semibold text-foreground"><CircleSlash className="size-4 text-muted-foreground" aria-hidden />What this study cannot tell you</h3>
           <ul className="mt-2 grid gap-2 text-dense text-text-2">

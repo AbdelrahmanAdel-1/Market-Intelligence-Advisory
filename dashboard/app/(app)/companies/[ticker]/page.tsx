@@ -137,7 +137,7 @@ function Summary({ d, href, ctx, row }: { d: PocCompanyDetail; href: (t: string)
   const m = MODELS[ctx.model];
   return (
     <div className="grid gap-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 main-sm:grid-cols-2 main-xl:grid-cols-4">
         <KpiTile label="Last close" provenance={REAL} value={egp(c.lastClose)} sub={c.lastDate ? `On ${session(c.lastDate)}.` : undefined} />
         <KpiTile label="Change over the year" provenance={REAL} value={<Change value={c.yearChange} className="text-[30px] leading-9 font-semibold [&_svg]:size-6" />} sub="1 Aug 2021 to 31 Jul 2022, adjusted for dividends and splits." />
         <KpiTile label={`Place in model ${m.letter}'s ranking`} provenance={REAL} value={row ? <span className="flex items-center gap-2">{row.rank}<span className="text-[15px] font-normal text-muted-foreground">of 15</span></span> : DASH}
@@ -145,16 +145,16 @@ function Summary({ d, href, ctx, row }: { d: PocCompanyDetail; href: (t: string)
         <KpiTile label="News" provenance={REAL} value={news.articles ? `${int(news.articles)} articles` : DASH} sub={news.articles ? `${pct(news.negativeShare, 0)} read as negative by Laya, on ${int(news.newsDays)} days.` : "No articles in the POC year (not the same as neutral news)."} />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 main-lg:grid-cols-5">
         {row && (
-          <Panel id="why" className="lg:col-span-2" title="Why it ranks here" description={`${m.name[0].toUpperCase()}${m.name.slice(1)} after the close of ${session(ctx.date)}, for the next 20 sessions.`}
+          <Panel id="why" className="main-lg:col-span-2" title="Why it ranks here" description={`${m.name[0].toUpperCase()}${m.name.slice(1)} after the close of ${session(ctx.date)}, for the next 20 sessions.`}
             footnote={<Link href={href("risk")} className={linkCls}>Rank history and all reasons <ArrowRight className="size-3.5" aria-hidden /></Link>}>
             <p className="text-[15px] font-semibold text-foreground">{row.reason}</p>
             <p className="mt-1 text-dense text-text-2">{row.evidence}</p>
             <p className="mt-3 text-caption text-muted-foreground">The rank measures expected price swings, not expected profit or loss. Place 1 is the company expected to swing the most.</p>
           </Panel>
         )}
-        <Panel id="price-glance" className={row ? "lg:col-span-3" : "lg:col-span-5"} title="Price over the year" description="Adjusted closing price, EGP."
+        <Panel id="price-glance" className={row ? "main-lg:col-span-3" : "main-lg:col-span-5"} title="Price over the year" description="Adjusted closing price, EGP."
           footnote={<Link href={href("price")} className={linkCls}>Price details <ArrowRight className="size-3.5" aria-hidden /></Link>}>
           <PriceChart prices={prices} height={180} />
         </Panel>
@@ -195,7 +195,7 @@ function PriceTab({ d }: { d: PocCompanyDetail }) {
         footnote="Missing sessions are left as gaps; no price is filled in.">
         <PriceChart prices={prices} height={300} />
       </ChartPanel>
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-3 main-md:grid-cols-3 main-xl:grid-cols-5">
         {stats.map(([term, value, note]) => (
           <div key={term} className="rounded-lg border border-border bg-surface-1 p-3.5">
             <dt className="text-caption font-medium text-muted-foreground">{term}</dt>
@@ -247,7 +247,7 @@ function RiskTab({ d, ctx, row, history, ex }: { d: PocCompanyDetail; ctx: Model
               <RiskLightTag light={row.light} />
               <span className="text-dense text-text-2">{row.rank} of 15 · <span className="font-medium text-foreground">{row.reason}</span></span>
             </div>
-            <ul className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid gap-3 main-sm:grid-cols-2">
               {notes.map((n) => (
                 <li key={n.group} className="rounded-md border border-border/70 p-3">
                   <div className="text-caption font-medium text-muted-foreground">{ex?.groups.find((g) => g.id === n.group)?.label ?? n.group}</div>
@@ -270,7 +270,7 @@ function NewsTab({ d }: { d: PocCompanyDetail }) {
   const totals = news.months.reduce((a, m) => ({ positive: a.positive + m.positive, neutral: a.neutral + m.neutral, negative: a.negative + m.negative }), { positive: 0, neutral: 0, negative: 0 });
   return (
     <div className="grid gap-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 main-sm:grid-cols-3">
         {(["positive", "neutral", "negative"] as const).map((k) => (
           <div key={k} className="flex items-center justify-between rounded-lg border border-border bg-surface-1 p-3.5">
             <ToneTag tone={k} />

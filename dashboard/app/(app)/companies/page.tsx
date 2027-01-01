@@ -82,7 +82,7 @@ async function Companies({ searchParams }: { searchParams: Promise<SearchParams>
           Volatility group and rank from {MODELS[ctx.model].name} after the close of {session(ctx.date)}. 1-year change uses adjusted prices.
         </p>
       </div>
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-3 main-sm:grid-cols-2 main-xl:grid-cols-3 main-2xl:grid-cols-4">
         {rows.map((c) => (
           <li key={c.ticker} className="min-w-0">
             <CompanyCard c={c} query={query} />
@@ -95,7 +95,7 @@ async function Companies({ searchParams }: { searchParams: Promise<SearchParams>
 
 function CardsSkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 main-sm:grid-cols-2 main-xl:grid-cols-3 main-2xl:grid-cols-4">
       {Array.from({ length: 6 }, (_, i) => (
         <SkeletonBlock key={i} className="h-[196px] rounded-lg" />
       ))}

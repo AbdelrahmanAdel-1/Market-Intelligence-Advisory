@@ -122,7 +122,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
           <RiskLightTag light={company.light} />
           <p className="text-body font-medium text-foreground">{VERDICT[company.light]}</p>
         </div>
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid gap-3 main-md:grid-cols-2">
           {company.notes
             .map((n) => ({ ...n, push: groupPush(company, ex, n.group) }))
             .sort((a, b) => Math.abs(b.push) - Math.abs(a.push))
@@ -148,7 +148,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
 
       <ChartPanel
         id="breakdown"
-        className="col-span-12 lg:col-span-7"
+        className="col-span-12 main-lg:col-span-7"
         title={`How the volatility score of ${company.ticker} adds up`}
         description={`${company.ticker} scores ${num(Math.abs(company.fromAverage) * 100, 1)} points ${company.fromAverage >= 0 ? "above" : "below"} that day's average company. The biggest part comes from "${main.label}" (${pts(main.push)}).`}
         provenance={result.provenance}
@@ -167,7 +167,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
 
       <ChartPanel
         id="drivers"
-        className="col-span-12 lg:col-span-5"
+        className="col-span-12 main-lg:col-span-5"
         title="What drives the model overall"
         description={`${top.label} carries ${pct(top.share, 0)} of the model: ${DRIVER[top.id] ?? "it weighs most"}.`}
         provenance={result.provenance}

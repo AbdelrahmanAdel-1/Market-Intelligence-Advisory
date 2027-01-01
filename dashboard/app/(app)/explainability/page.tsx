@@ -73,8 +73,8 @@ function ExplainSkeleton() {
     <div className="grid grid-cols-12 gap-6" aria-busy="true" aria-label="Loading explainability">
       <PanelSkeleton className="col-span-12" height={72} />
       <PanelSkeleton className="col-span-12" height={320} />
-      <PanelSkeleton className="col-span-12 lg:col-span-7" height={420} />
-      <PanelSkeleton className="col-span-12 lg:col-span-5" height={420} />
+      <PanelSkeleton className="col-span-12 main-lg:col-span-7" height={420} />
+      <PanelSkeleton className="col-span-12 main-lg:col-span-5" height={420} />
     </div>
   );
 }

@@ -204,7 +204,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
       {bar}
       {picker}
       <div className="grid grid-cols-12 gap-6">
-        <section aria-labelledby="differences-title" className="col-span-12 rounded-lg border border-border bg-surface-1 p-5 md:p-6" data-tour="compare-summary">
+        <section aria-labelledby="differences-title" className="col-span-12 rounded-lg border border-border bg-surface-1 p-5 main-md:p-6" data-tour="compare-summary">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="differences-title" className="text-title-lg font-semibold text-foreground">The main differences</h2>
             <ModelTag model={model} size="sm" />
@@ -221,7 +221,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         <ChartPanel
           id="rank-history"
-          className="col-span-12 lg:col-span-7"
+          className="col-span-12 main-lg:col-span-7"
           title={`Place in model ${m.letter}'s volatility ranking`}
           description={`1 = largest expected moves among ${h.tickers.length}. ${rankDates.length} prediction days${model === "price" ? "" : "; the model has no predictions outside its two test periods, so the line has gaps"}.`}
           legend={legend}
@@ -232,7 +232,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         <Panel
           id="drivers"
-          className="col-span-12 lg:col-span-5"
+          className="col-span-12 main-lg:col-span-5"
           title={`What drives model ${m.letter} on ${fmtDate(date)}`}
           description="Points each factor adds to or takes off the score, compared with the average company that day."
           footnote="Points: the score ×100. Exact, because the model is linear."
@@ -251,7 +251,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         <ChartPanel
           id="actual-volatility"
-          className="col-span-12 lg:col-span-6"
+          className="col-span-12 main-lg:col-span-6"
           title="What actually happened: weekly volatility"
           description="Standard deviation of daily returns in each EGX week (at least 3 returns). The same for every model."
           legend={legend}
@@ -266,7 +266,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         <ChartPanel
           id="price"
-          className="col-span-12 lg:col-span-6"
+          className="col-span-12 main-lg:col-span-6"
           title="Price, indexed to 100"
           description={`Adjusted close, ${fmtDate(domain[0])} = 100, so companies with different prices can be compared.`}
           legend={legend}
@@ -277,7 +277,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         <ChartPanel
           id="news-coverage"
-          className="col-span-12 lg:col-span-6"
+          className="col-span-12 main-lg:col-span-6"
           title="News coverage"
           description="Articles about the company per EGX week, as linked to it by the news layer. Zero means no articles that week."
           legend={legend}
@@ -288,7 +288,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
         <ChartPanel
           id="news-tone"
-          className="col-span-12 lg:col-span-6"
+          className="col-span-12 main-lg:col-span-6"
           title="News tone"
           description="Average Laya net tone (positive minus negative, −1 to +1) over the week's sessions with news. Weeks without news are gaps, not neutral."
           legend={legend}
@@ -345,8 +345,8 @@ function DriverTable({ rows, tickers }: { rows: DriverRow[]; tickers: string[] }
                 <td key={tickers[k]} className="num px-1.5 py-2 text-right text-foreground">{num(v * 100, 1, true)}</td>
               )) : r.pushes.map((v, k) => (
                 <td key={tickers[k]} className="px-1.5 py-2">
-                  <span className="grid grid-cols-[2.75rem] items-center gap-1.5 sm:grid-cols-[minmax(24px,1fr)_2.75rem]">
-                    <span className="relative hidden h-4 sm:block">
+                  <span className="grid grid-cols-[2.75rem] items-center gap-1.5 main-sm:grid-cols-[minmax(24px,1fr)_2.75rem]">
+                    <span className="relative hidden h-4 main-sm:block">
                       <span aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-border-strong" />
                       <span aria-hidden className={cn("absolute inset-y-[2px]", v >= 0 ? "left-1/2 rounded-r-[3px]" : "right-1/2 rounded-l-[3px]")} style={{ width: `${(Math.abs(v) / max) * 50}%`, background: v >= 0 ? RAISES : LOWERS }} />
                     </span>

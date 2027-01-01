@@ -44,7 +44,7 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
 
   return (
     <div className="grid grid-cols-12 gap-6">
-      <div className="col-span-12 grid content-start gap-6 xl:col-span-8">
+      <div className="col-span-12 grid content-start gap-6 main-xl:col-span-8">
         <section aria-labelledby="rules-title" className="grid content-start gap-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="rules-title" className="text-[15px] leading-6 font-semibold text-foreground">
@@ -102,7 +102,7 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
         <History rules={rules.filter((r) => r.enabled)} hits={hits} />
       </div>
 
-      <aside className="col-span-12 grid content-start gap-4 xl:col-span-4">
+      <aside className="col-span-12 grid content-start gap-4 main-xl:col-span-4">
         <NewRule lists={lists} onCreate={(r) => setRules([...rules, r])} />
         <p className="text-caption text-muted-foreground">
           Rules are stored in this browser only. The app replays them on the POC year; it does not watch the market live or send emails.
@@ -141,7 +141,7 @@ function History({ rules, hits }: { rules: AlertRule[]; hits: Map<string, AlertH
           <>
             <ol className="divide-y divide-border/60">
               {sessions.slice(0, shown).map((d) => (
-                <li key={d} className="grid gap-2 py-3 first:pt-0 sm:grid-cols-[150px_1fr]">
+                <li key={d} className="grid gap-2 py-3 first:pt-0 main-sm:grid-cols-[150px_1fr]">
                   <span className="num text-dense font-medium text-foreground">{session(d)}</span>
                   <ul className="grid gap-1.5">
                     {rules.map((r) => {

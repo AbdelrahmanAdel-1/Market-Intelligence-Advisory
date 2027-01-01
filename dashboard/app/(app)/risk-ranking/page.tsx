@@ -104,7 +104,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
           provenance={day.provenance}
           footnote="Daily volatility: how much the price typically moved in a day over the last 20 sessions. Actual rank and largest fall were known only 20 sessions later; the model never saw them. The news column is context only and does not change the ranking."
         >
-          <div className="mb-4 grid gap-3 sm:grid-cols-[auto_1fr] sm:items-start">
+          <div className="mb-4 grid gap-3 main-sm:grid-cols-[auto_1fr] main-sm:items-start">
             <div className="rounded-lg bg-surface-2 px-4 py-3">
               <p className="text-caption text-muted-foreground">Typical daily volatility</p>
               <p className="num text-[22px] leading-7 font-semibold text-foreground">{median == null ? DASH : `±${pct(median)}`}</p>

@@ -19,7 +19,7 @@ function hrefFor(path: string, search: URLSearchParams | null, k: ModelKey) {
 
 function Options({ path, search, value, models, className }: { path: string; search: URLSearchParams | null; value: ModelKey; models: ModelKey[]; className?: string }) {
   return (
-    <nav aria-label="Model" className={cn("grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-1 p-1 md:inline-grid md:grid-flow-col md:grid-cols-none", className)}>
+    <nav aria-label="Model" className={cn("grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-1 p-1 main-md:inline-grid main-md:grid-flow-col main-md:grid-cols-none", className)}>
       {models.map((k) => {
         const m = MODELS[k];
         const current = k === value;

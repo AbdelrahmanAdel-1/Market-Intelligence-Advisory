@@ -83,7 +83,7 @@ async function MarketBody() {
         <ReactionTable rows={m.reactionTone} measures={main} caption="Market reaction by Laya tone" groupLabel={(g) => TONE[g] ?? g} />
         <ReactionKey />
         <More label="Show more measures and event types" className="mt-4">
-          <div className="grid gap-6">
+          <div className="grid gap-6 [&>*]:min-w-0">
             <div>
               <h3 className="mb-2 text-dense font-semibold text-foreground">All measures, by tone</h3>
               <ReactionTable rows={m.reactionTone} measures={m.measures} caption="Market reaction by Laya tone, all measures" groupLabel={(g) => TONE[g] ?? g} />
@@ -97,7 +97,7 @@ async function MarketBody() {
         </More>
       </Panel>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid gap-6 main-xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Panel
           id="jump-rates"
           title="Was there news before the jumps?"
