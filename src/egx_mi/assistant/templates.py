@@ -901,10 +901,7 @@ def clarify(c: Clarify, f: Fmt, study: tuple[dt.date, dt.date]) -> Answer:
     elif c.reason == "term":
         text = t(lang, "Which term do you mean?", "أي مصطلح تقصد؟")
     elif c.reason == "company_unknown":
-        n = f.int((c.detail or {}).get("total", 15))
-        text = NOT_FOUND[lang] + " " + t(lang, f"This app covers {n} companies in this prototype; pick one on the "
-                                               "Companies page.",
-                                         f"يغطي التطبيق {n} شركة في هذا النموذج الأولي؛ اختر واحدة من صفحة الشركات.")
+        text = unknown_sentence(lang, f, [], (c.detail or {}).get("total", 15))
         return Answer("not_found", lang, "clarification_needed", text,
                       sources=[Source(t(lang, "Open the Companies page", "افتح صفحة الشركات"), href("/companies"))],
                       buttons=[see_companies(lang, f, (c.detail or {}).get("total", 15))])
@@ -1072,13 +1069,32 @@ def _join(lang: str, items: list[str]) -> str:
 
 
 def outside_sentence(lang: str, f: Fmt, tickers: list[str], total: int) -> str:
-    """"EFIH is not one of the 15 companies in this prototype." Tickers were found in our database, never guessed."""
+    """"EFIH is listed on the Egyptian Exchange, but ..." Tickers were found in our database, never guessed."""
     n, who = f.int(total), _join(lang, tickers)
     if len(tickers) == 1:
-        return t(lang, f"{who} is not one of the {n} companies in this prototype.",
-                 f"{RLM}{who} ليست ضمن الشركات الـ{n} في هذا النموذج الأولي.")
-    return t(lang, f"{who} are not among the {n} companies in this prototype.",
-             f"{RLM}{who} {'ليستا' if len(tickers) == 2 else 'ليست'} ضمن الشركات الـ{n} في هذا النموذج الأولي.")
+        return t(lang, f"{who} is listed on the Egyptian Exchange, but it is not one of the {n} companies this "
+                       "prototype studies, so Dalil has no ranking or news for it.",
+                 f"{RLM}{who} مدرجة في البورصة المصرية، لكنها ليست ضمن الشركات الـ{n} التي يدرسها هذا النموذج "
+                 "الأولي، لذلك لا يوجد لدى دليل ترتيب أو أخبار لها.")
+    return t(lang, f"{who} are listed on the Egyptian Exchange, but they are not among the {n} companies this "
+                   "prototype studies, so Dalil has no ranking or news for them.",
+             f"{RLM}{who} مدرجة في البورصة المصرية، لكنها ليست ضمن الشركات الـ{n} التي يدرسها هذا النموذج "
+             "الأولي، لذلك لا يوجد لدى دليل ترتيب أو أخبار لها.")
+
+
+def unknown_sentence(lang: str, f: Fmt, words: list[str], total: int) -> str:
+    """A name we have no data on at all. `words` are the user's own capital words (never a reader's text); with
+    none, the company is not named back."""
+    n = f.int(total)
+    if words:
+        who = _join(lang, words)
+        first = t(lang, f"{who} {'is' if len(words) == 1 else 'are'} not in our data.",
+                  f"{RLM}{who} ليست في بياناتنا.")
+    else:
+        first = t(lang, "That company is not in our data.", "هذه الشركة ليست في بياناتنا.")
+    return first + " " + t(lang, f"Dalil covers only the Egyptian stock market (EGX), and this prototype studies {n} "
+                                 "EGX companies.",
+                           f"يعمل دليل على سوق الأسهم المصري (EGX) فقط، ويدرس هذا النموذج الأولي {n} شركة مدرجة فيه.")
 
 
 def foreign_sentence(lang: str, f: Fmt, names: list[str], total: int) -> str:
@@ -1136,9 +1152,10 @@ def with_dropped(a: Answer, f: Fmt, sentences: list[str], total: int | None) -> 
     return a
 
 
-def outside_only(lang: str, f: Fmt, tickers: list[str], total: int, intent: str) -> Answer:
-    """Every company asked about is outside the prototype: say so, offer the list, never answer about another one."""
-    text = outside_sentence(lang, f, tickers, total)
+def outside_only(lang: str, f: Fmt, tickers: list[str], total: int, intent: str, listed: bool = True) -> Answer:
+    """Every company asked about is outside the prototype: say so, offer the list, never answer about another one.
+    `listed`: the tickers are other EGX companies in our database; otherwise names we have no data on."""
+    text = outside_sentence(lang, f, tickers, total) if listed else unknown_sentence(lang, f, tickers, total)
     return Answer("not_found", lang, intent, text, sources=[Source(t(lang, "Open the Companies page", "افتح صفحة الشركات"), href("/companies"))],
                   buttons=[see_companies(lang, f, total),
                            Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"),

@@ -57,6 +57,8 @@ log = logging.getLogger("egx_mi.dalil")
 MODEL_PAGES = ("/", "/risk-ranking", "/explainability", "/companies/compare", "/risk-ranking/heatmap")
 PARAM_TO_KEY = {"sentiment": "sentiment", "news": "sentiment", "b": "sentiment", "analysis": "analysis", "c": "analysis",
                 "news-only": "newsOnly", "newsonly": "newsOnly", "d": "newsOnly", "price": "price", "a": "price"}
+# Intents whose answer never depends on a company: a company the reader flags does not change them.
+NO_COMPANY_NEEDED = ("buy_sell_or_price_prediction", "glossary", "capabilities", "compare_models", "news_help")
 ACTION_KEYS = {"intent", "language", "model", "date", "date_from", "companies", "top_n", "term", "period", "order"}
 REFERENCE_TTL_S = 300.0
 # A local reading may end in these questions back: they state facts about the data, not doubts about the question.
@@ -289,6 +291,15 @@ class Engine:
                             u = parse_understood(raw, asked or "")
                         except InvalidUnderstanding:
                             u = Understood(intent="clarification_needed", language=lang)
+                        # The reader says another company is named and none of ours is: say we have no data on it
+                        # and which market Dalil covers. Never a name from the reader; only the user's own capitals.
+                        if u.other_company and not u.companies and u.intent not in NO_COMPANY_NEEDED \
+                                and not ref.companies.spans(f" {normalise(asked or '')} ") \
+                                and not ref.outside.scan(asked or "", ref.companies):
+                            f = T.Fmt(lang)
+                            words = unknown_tickers(asked or "", ref.companies, ref.outside)
+                            a = T.outside_only(lang, f, words, len(ref.companies.refs), "not_supported", listed=False)
+                            return Result(T.check(a, f), None, True, path=path, gemini_requests=sent)
                 # Our own cross-check: "the least volatile company" is the ranking from the calmest up, never the
                 # usual most-volatile list, whichever reader took it.
                 if action is None and L.asks_least(asked or "") and u.order is None and not u.companies \
@@ -348,7 +359,7 @@ class Engine:
         if isinstance(planned, Clarify):
             named = dropped.outside or (dropped.unknown if planned.reason == "company_unknown" else [])
             if named and planned.reason in ("company_unknown", "company") and u.intent != "compare_companies":
-                return T.check(T.outside_only(u.language, f, named, total, u.intent), f), None
+                return T.check(T.outside_only(u.language, f, named, total, u.intent, bool(dropped.outside)), f), None
             a = T.clarify(planned, f, study)
             return T.check(T.with_dropped(a, f, dropped.sentences(u.language, f, total, None),
                                           total if dropped.outside or dropped.foreign else None), f), None
@@ -356,7 +367,7 @@ class Engine:
         # A one-company question whose company is outside the prototype: never answer about the page's company.
         if (dropped.outside or dropped.unknown) and q.intent in ONE_COMPANY and "company" in q.from_context:
             named = dropped.outside or dropped.unknown
-            return T.check(T.outside_only(q.language, f, named, total, q.intent), f), q.action()
+            return T.check(T.outside_only(q.language, f, named, total, q.intent, bool(dropped.outside)), f), q.action()
         if q.intent == "news" and q.period:
             span = next((p for p in ref.periods.get("price", [])
                          if p.key == ("final_test" if q.period == "unseen" else "development")), None)

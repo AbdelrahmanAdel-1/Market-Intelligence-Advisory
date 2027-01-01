@@ -83,3 +83,55 @@ def test_most_volatile_is_unchanged(engine):
     a = engine.ask(question="most volatile companies", context=DAY).answer
     assert a.visual["order"] == "most"
     assert not L.asks_least("most volatile companies")
+
+
+# Any other company: the reader only says yes or no ("another company is named"); the name is never repeated.
+def other(intent: str, lang: str = "en") -> str:
+    return json.dumps({**json.loads(reading(intent, lang)), "other_company": True})
+
+
+@pytest.mark.parametrize("question, lang, start", [
+    ("why is zara not in the ranking", "en", "That company is not in our data."),
+    ("وليه شركة جهينة مش موجودة؟", "ar", "هذه الشركة ليست في بياناتنا."),
+])
+def test_any_other_company_gets_the_market_we_cover(engine, question, lang, start):
+    engine.use_local = False
+    engine.provider = FakeProvider(scripted=[other("available_data", lang)])
+    a = engine.ask(question=question, context=DAY).answer
+    assert a.status == "not_found" and a.text.startswith(start)
+    assert "zara" not in a.text.lower() and "جهينة" not in a.text
+    assert ("(EGX)" in a.text) and ("15" in a.text)
+
+
+def test_other_company_flag_is_ignored_when_one_of_ours_is_named(engine):
+    engine.use_local = False
+    engine.provider = FakeProvider(scripted=[json.dumps({**json.loads(reading("company_rank", companies=["COMI"])),
+                                                         "other_company": True})])
+    a = engine.ask(question="Where does COMI rank on 26 May 2022?", context=DAY).answer
+    assert a.status == "answer"
+
+
+def test_other_company_flag_does_not_turn_a_refusal_into_no_data(engine):
+    engine.use_local = False
+    engine.provider = FakeProvider(scripted=[other("buy_sell_or_price_prediction")])
+    a = engine.ask(question="should i buy zara shares", context=DAY).answer
+    assert "not in our data" not in a.text
+
+
+def test_a_name_the_reader_could_not_match_gets_the_market_we_cover(engine):
+    engine.use_local = False
+    engine.provider = FakeProvider(scripted=[reading("company_rank", companies=["Juhayna"])])
+    a = engine.ask(question="where does juhayna rank", context=DAY).answer
+    assert a.status == "not_found" and a.text.startswith("That company is not in our data.") and "(EGX)" in a.text
+
+
+def test_decision_reader_sends_the_other_company_question_and_reads_it():
+    from egx_mi.assistant import decision as Dn
+    payload = {"question": "why is zara not here", "companies": [{"ticker": "COMI", "en": "CIB", "ar": None}]}
+    assert Dn.build_questions(payload)["other_company"]["type"] == "noul"
+    base = {k: {"choice": "none"} for k in ("model", "date_keyword", "top_n", "term", "period", "unsupported_part")}
+    base["intent"] = {"choice": "available_data", "probabilities": {"available_data": 0.9}}
+    for p, want in ((0.9, True), (0.6, False)):
+        out = json.loads(Dn.to_understood_json({**base, "other_company": {"noul": p}, "company_0": {"noul": 0.1}},
+                                               payload))
+        assert out["other_company"] is want

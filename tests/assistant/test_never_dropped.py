@@ -44,7 +44,7 @@ def test_a_dropped_company_is_named_and_the_rest_is_compared(engine):
     a = engine.ask(question="Compare ABUK, COMI and EFIH for model A on 26 May 2022", context=DAY).answer
     assert a.status == "answer" and a.intent == "compare_companies"
     assert [c["ticker"] for c in a.visual["cards"]] == ["COMI", "ABUK"] or len(a.visual["cards"]) == 2
-    assert a.text.endswith("EFIH is not one of the 15 companies in this prototype.")
+    assert a.text.endswith("EFIH is listed on the Egyptian Exchange, but it is not one of the 15 companies this prototype studies, so Dalil has no ranking or news for it.")
     assert labels(a)[0] == "See the 15 companies"
     assert a.buttons[0].action == {"intent": "company_list", "language": "en"}
 
@@ -54,7 +54,8 @@ def test_two_dropped_companies_in_arabic(engine):
     a = engine.ask(question="قارن بين ABUK و COMI و EFIH و TMGH للنموذج A يوم 26 مايو 2022", context=DAY).answer
     assert a.status == "answer"
     plain = a.text.replace("\u2066", "").replace("\u2069", "").replace("\u200f", "")
-    assert plain.endswith("EFIH وTMGH ليستا ضمن الشركات الـ15 في هذا النموذج الأولي.")
+    assert plain.endswith("EFIH وTMGH مدرجة في البورصة المصرية، لكنها ليست ضمن الشركات الـ15 التي يدرسها هذا النموذج "
+                          "الأولي، لذلك لا يوجد لدى دليل ترتيب أو أخبار لها.")
     assert labels(a)[0].replace("\u2066", "").replace("\u2069", "") == "عرض الشركات الـ15"
 
 
@@ -62,7 +63,7 @@ def test_only_one_valid_company_left_asks_for_another(engine):
     engine.provider = FakeProvider(scripted=[reading("compare_companies", companies=["ABUK"])])
     a = engine.ask(question="Compare ABUK with EFIH", context=DAY).answer
     assert a.status == "clarify"
-    assert a.text.startswith("EFIH is not one of the 15 companies in this prototype. Pick another company")
+    assert a.text.startswith("EFIH is listed on the Egyptian Exchange, but it is not one of the 15 companies this prototype studies, so Dalil has no ranking or news for it. Pick another company")
     assert labels(a)[0] == "See the 15 companies" and len(a.buttons) >= 2
 
 
@@ -70,14 +71,14 @@ def test_a_one_company_question_about_an_outside_company_never_answers_about_the
     engine.provider = FakeProvider(scripted=[reading("why_rank", companies=[])])
     a = engine.ask(question="Why is EFIH ranked here?", context={"page": "/companies/ABUK"}).answer
     assert a.status == "not_found" and "ABUK" not in a.text
-    assert a.text == "EFIH is not one of the 15 companies in this prototype."
+    assert a.text == "EFIH is listed on the Egyptian Exchange, but it is not one of the 15 companies this prototype studies, so Dalil has no ranking or news for it."
     assert labels(a)[0] == "See the 15 companies"
 
 
 def test_an_outside_company_the_model_could_not_match_is_named(engine):
     engine.provider = FakeProvider(scripted=[reading("company_rank", companies=["e-Finance"])])
     a = engine.ask(question="Where does e-Finance for Financial and Digital Investments rank?", context=DAY).answer
-    assert a.status == "not_found" and a.text == "EFIH is not one of the 15 companies in this prototype."
+    assert a.status == "not_found" and a.text == "EFIH is listed on the Egyptian Exchange, but it is not one of the 15 companies this prototype studies, so Dalil has no ranking or news for it."
 
 
 def test_words_that_look_like_tickers_are_not_companies(engine):
@@ -142,6 +143,7 @@ def test_an_unknown_ticker_never_answers_about_the_page_company(engine, question
     engine.provider = FakeProvider(scripted=[reading("company_rank", lang, companies=[])])
     a = engine.ask(question=question, context={"page": "/companies/ABUK", "date": "2022-05-26"}).answer
     assert a.status == "not_found" and "ABUK" not in a.text and "XYZW" in a.text
+    assert "(EGX)" in a.text   # names the market Dalil covers
 
 
 def test_an_unknown_ticker_is_caught_on_the_local_path_too(monkeypatch, calendar, companies):
@@ -149,6 +151,7 @@ def test_an_unknown_ticker_is_caught_on_the_local_path_too(monkeypatch, calendar
     local = Engine(FakeProvider(), no_db, use_local=True)
     a = local.ask(question="rank of XYZW on 2022-05-26", context={"page": "/companies/ABUK"}).answer
     assert a.status == "not_found" and "ABUK" not in a.text and "XYZW" in a.text
+    assert "(EGX)" in a.text   # names the market Dalil covers
 
 
 @pytest.mark.parametrize("question", [
