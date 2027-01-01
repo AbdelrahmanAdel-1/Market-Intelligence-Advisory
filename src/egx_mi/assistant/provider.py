@@ -286,10 +286,14 @@ class FakeProvider:
 
 
 def provider_from_env() -> Provider | None:
-    """DALIL_PROVIDER: gemini (default), fake (tests), or off (no model: clear questions and buttons only)."""
+    """DALIL_PROVIDER: gemini (default), decision (Gemini Decision 2, scores options, writes no text), fake (tests),
+    or off (no model: clear questions and buttons only)."""
     kind = os.environ.get("DALIL_PROVIDER", "gemini").lower()
     if kind == "fake":
         return FakeProvider(delay_s=float(os.environ.get("DALIL_FAKE_DELAY_S") or 0))
     if kind == "off":
         return None
+    if kind == "decision":
+        from egx_mi.assistant.decision import DecisionProvider
+        return DecisionProvider.from_env()
     return GeminiProvider.from_env()

@@ -72,6 +72,8 @@ Requests:
 
 Models (`GEMINI_MODEL`): `gemini-3.8-flash` (default) and `gemini-3.5-flash-lite`. Google's model pages list both as free of charge on the free tier with structured outputs supported (checked 1 Jan 2027). The docs don't publish their free-tier request limits; see the AI Studio rate-limit page for the project.
 
+Decision model (`DALIL_PROVIDER=decision`, `src/egx_mi/assistant/decision.py`): `gemini-decision-2` (Decisions API, same `GEMINI_API_KEY`). It writes no text: one request scores our fixed options for each field (intent, model, top N, term, period, unsupported part) and gives a yes/no per study company; dates are read by the local reader's date parser. Its free tier is 200 requests a minute and 10,000 a day (AI Studio rate-limit page, checked 1 Jan 2027), and answers take under a second. It cannot pass on a company name outside the study list, so "What is Apple's rank?" gets "Which company do you mean?" rather than "not in our data". Results: `docs/dalil-evaluation.md`.
+
 ## Intents
 
 | # | Intent | Answer | Source link |
@@ -144,6 +146,7 @@ Fixed messages: not found, not supported, advice, unavailable (exact text in `te
 4. Tests use the fake provider (`DALIL_PROVIDER=fake`), never the free Gemini quota: `PYTHONPATH=src python -m pytest tests/assistant` and `npm run test:e2e` in `dashboard/`.
 5. Evaluation: `--local` runs all 60 questions through the local reader only (no Gemini). `--plan` prints the run order and the maximum requests. A real run needs one model and its daily limit: `--run <name> --model <id> --daily-limit <n>`. It asks Arabic and unsupported questions first, stops before the daily limit, at a 429 or when Gemini is down, resumes where it stopped, and refuses to mix two models in one run. Then `--score <name>` and `--report <name>`.
 6. `DALIL_PROVIDER=off` runs Dalil without Gemini: clear questions and buttons only.
+7. `DALIL_PROVIDER=decision` uses Gemini Decision 2 instead of the generative model (see above).
 
 ## Demo questions
 
