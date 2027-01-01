@@ -800,8 +800,10 @@ CAN_DO = [
 
 def capabilities(q: Query, latest: dt.date) -> Answer:
     lang = q.language
-    text = t(lang, "I answer only from this app's data and results, and every answer shows its source.",
-             "أجيب فقط من بيانات هذا التطبيق ونتائجه، وكل إجابة تعرض مصدرها.")
+    text = t(lang, "I answer only from this app's data and results, and every answer shows its source. "
+                   "The data covers 15 companies in this prototype.",
+             "أجيب فقط من بيانات هذا التطبيق ونتائجه، وكل إجابة تعرض مصدرها. "
+             "تغطي البيانات 15 شركة في هذا النموذج الأولي.")
     return Answer("answer", lang, q.intent, text, [], [t(lang, en, ar) for en, ar in CAN_DO],
                   notes=[t(lang, "I don't give buy or sell advice, predict prices, search the web or change data.",
                            "لا أقدم نصائح بالشراء أو البيع، ولا أتوقع الأسعار، ولا أبحث في الإنترنت، ولا أغير البيانات."),
@@ -883,10 +885,13 @@ def clarify(c: Clarify, f: Fmt, study: tuple[dt.date, dt.date]) -> Answer:
     elif c.reason == "term":
         text = t(lang, "Which term do you mean?", "أي مصطلح تقصد؟")
     elif c.reason == "company_unknown":
-        text = NOT_FOUND[lang] + " " + t(lang, "The study covers 15 companies; pick one on the Companies page.",
-                                         "تغطي الدراسة 15 شركة؛ اختر واحدة من صفحة الشركات.")
+        n = f.int((c.detail or {}).get("total", 15))
+        text = NOT_FOUND[lang] + " " + t(lang, f"This app covers {n} companies in this prototype; pick one on the "
+                                               "Companies page.",
+                                         f"يغطي التطبيق {n} شركة في هذا النموذج الأولي؛ اختر واحدة من صفحة الشركات.")
         return Answer("not_found", lang, "clarification_needed", text,
-                      sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))])
+                      sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))],
+                      buttons=[see_companies(lang, f, (c.detail or {}).get("total", 15))])
     elif c.reason == "best_company":
         text = t(lang, "I can't say which company is best: Dalil ranks companies by expected volatility (how much their "
                        "price may swing), not by what is best to buy. Do you want the most or the least volatile "
@@ -1015,3 +1020,75 @@ def check(a: Answer, f: Fmt, allowed_text: tuple[str, ...] = ()) -> Answer:
             if bare not in known and bare not in fixed and bare not in CONSTANT_NUMBERS:
                 raise CheckFailed(f"unsourced number {token!r}")
     return a
+
+
+# ── parts of a question that could not be used (never dropped silently) ─────────────────────────────────────
+def _join(lang: str, items: list[str]) -> str:
+    if lang == "ar":
+        return items[0] + "".join(f" و{x}" for x in items[1:])
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + f" and {items[-1]}"
+
+
+def outside_sentence(lang: str, f: Fmt, tickers: list[str], total: int) -> str:
+    """"EFIH is not one of the 15 companies in this prototype." Tickers were found in our database, never guessed."""
+    n, who = f.int(total), _join(lang, tickers)
+    if len(tickers) == 1:
+        return t(lang, f"{who} is not one of the {n} companies in this prototype.",
+                 f"{RLM}{who} ليست ضمن الشركات الـ{n} في هذا النموذج الأولي.")
+    return t(lang, f"{who} are not among the {n} companies in this prototype.",
+             f"{RLM}{who} {'ليستا' if len(tickers) == 2 else 'ليست'} ضمن الشركات الـ{n} في هذا النموذج الأولي.")
+
+
+def model_sentence(lang: str, f: Fmt, letters: list[str]) -> str:
+    who = _join(lang, [t(lang, f"model {x}", f"نموذج {x}") for x in letters])
+    return t(lang, f"There is no {who}: this prototype has {f.int(4)} models, A to D.",
+             f"لا يوجد {who}: في هذا النموذج الأولي {f.int(4)} نماذج، من A إلى D.")
+
+
+def date_sentence(lang: str, f: Fmt, days: list[dt.date]) -> str:
+    when = _join(lang, [f.date(d) for d in days])
+    return t(lang, f"The date {when} in your question was not used here.",
+             f"لم يُستخدم تاريخ {when} الوارد في سؤالك هنا.")
+
+
+BAD_DATE = {"en": "One date in your question is not a real calendar date, so it was not used.",
+            "ar": "أحد التواريخ في سؤالك ليس تاريخًا صحيحًا في التقويم، لذلك لم يُستخدم."}
+
+
+def see_companies(lang: str, f: Fmt, total: int) -> Button:
+    return Button(t(lang, f"See the {f.int(total)} companies", f"عرض الشركات الـ{f.int(total)}"),
+                  {"intent": "company_list", "language": lang})
+
+
+def with_dropped(a: Answer, f: Fmt, sentences: list[str], total: int | None) -> Answer:
+    """Says what could not be used. An answer keeps its result first; a question back says it before asking."""
+    if not sentences:
+        return a
+    said = " ".join(sentences)
+    a.text = f"{a.text} {said}" if a.status == "answer" else f"{said} {a.text}"
+    if total is not None and not any(b.action.get("intent") == "company_list" for b in a.buttons):
+        a.buttons = [see_companies(a.language, f, total), *a.buttons][:MAX_FOLLOW_UPS]
+    return a
+
+
+def outside_only(lang: str, f: Fmt, tickers: list[str], total: int, intent: str) -> Answer:
+    """Every company asked about is outside the prototype: say so, offer the list, never answer about another one."""
+    text = outside_sentence(lang, f, tickers, total)
+    return Answer("not_found", lang, intent, text, sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))],
+                  buttons=[see_companies(lang, f, total),
+                           Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"),
+                                  {"intent": "capabilities", "language": lang})])
+
+
+def company_list(q: Query, companies: Companies, f: Fmt) -> Answer:
+    """The prototype's companies, from the data (tickers and official names)."""
+    lang = q.language
+    refs = sorted(companies.refs.values(), key=lambda c: c.ticker)
+    text = t(lang, f"This prototype covers {f.int(len(refs))} companies:",
+             f"يغطي هذا النموذج الأولي {f.int(len(refs))} شركة:")
+    points = [f"{c.ticker} · {(c.name_ar or c.name_en) if lang == 'ar' else c.name_en}" for c in refs]
+    return Answer("answer", lang, q.intent, text, [], points, notes=[STUDY[lang]],
+                  sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))],
+                  buttons=[_btn(lang, "Compare two companies", "قارن بين شركتين", _act(q, "compare_companies")),
+                           _btn(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟", _act(q, "capabilities"))],
+                  mascot="happy")

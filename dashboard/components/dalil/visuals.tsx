@@ -77,7 +77,7 @@ function RankingCard({ v, lang }: { v: Extract<DalilVisual, { kind: "ranking" }>
               </span>
               {r.name && <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{r.name}</span>}
             </span>
-            <span aria-hidden className="hidden h-2 overflow-hidden rounded-full bg-surface-3 sm:block">
+            <span aria-hidden dir="ltr" className="hidden h-2 overflow-hidden rounded-full bg-surface-3 sm:block">
               {r.value !== null && (
                 <span className="dalil-bar-grow block h-full rounded-full" style={{ width: `${Math.max(6, (r.value / max) * 100)}%`, background: GROUP[r.light].bar, animationDelay: `${i * 60}ms` }} />
               )}
@@ -134,7 +134,7 @@ function FactorBars({ bars, lang }: { bars: { label: string; display: string; va
             return (
               <li key={b.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_4.5rem]">
                 <span className="text-[12.5px] text-text-2 @lg:truncate" title={b.label}>{b.label}</span>
-                <span aria-hidden className="relative col-span-2 row-start-2 h-3 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1">
+                <span aria-hidden dir="ltr" className="relative col-span-2 row-start-2 h-3 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1">
                   <span className="absolute inset-y-0 start-1/2 w-px bg-border-strong" />
                   <span
                     className="dalil-bar-grow absolute inset-y-0 rounded-full"
@@ -142,7 +142,7 @@ function FactorBars({ bars, lang }: { bars: { label: string; display: string; va
                       background: up ? RISKIER : CALMER,
                       width: `${w}%`,
                       insetInlineStart: up ? "50%" : `${50 - w}%`,
-                      transformOrigin: up ? (ar ? "right" : "left") : ar ? "left" : "right",
+                      transformOrigin: up ? "left" : "right",
                       animationDelay: `${i * 70}ms`,
                     }}
                   />
@@ -185,9 +185,10 @@ function RankChangeCard({ v, lang }: { v: Extract<DalilVisual, { kind: "rank_cha
           <bdi className="num block font-semibold text-foreground">{v.ticker}</bdi>
           {v.name && <span className="block max-w-[14rem] truncate text-[12px] text-muted-foreground">{v.name}</span>}
         </span>
-        <span className="flex items-start gap-2">
+        {/* Time runs left to right in both languages: the earlier day is always on the left. */}
+        <span dir="ltr" className="flex items-start gap-2">
           <RankBox rank={v.rank_from} total={v.total} caption={v.from_date} lang={lang} />
-          <ArrowRight className="mt-4 size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
+          <ArrowRight className="mt-4 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <RankBox rank={v.rank_to} total={v.total} caption={v.to_date} lang={lang} strong />
         </span>
         <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-[12px] font-medium text-foreground">
@@ -226,10 +227,10 @@ function PvaCard({ v, lang }: { v: Extract<DalilVisual, { kind: "pva" }>; lang: 
                 {r.off_value === 0 ? (ar ? "مطابق تمامًا" : "Exact match") : <>{ar ? "الفرق " : "Off by "}<bdi className="num font-semibold text-foreground">{r.off}</bdi></>}
               </span>
             </span>
-            <span aria-hidden className="relative h-6">
+            <span aria-hidden dir="ltr" className="relative h-6">
               <span className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-surface-3" />
-              <span className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-foreground bg-background rtl:translate-x-1/2" style={{ insetInlineStart: pos(r.actual) }} />
-              <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary rtl:translate-x-1/2" style={{ insetInlineStart: pos(r.predicted) }} />
+              <span className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-foreground bg-background " style={{ insetInlineStart: pos(r.actual) }} />
+              <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary " style={{ insetInlineStart: pos(r.predicted) }} />
             </span>
           </li>
         ))}
@@ -263,7 +264,7 @@ function CompaniesCard({ v, lang }: { v: Extract<DalilVisual, { kind: "companies
             </span>
             <span className="self-start"><GroupTag light={c.light} label={c.group} /></span>
             <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-              <span aria-hidden className="h-2 overflow-hidden rounded-full bg-surface-3">
+              <span aria-hidden dir="ltr" className="h-2 overflow-hidden rounded-full bg-surface-3">
                 {c.value !== null && <span className="dalil-bar-grow block h-full rounded-full" style={{ width: `${Math.max(6, (c.value / max) * 100)}%`, background: GROUP[c.light].bar, animationDelay: `${i * 60}ms` }} />}
               </span>
               <span className="num text-[12.5px] whitespace-nowrap text-text-2">
@@ -302,9 +303,9 @@ function ModelsCard({ v, lang }: { v: Extract<DalilVisual, { kind: "models" }>; 
               <span className="truncate" title={b.label}>{b.label}</span>
               {b.early && <span className="shrink-0 rounded border border-border px-1 text-[10px] text-muted-foreground">{ar ? "بحث أولي" : "Early"}</span>}
             </span>
-            <span aria-hidden className="relative col-span-2 row-start-2 h-3 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1">
+            <span aria-hidden dir="ltr" className="relative col-span-2 row-start-2 h-3 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1">
               <span className="absolute inset-0 rounded-full bg-surface-3" />
-              <span className="dalil-bar-grow absolute inset-y-0 start-0 rounded-full" style={{ width: x(b.value), background: MODEL_COLOR[b.key], transformOrigin: ar ? "right" : "left", animationDelay: `${i * 70}ms` }} />
+              <span className="dalil-bar-grow absolute inset-y-0 start-0 rounded-full" style={{ width: x(b.value), background: MODEL_COLOR[b.key], transformOrigin: "left", animationDelay: `${i * 70}ms` }} />
               {refs}
             </span>
             <span className="num text-end text-[12.5px] font-semibold text-foreground"><bdi>{b.display}</bdi></span>
@@ -332,8 +333,8 @@ function NewsHelpCard({ v, lang }: { v: Extract<DalilVisual, { kind: "news_help"
   return (
     <Card title={ar ? "الفرق عن النموذج A (السعر فقط)" : "Difference from model A (prices only)"}>
       <ul className="grid gap-3 px-3.5 pt-3 pb-3" aria-label={ar ? "نماذج الأخبار" : "News models"}>
-        <li aria-hidden className="hidden h-3 @lg:grid @lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_8.5rem] @lg:gap-x-3">
-          <span className="relative col-start-2"><span className="num absolute -translate-x-1/2 text-[10.5px] leading-3 text-muted-foreground rtl:translate-x-1/2" style={{ insetInlineStart: x(0) }}>0</span></span>
+        <li aria-hidden dir="ltr" className="hidden h-3 @lg:grid @lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_8.5rem] @lg:gap-x-3">
+          <span className="relative col-start-2"><span className="num absolute -translate-x-1/2 text-[10.5px] leading-3 text-muted-foreground " style={{ insetInlineStart: x(0) }}>0</span></span>
         </li>
         {v.rows.map((r) => (
           <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 @lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_8.5rem]">
@@ -341,10 +342,10 @@ function NewsHelpCard({ v, lang }: { v: Extract<DalilVisual, { kind: "news_help"
               <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: MODEL_COLOR[r.key] }} />
               <span className="truncate" title={r.label}>{r.label}</span>
             </span>
-            <span aria-hidden className="relative col-span-2 row-start-2 h-5 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1">
+            <span aria-hidden dir="ltr" className="relative col-span-2 row-start-2 h-5 @lg:col-span-1 @lg:col-start-2 @lg:row-start-1">
               <span className="absolute inset-y-0 w-px bg-border-strong" style={{ insetInlineStart: x(0) }} />
               <span className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/70" style={{ insetInlineStart: x(r.low), width: width(r.low, r.high) }} />
-              <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface-1 rtl:translate-x-1/2" style={{ insetInlineStart: x(r.mean), background: MODEL_COLOR[r.key] }} />
+              <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface-1 " style={{ insetInlineStart: x(r.mean), background: MODEL_COLOR[r.key] }} />
             </span>
             <span className="num text-end text-[12px] whitespace-nowrap text-text-2">
               <bdi className="font-semibold text-foreground">{r.display}</bdi> <bdi className="text-muted-foreground">{r.range}</bdi>
@@ -353,7 +354,7 @@ function NewsHelpCard({ v, lang }: { v: Extract<DalilVisual, { kind: "news_help"
         ))}
       </ul>
       <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-3.5 py-1.5 text-[11.5px] text-muted-foreground">
-        <span>{ar ? "النقطة: الفرق. الخط: نطاق 95%. جهة السالب (−): أقل من السعر وحده." : "Dot: difference. Line: 95% range. Negative side (−): lower than prices alone."}</span>
+        <span>{ar ? "النقطة: الفرق. الخط: نطاق 95%. يسار الصفر (−): أقل من السعر وحده." : "Dot: difference. Line: 95% range. Left of zero (−): lower than prices alone."}</span>
       </p>
     </Card>
   );

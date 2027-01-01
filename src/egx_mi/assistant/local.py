@@ -367,3 +367,29 @@ _BEST = re.compile(
 def asks_best(question: str) -> bool:
     """True when the question asks which company or stock is best (never answered by choosing one)."""
     return bool(_BEST.search(normalise(question.translate(_DIGITS))))
+
+
+# ── our own cross-checks on any reading (local or the language model): nothing is dropped silently ─────────────
+_MODEL_LETTER = re.compile(r"(?i)(?<![A-Za-z])(?:models?\s+|(?:ال)?(?:نموذج|موديل)\s*)([A-Za-z])(?![A-Za-z'’])")
+
+
+def unknown_models(question: str) -> list[str]:
+    """Model letters named in the question that do not exist (the prototype has A to D), in order."""
+    out: list[str] = []
+    for m in _MODEL_LETTER.finditer(question or ""):
+        letter = m[1].upper()
+        if letter not in "ABCDI" and letter not in out:   # "I" is usually the pronoun ("the model I use")
+            out.append(letter)
+    return out
+
+
+def written_dates(question: str) -> tuple[list[dt.date], bool]:
+    """Dates written in full in the question (English or Arabic), and whether one is not a real calendar date."""
+    raw = (question or "").translate(_DIGITS)
+    en, rest, bad_en = _dates(raw)
+    ar, _, bad_ar = _ar_dates(normalise(rest))
+    out: list[dt.date] = []
+    for d in en + ar:
+        if d not in out:
+            out.append(d)
+    return out, bad_en or bad_ar

@@ -132,8 +132,10 @@ export function DalilMessage({
   onAction,
   onRetry,
   full = false,
+  chosen,
 }: {
   full?: boolean;
+  chosen?: string;
   answer: DalilAnswer;
   at: number;
   first: boolean;
@@ -266,20 +268,38 @@ export function DalilMessage({
           <ul className="mt-2 grid gap-0.5 text-[11.5px] leading-5 text-muted-foreground">{a.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         )}
 
-        {/* Follow-ups (or clarification options) only under the latest answer, like suggested replies in a chat. */}
-        {latest && a.buttons.length > 0 && (
+        {/* Follow-ups and options under the latest answer. Earlier options stay visible but inactive, the picked one
+            marked, so the conversation still shows what was asked; earlier related questions are hidden. */}
+        {a.buttons.length > 0 && (latest || a.status !== "answer" || chosen) && (
           <div className="mt-3">
             <p id={`related-${at}`} className="mb-1.5 text-[12px] font-medium text-muted-foreground">
               {a.status === "answer" ? (ar ? "أسئلة ذات صلة" : "Related questions") : a.status === "clarify" ? (ar ? "اختر واحدًا" : "Pick one") : ar ? "جرّب أحد هذه" : "Try one of these"}
             </p>
             <ul aria-labelledby={`related-${at}`} className="flex flex-wrap gap-1.5">
-              {a.buttons.map((b) => (
-                <li key={b.label}>
-                  <button type="button" disabled={disabled} onClick={() => onAction(b.action, b.label)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3 py-1 text-start text-[12.5px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50 pointer-coarse:min-h-11">
-                    <bdi>{b.label}</bdi>
-                  </button>
-                </li>
-              ))}
+              {a.buttons.map((b) => {
+                const picked = !latest && chosen === b.label;
+                const off = disabled || !latest;
+                return (
+                  <li key={b.label}>
+                    <button
+                      type="button"
+                      disabled={off}
+                      aria-pressed={picked || undefined}
+                      onClick={() => onAction(b.action, b.label)}
+                      className={cn(
+                        "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-start text-[12.5px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:min-h-11",
+                        picked
+                          ? "border-primary/50 bg-primary/10 text-foreground"
+                          : "border-border bg-surface-1 text-foreground hover:border-primary/40 hover:bg-surface-2 disabled:opacity-50 disabled:hover:border-border disabled:hover:bg-surface-1",
+                      )}
+                    >
+                      {picked && <Check className="size-3.5 text-accent-ink" aria-hidden />}
+                      <bdi>{b.label}</bdi>
+                      {picked && <span className="sr-only">{ar ? " (اخترته)" : " (chosen)"}</span>}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}

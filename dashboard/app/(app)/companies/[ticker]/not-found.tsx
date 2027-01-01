@@ -15,7 +15,7 @@ export default function CompanyNotFound() {
           </Link>
         }
       >
-        Only the 15 companies in the proof of concept have a page. Check the ticker, or pick one from the list.
+        Only the 15 companies in this prototype have a page. Check the ticker, or pick one from the list.
       </EmptyState>
     </Panel>
   );

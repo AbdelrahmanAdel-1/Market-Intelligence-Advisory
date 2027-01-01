@@ -686,6 +686,10 @@
   html[data-dalil-resizing] [data-dalil-shell] {
     transition: none;
   }
+  /* While Dalil pushes the page its launcher is hidden, so the main area does not keep the launcher's gutter. */
+  html[data-dalil-push] main#main {
+    padding-right: 1.5rem;
+  }
 }
 .dalil-panel {
   transition: width 250ms ease, transform 250ms ease, opacity 250ms ease;
@@ -716,9 +720,7 @@ html[data-dalil-resizing] .dalil-panel {
   transform-origin: left center;
   animation: dalil-bar-grow 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
-[dir="rtl"] .dalil-bar-grow {
-  transform-origin: right center;
-}
+/* Bars grow from the left in both languages: number axes are never mirrored. */
 @keyframes dalil-bar-grow {
   from {
     transform: scaleX(0);

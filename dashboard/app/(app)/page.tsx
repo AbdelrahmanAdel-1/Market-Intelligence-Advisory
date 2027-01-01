@@ -27,7 +27,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Overview"
-        description={`${STUDY_LABEL}: four models rank 15 EGX companies by how much their prices are expected to move over the next 20 sessions. Choose a model and a day.`}
+        description={`${STUDY_LABEL}: four models rank the 15 companies in this prototype by how much their prices are expected to move over the next 20 sessions. Choose a model and a day.`}
         actions={
           <Link
             href={tourHref(1)}

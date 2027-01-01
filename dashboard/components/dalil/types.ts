@@ -92,7 +92,7 @@ export type DalilContext = { page: string; model: string | null; date: string | 
 
 export type Message =
   | { id: number; role: "user"; text: string; at: number }
-  | { id: number; role: "dalil"; answer: DalilAnswer; at: number };
+  | { id: number; role: "dalil"; answer: DalilAnswer; at: number; chosen?: string };
 
 export type Company = { ticker: string; nameEn: string; nameAr: string | null };
 

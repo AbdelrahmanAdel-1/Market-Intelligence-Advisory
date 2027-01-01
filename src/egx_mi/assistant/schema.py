@@ -36,6 +36,7 @@ Intent = Literal[
     "ranking", "company_rank", "why_rank", "rank_change", "predicted_vs_actual", "compare_companies",
     "compare_models", "news_help", "company_summary", "news", "available_data", "glossary", "capabilities",
     "clarification_needed", "buy_sell_or_price_prediction", "not_supported",
+    "company_list",   # button only ("See the 15 companies"): not in INTENTS, so the language model never returns it
 ]
 Language = Literal["en", "ar"]
 ModelLetter = Literal["A", "B", "C", "D"]

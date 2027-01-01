@@ -159,3 +159,47 @@ def match_date(wanted: dt.date, valid: list[dt.date]) -> DateMatch:
     i = bisect.bisect_left(valid, wanted)
     near = [valid[j] for j in (i - 1, i) if 0 <= j < len(valid)]
     return DateMatch(None, tuple(sorted(set(near))))
+
+
+# ── companies outside the prototype ───────────────────────────────────────────────────────────────────────
+# Tickers of other EGX companies that are also ordinary words: found only when written in capitals.
+_WORDLIKE = {"AMER", "ARAB", "BONY", "CERA", "CIRA", "COPR", "CRST", "ECAP", "ELEC", "ELKA", "EXPA", "FAIT", "GOUR",
+             "HELI", "MCRO", "MENA", "NAHO", "ODIN", "OLFI", "POUL", "RAYA", "REAC", "ROTO", "SAUD", "SPIN", "TALM",
+             "UNIP", "UNIT", "VALU"}
+
+
+class Outside:
+    """Real EGX companies in our database that are not among the prototype's companies.
+
+    Used as our own cross-check, so a company named in a question is never dropped silently: if a reader (local
+    or the language model) leaves it out, the answer says it is not in the prototype. Only names and tickers that
+    exist in the database count; an unknown word is never treated as a company.
+    """
+
+    def __init__(self, rows: list[tuple[str, tuple[str, ...]]] = ()):   # (ticker, other names)
+        self.tickers = {t.upper() for t, _ in rows}
+        self._names: list[tuple[str, str]] = sorted(
+            ((key, t.upper()) for t, names in rows for n in names if len(key := normalise(n)) >= 5),
+            key=lambda p: -len(p[0]))
+
+    def scan(self, question: str, ours: Companies) -> list[str]:
+        """Tickers of outside companies named in the question, in order, never one of ours."""
+        found: dict[str, int] = {}
+        for m in re.finditer(r"(?<![A-Za-z])([A-Za-z]{3,5})(?![A-Za-z])", question):
+            tok = m[1]
+            up = tok.upper()
+            if up in ours.refs or up not in self.tickers:
+                continue
+            if tok == up or up not in _WORDLIKE:
+                found.setdefault(up, m.start())
+        text = f" {normalise(question)} "
+        taken = [(s, e) for _, s, e in ours.spans(text)]
+        for n, t in self._names:
+            if t in ours.refs:
+                continue
+            for hit in re.finditer(_with_proclitic(n), text):
+                if any(s < hit.end() and hit.start() < e for s, e in taken):
+                    continue
+                taken.append((hit.start(), hit.end()))
+                found.setdefault(t, 10_000 + hit.start())
+        return [t for t, _ in sorted(found.items(), key=lambda p: p[1])]

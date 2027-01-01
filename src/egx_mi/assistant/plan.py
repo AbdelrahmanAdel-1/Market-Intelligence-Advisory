@@ -99,7 +99,7 @@ def _fmt(d: dt.date) -> str:
 def plan(u: Understood, ctx: PageContext, cal: Calendar, companies: Companies, question: str) -> Query | Clarify:
     lang = u.language
     if u.intent in ("buy_sell_or_price_prediction", "not_supported", "capabilities", "glossary", "compare_models",
-                    "news_help", "available_data", "clarification_needed"):
+                    "news_help", "available_data", "clarification_needed", "company_list"):
         if u.intent == "clarification_needed":
             return Clarify(lang, "intent")
         if u.intent == "glossary" and u.term is None:   # which term? ask, never guess
@@ -122,7 +122,7 @@ def plan(u: Understood, ctx: PageContext, cal: Calendar, companies: Companies, q
         elif m.candidates:
             return Clarify(lang, "company", tuple(_with_company(u, ctx, c, picked) for c in m.candidates[:4]))
         else:
-            return Clarify(lang, "company_unknown")
+            return Clarify(lang, "company_unknown", detail={"total": len(companies.refs)})
     for c in companies.scan(question):  # our own cross-check: names written word for word
         if c not in picked and len(picked) < 3:
             picked.append(c)

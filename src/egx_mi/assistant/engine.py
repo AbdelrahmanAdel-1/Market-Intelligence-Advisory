@@ -32,7 +32,7 @@ from egx_mi.assistant import data as D
 from egx_mi.assistant import local as L
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.glossary import TERMS
-from egx_mi.assistant.plan import Clarify, Option, PageContext, Query, plan
+from egx_mi.assistant.plan import ONE_COMPANY, Clarify, Option, PageContext, Query, plan
 from egx_mi.assistant.provider import Provider, ProviderUnavailable, build_payload
 from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY
 from egx_mi.assistant.schema import (
@@ -296,9 +296,18 @@ class Engine:
         if planned is None:
             planned = plan(u, ctx, ref.calendar, ref.companies, question)
         study = (ref.calendar.study_start, ref.calendar.study_end)
+        dropped = _dropped(question, ref)
+        total = len(ref.companies.refs)
         if isinstance(planned, Clarify):
-            return T.check(T.clarify(planned, f, study), f), None
+            if dropped.outside and planned.reason in ("company_unknown", "company") and u.intent != "compare_companies":
+                return T.check(T.outside_only(u.language, f, dropped.outside, total, u.intent), f), None
+            a = T.clarify(planned, f, study)
+            return T.check(T.with_dropped(a, f, dropped.sentences(u.language, f, total, None),
+                                          total if dropped.outside else None), f), None
         q = planned
+        # A one-company question whose company is outside the prototype: never answer about the page's company.
+        if dropped.outside and q.intent in ONE_COMPANY and "company" in q.from_context:
+            return T.check(T.outside_only(q.language, f, dropped.outside, total, q.intent), f), q.action()
         if q.intent == "news" and q.period:
             span = next((p for p in ref.periods.get("price", [])
                          if p.key == ("final_test" if q.period == "unseen" else "development")), None)
@@ -308,6 +317,7 @@ class Engine:
         try:
             step("data", via=q.intent)   # which answer is being prepared, for the interface's label
             a = T.with_related(self._render(conn, q, f, ref, latest), q)
+            a = T.with_dropped(a, f, dropped.sentences(q.language, f, total, q), total if dropped.outside else None)
             step("verify")
             allowed = T.FIXED_TEXT + ([TERMS[q.term][2], TERMS[q.term][3]] if q.intent == "glossary" and q.term else [])
             return T.check(a, f, tuple(allowed)), q.action()
@@ -334,6 +344,7 @@ class Engine:
             "company_summary": lambda: T.company_summary(q, D.company(conn, one), D.day(conn, q.model, q.date), f, c),
             "news": lambda: T.news(q, D.news(conn, one, q.date_from, q.date), f, c),
             "available_data": lambda: T.available_data(q, D.available(conn, ref), f, c),
+            "company_list": lambda: T.company_list(q, c, f),
             "glossary": lambda: T.glossary(q, f, latest),
             "capabilities": lambda: T.capabilities(q, latest),
             "buy_sell_or_price_prediction": lambda: T.refusal(q, latest),
@@ -342,6 +353,37 @@ class Engine:
         if render is None:
             raise T.Missing(q.intent)
         return render()
+
+
+@dataclass(frozen=True)
+class Dropped:
+    """Parts of a typed question that no reading could use: outside companies, unknown models, unusable dates."""
+
+    outside: list[str]
+    models: list[str]
+    dates: list[dt.date]
+    bad_date: bool
+
+    def sentences(self, lang: str, f: T.Fmt, total: int, q: Query | None) -> list[str]:
+        out = []
+        if self.outside:
+            out.append(T.outside_sentence(lang, f, self.outside, total))
+        if self.models:
+            out.append(T.model_sentence(lang, f, self.models))
+        if q is not None and self.dates:
+            unused = [d for d in self.dates if d not in (q.date, q.date_from)]
+            if unused:
+                out.append(T.date_sentence(lang, f, unused))
+        if self.bad_date:
+            out.append(T.BAD_DATE[lang])
+        return out
+
+
+def _dropped(question: str, ref: D.Reference) -> Dropped:
+    if not question:
+        return Dropped([], [], [], False)
+    dates, bad = L.written_dates(question)
+    return Dropped(ref.outside.scan(question, ref.companies), L.unknown_models(question), dates, bad)
 
 
 def _ctx_for_model(ctx: PageContext) -> dict:

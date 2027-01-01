@@ -19,7 +19,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 const REAL: Provenance = {
   kind: "real",
-  note: "Real data for the 15 POC companies, 1 Aug 2021 to 31 Jul 2022: EGX prices, the selected model's volatility rank and Laya news tone. Industry is public company information.",
+  note: "Real data for the 15 companies in this prototype, 1 Aug 2021 to 31 Jul 2022: EGX prices, the selected model's volatility rank and Laya news tone. Industry is public company information.",
   sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
 
@@ -43,7 +43,7 @@ export default function CompaniesPage({ searchParams }: { searchParams: Promise<
     <>
       <PageHeader
         title="Companies"
-        description="The 15 companies in the proof of concept. Each card shows the price over the year, the volatility group for the selected model and day and how much news there was. Open one for the details."
+        description="The 15 companies in this prototype. Each card shows the price over the year, the volatility group for the selected model and day and how much news there was. Open one for the details."
         provenance={REAL}
       />
       <Suspense fallback={<CardsSkeleton />}>

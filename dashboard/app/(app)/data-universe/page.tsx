@@ -85,7 +85,7 @@ async function DataUniverse() {
         id="poc"
         className="col-span-12 main-lg:col-span-5"
         title="The POC study"
-        description={`What every model and news page in this app uses: ${int(db.poc.companies)} companies, one year of news.`}
+        description={`What every model and news page in this app uses: the ${int(db.poc.companies)} companies in this prototype, one year of news.`}
         provenance={live.provenance}
         footnote="Only articles the Evaluation Layer approved (PASS) feed the LLM event numbers; held articles stay visible but unused."
       >

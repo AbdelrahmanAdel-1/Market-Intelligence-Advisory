@@ -38,9 +38,15 @@ const MAX_W = 600;
 const DEFAULT_W = 440;
 const SLEEP_MS = 120_000;
 
+/** Room the page needs beside the side panel (px), and what the shell around it takes. */
+const PAGE_MIN = 700;
+const SIDEBAR_OPEN = 232;
+const SIDEBAR_COLLAPSED = 64;
+const MAIN_GUTTERS = 48;   // the main area's side padding while Dalil pushes (the launcher's gutter is not needed)
+
 const NOTICE = {
-  en: "Dalil answers only from this app's data, with our own fixed sentences. It may misunderstand a question, so check what it understood. Do not enter personal information.",
-  ar: "يجيب دليل فقط من بيانات هذا التطبيق، بجمل ثابتة نكتبها نحن. قد يسيء فهم السؤال، لذا تحقق مما فهمه. لا تُدخل معلومات شخصية.",
+  en: "Dalil answers only from this app's data, with our own fixed sentences. Some questions are processed by Google Gemini to understand them. Do not enter personal information. Dalil may misunderstand a question, so check what it understood.",
+  ar: "يجيب دليل فقط من بيانات هذا التطبيق، بجمل ثابتة نكتبها نحن. تُعالَج بعض الأسئلة عبر Google Gemini لفهمها. لا تُدخل معلومات شخصية. قد يسيء دليل فهم السؤال، لذا تحقق مما فهمه.",
 };
 const UI = {
   en: {
@@ -278,15 +284,43 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     return () => window.removeEventListener("keydown", onKey);
   }, [open, full, tier, notice, close]);
 
-  // Desktop side panel: push the page by the panel's width.
+  // Desktop side panel: push the page by the panel's width. The page needs room to stay readable: first the sidebar
+  // collapses, and if the page would still be narrower than PAGE_MIN, the panel covers it instead of pushing.
+  const [layoutTick, setLayoutTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setLayoutTick((n) => n + 1);
+    window.addEventListener("resize", bump);
+    return () => window.removeEventListener("resize", bump);
+  }, []);
   useEffect(() => {
     const root = document.documentElement;
-    if (open && !isFull && tier === "desktop") root.style.setProperty("--dalil-push", `${width}px`);
-    else root.style.removeProperty("--dalil-push");
-    return () => {
+    const clear = () => {
       root.style.removeProperty("--dalil-push");
+      root.removeAttribute("data-dalil-push");
+      if (root.hasAttribute("data-dalil-squeeze")) {
+        root.removeAttribute("data-dalil-squeeze");
+        window.dispatchEvent(new Event("dalil:layout"));
+      }
     };
-  }, [open, isFull, tier, width]);
+    if (!(open && !isFull && tier === "desktop")) {
+      clear();
+      return;
+    }
+    const room = root.clientWidth - width - MAIN_GUTTERS;
+    if (room - SIDEBAR_COLLAPSED < PAGE_MIN) {
+      clear();   // too narrow even with the sidebar collapsed: the panel covers the page
+      return;
+    }
+    root.style.setProperty("--dalil-push", `${width}px`);
+    root.setAttribute("data-dalil-push", "");
+    const squeeze = room - SIDEBAR_OPEN < PAGE_MIN;
+    if (squeeze !== root.hasAttribute("data-dalil-squeeze")) {
+      if (squeeze) root.setAttribute("data-dalil-squeeze", "");
+      else root.removeAttribute("data-dalil-squeeze");
+      window.dispatchEvent(new Event("dalil:layout"));
+    }
+    return clear;
+  }, [open, isFull, tier, width, layoutTick]);
 
   // Full screen and phones: the page behind does not scroll (one scroll area: the messages).
   useEffect(() => {
@@ -631,7 +665,13 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
                               latest={!busy && i === messages.length - 1}
                               mood={shown}
                               disabled={busy}
-                              onAction={(a, label) => void send({ action: a, shown: label })}
+                              chosen={m.chosen}
+                              onAction={(a, label) => {
+                                if (busy) return;
+                                // The picked option stays visible (inactive, marked) once the conversation moves on.
+                                setMessages((all) => all.map((x) => (x.id === m.id && x.role === "dalil" ? { ...x, chosen: label } : x)));
+                                void send({ action: a, shown: label });
+                              }}
                               onRetry={failed && i === messages.length - 1 ? retry : undefined}
                             />
                           )}

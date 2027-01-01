@@ -20,22 +20,39 @@ function readCollapsed() {
     return false;
   }
 }
+/** Dalil's side panel asks for room: while it is open and the page would be too narrow, the sidebar shows collapsed
+ * (the viewer's own setting is kept and comes back when Dalil closes). */
+const SQUEEZE = "data-dalil-squeeze";
+const squeezed = () => document.documentElement.hasAttribute(SQUEEZE);
+const shown = () => readCollapsed() || squeezed();
+
 function useCollapsed(): [boolean, () => void] {
   const collapsed = useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
-      return () => listeners.delete(cb);
+      window.addEventListener("dalil:layout", cb);
+      return () => {
+        listeners.delete(cb);
+        window.removeEventListener("dalil:layout", cb);
+      };
     },
-    readCollapsed,
+    shown,
     () => false,
   );
   const toggle = useCallback(() => {
     try {
-      window.localStorage.setItem(KEY, readCollapsed() ? "0" : "1");
+      if (squeezed()) {
+        // Expanding while Dalil is open is the viewer's choice: the page gets narrower, the sidebar opens.
+        document.documentElement.removeAttribute(SQUEEZE);
+        window.localStorage.setItem(KEY, "0");
+      } else {
+        window.localStorage.setItem(KEY, readCollapsed() ? "0" : "1");
+      }
     } catch {
       /* storage unavailable: ignore */
     }
     listeners.forEach((l) => l());
+    window.dispatchEvent(new Event("dalil:layout"));
   }, []);
   return [collapsed, toggle];
 }
