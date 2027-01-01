@@ -5,6 +5,8 @@ import type { PocCompany } from "@/lib/data/schemas";
 import { DASH, egp, int, pct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { bi } from "@/lib/bi";
+import { industryIn } from "@/i18n/data-ar";
+import { currentLocale } from "@/lib/locale";
 
 /** Signed change with an arrow, so up/down never depends on colour alone. */
 export function Change({ value, className }: { value: number | null; className?: string }) {
@@ -50,7 +52,7 @@ export function CompanyCard({ c, query = "" }: { c: PocCompany; query?: string }
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             <span className="num text-[15px] font-semibold text-foreground">{c.ticker}</span>
-            <span className="truncate text-caption text-muted-foreground">{c.industry}</span>
+            <span className="truncate text-caption text-muted-foreground">{industryIn(c.industry, currentLocale())}</span>
           </div>
           <div className="truncate text-dense text-text-2 group-hover:text-foreground">{c.nameEn}</div>
           {c.nameAr && (

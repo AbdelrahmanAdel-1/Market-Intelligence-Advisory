@@ -273,3 +273,26 @@ def test_model_cards_carry_all_four_models(engine, lang):
     h = ask_action(engine, lang, intent="news_help").answer.visual
     assert h["kind"] == "news_help" and [r["letter"] for r in h["rows"]] == ["B", "C", "D"]
     assert all(r["low"] <= r["mean"] <= r["high"] for r in h["rows"])
+
+
+def test_available_counts_prices_in_the_study_year_only(monkeypatch, calendar, companies):
+    """Bug hunt B10: the price rows before Aug 2021 only warm the models up; "from 1 Aug 2021 ... N daily prices"
+    counts the study year (3,645 rows), not the 4,770 stored since Apr 2021."""
+    import datetime as dt
+    from types import SimpleNamespace as NS
+
+    from egx_mi.assistant import data as D
+    summary = NS(data=NS(poc=NS(companies=15, prices=NS(rows=4770), articles=NS(rows=1803, first=dt.date(2021, 8, 1),
+                                                                                last=dt.date(2022, 7, 31)))))
+    monkeypatch.setattr(D, "_call", lambda fn, conn: summary)
+    seen = {}
+
+    class Conn:
+        def execute(self, sql, params):
+            seen["params"] = params
+            return NS(fetchone=lambda: {"n": 3645})
+
+    ref = NS(calendar=calendar)
+    a = D.available(Conn(), ref)
+    assert a.prices == 3645
+    assert seen["params"] == (calendar.study_start, calendar.study_end)

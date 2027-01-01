@@ -9,7 +9,7 @@ import { NewsUnavailable } from "@/components/news-analysis/parts";
 import { FeedArticle, flagLookup } from "@/components/news/poc-feed";
 import { ActiveFilters, Pagination } from "@/components/news/news-feed";
 import { FeedFilters, type FeedFilterValues } from "@/components/news/poc-filters";
-import { hrefWith } from "@/lib/context";
+import { hrefWith, isIsoDate } from "@/lib/context";
 import { getGuardrails, getNewsFeed } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int } from "@/lib/format";
@@ -24,7 +24,6 @@ export async function generateMetadata(): Promise<Metadata> {
 type SearchParams = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const PAGE_SIZE = 25;
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const TONES = ["positive", "neutral", "negative"] as const;
 const TONE_LABEL = byLocale<Record<string, string>>({ positive: "Positive", neutral: "Neutral", negative: "Negative" }, () => ({ positive: "إيجابي", neutral: "محايد", negative: "سلبي" }));
 
@@ -57,8 +56,8 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
     company: /^[A-Za-z]{3,5}$/.test(one(params.company)) ? one(params.company).toUpperCase() : "",
     sentiment: (TONES as readonly string[]).includes(one(params.sentiment)) ? one(params.sentiment) : "",
     source: ["Al Mal", "Amwal Al Ghad"].includes(one(params.source)) ? one(params.source) : "",
-    from: ISO.test(one(params.from)) ? one(params.from) : "",
-    to: ISO.test(one(params.to)) ? one(params.to) : "",
+    from: isIsoDate(one(params.from)) ? one(params.from) : "",
+    to: isIsoDate(one(params.to)) ? one(params.to) : "",
     // Old links used ?flagged=1 for held articles; they now open the Review list.
     decision: ["PASS", "REVIEW"].includes(one(params.decision)) ? one(params.decision) : one(params.flagged) === "1" ? "REVIEW" : "",
   };

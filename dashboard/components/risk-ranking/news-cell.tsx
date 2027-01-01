@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { TriangleAlert } from "lucide-react";
-import { PolarityTag, STATUS_LABEL } from "@/components/news-analysis/parts";
+import { PolarityTag, STATUS_LABEL, eventType } from "@/components/news-analysis/parts";
 import type { NewsContext } from "@/lib/data/schemas";
 import { DASH, date, num } from "@/lib/format";
 
@@ -30,7 +30,7 @@ export function NewsCell({ ticker, context }: { ticker: string; context: Context
       {e && (
         <span className="flex items-start gap-1 text-caption text-muted-foreground">
           {e.riskSignal && <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" aria-label={t("risk")} />}
-          <span><span className="text-text-2">{e.label}*</span> · {STATUS_LABEL[e.status]?.toLowerCase() ?? e.status} · {date(e.date)}</span>
+          <span><span className="text-text-2">{eventType(e.label)}*</span> · {STATUS_LABEL[e.status]?.toLowerCase() ?? e.status} · {date(e.date)}</span>
         </span>
       )}
     </div>

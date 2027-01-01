@@ -24,7 +24,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -34,9 +34,17 @@ from egx_mi.assistant import local as L
 from egx_mi.assistant import smalltalk as S
 from egx_mi.assistant import templates as T
 from egx_mi.assistant.glossary import TERMS
-from egx_mi.assistant.plan import NEEDS_MODEL, ONE_COMPANY, Clarify, Option, PageContext, Query, plan
+from egx_mi.assistant.plan import (
+    NEEDS_MODEL,
+    ONE_COMPANY,
+    Clarify,
+    Option,
+    PageContext,
+    Query,
+    plan,
+)
 from egx_mi.assistant.provider import Provider, ProviderUnavailable, build_payload
-from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY
+from egx_mi.assistant.resolve import KEY_TO_LETTER, LETTER_TO_KEY, unknown_tickers
 from egx_mi.assistant.schema import (
     InvalidUnderstanding,
     Understood,
@@ -324,15 +332,17 @@ class Engine:
             reply_id, text = S.unclear(u.language, conv["unclear"], conv["last"])
             return T.check(T.unclear(u.language, reply_id, text, [S.TOP5, S.LIST, S.MODELS]), f), None
         if isinstance(planned, Clarify):
-            if dropped.outside and planned.reason in ("company_unknown", "company") and u.intent != "compare_companies":
-                return T.check(T.outside_only(u.language, f, dropped.outside, total, u.intent), f), None
+            named = dropped.outside or (dropped.unknown if planned.reason == "company_unknown" else [])
+            if named and planned.reason in ("company_unknown", "company") and u.intent != "compare_companies":
+                return T.check(T.outside_only(u.language, f, named, total, u.intent), f), None
             a = T.clarify(planned, f, study)
             return T.check(T.with_dropped(a, f, dropped.sentences(u.language, f, total, None),
                                           total if dropped.outside else None), f), None
         q = planned
         # A one-company question whose company is outside the prototype: never answer about the page's company.
-        if dropped.outside and q.intent in ONE_COMPANY and "company" in q.from_context:
-            return T.check(T.outside_only(q.language, f, dropped.outside, total, q.intent), f), q.action()
+        if (dropped.outside or dropped.unknown) and q.intent in ONE_COMPANY and "company" in q.from_context:
+            named = dropped.outside or dropped.unknown
+            return T.check(T.outside_only(q.language, f, named, total, q.intent), f), q.action()
         if q.intent == "news" and q.period:
             span = next((p for p in ref.periods.get("price", [])
                          if p.key == ("final_test" if q.period == "unseen" else "development")), None)
@@ -344,7 +354,7 @@ class Engine:
             a = T.with_related(self._render(conn, q, f, ref, latest), q)
             a = T.with_dropped(a, f, dropped.sentences(q.language, f, total, q), total if dropped.outside else None)
             step("verify")
-            allowed = T.FIXED_TEXT + ([TERMS[q.term][2], TERMS[q.term][3]] if q.intent == "glossary" and q.term else [])
+            allowed = T.FIXED_TEXT + list(T.TOP_ZERO.values()) + ([TERMS[q.term][2], TERMS[q.term][3]] if q.intent == "glossary" and q.term else [])
             return T.check(a, f, tuple(allowed)), q.action()
         except (D.NotFound, T.Missing):
             return T.not_found(q.language, q.intent, T._understood(q, T.Fmt(q.language), ref.companies)), q.action()
@@ -388,6 +398,10 @@ class Dropped:
     models: list[str]
     dates: list[dt.date]
     bad_date: bool
+    # Ticker-like words that are no company at all (bug hunt B3). Named only where the page's company would
+    # otherwise be answered instead; elsewhere an unknown word is left alone, never called a company.
+    unknown: list[str] = field(default_factory=list)
+    top_zero: bool = False
 
     def sentences(self, lang: str, f: T.Fmt, total: int, q: Query | None) -> list[str]:
         out = []
@@ -401,14 +415,20 @@ class Dropped:
                 out.append(T.date_sentence(lang, f, unused))
         if self.bad_date:
             out.append(T.BAD_DATE[lang])
+        if self.top_zero and q is not None and q.intent == "ranking" and not q.top_n:
+            out.append(T.TOP_ZERO[lang])   # bug hunt B11: never turned into the top 5 silently
         return out
+
+
+_TOP_ZERO = re.compile(r"\btop\s*0+(?!\s*[.,]?\d)|(?:أعلى|اعلى|أكثر|اكثر|أول|اول)\s*[0٠]+(?![\d٠-٩])", re.IGNORECASE)
 
 
 def _dropped(question: str, ref: D.Reference) -> Dropped:
     if not question:
         return Dropped([], [], [], False)
     dates, bad = L.written_dates(question)
-    return Dropped(ref.outside.scan(question, ref.companies), L.unknown_models(question), dates, bad)
+    return Dropped(ref.outside.scan(question, ref.companies), L.unknown_models(question), dates, bad,
+                   unknown_tickers(question, ref.companies, ref.outside), bool(_TOP_ZERO.search(question)))
 
 
 def _conversation(raw: dict | None) -> dict:

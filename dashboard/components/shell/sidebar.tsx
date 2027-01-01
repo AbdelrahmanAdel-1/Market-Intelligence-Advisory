@@ -15,7 +15,11 @@ import { NAV_GROUPS, SIDEBAR_COOKIE, type NavItem, isActive } from "./nav";
 // sidebar at its final width (no layout shift after the page loads) ───────────
 const KEY = "mia.sidebar.collapsed";
 function remember(collapsed: boolean) {
-  window.localStorage.setItem(KEY, collapsed ? "1" : "0");
+  try {
+    window.localStorage.setItem(KEY, collapsed ? "1" : "0");
+  } catch {
+    /* storage blocked: the cookie still keeps it */
+  }
   document.cookie = `${SIDEBAR_COOKIE}=${collapsed ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
 }
 const listeners = new Set<() => void>();

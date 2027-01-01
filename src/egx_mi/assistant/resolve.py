@@ -203,3 +203,34 @@ class Outside:
                 taken.append((hit.start(), hit.end()))
                 found.setdefault(t, 10_000 + hit.start())
         return [t for t, _ in sorted(found.items(), key=lambda p: p[1])]
+
+
+# Capital words that are terms, currencies or common abbreviations, never a company ticker.
+_KNOWN_CAPS = {
+    "NDCG", "EGX", "EGP", "USD", "EUR", "GBP", "SAR", "AED", "LLM", "JAIS", "LAYA", "RMSE", "MAE", "MSE", "ISIN",
+    "API", "CEO", "CFO", "CTO", "IPO", "ETF", "GDP", "CBE", "EPS", "ROE", "ROA", "FAQ", "PDF", "CSV", "URL", "USA",
+    "UAE", "KSA", "IMF", "EU", "POC", "FYI", "ASAP", "THE", "AND", "NOT", "WHY", "HOW", "WHAT", "TOP", "SVM", "OLS",
+    "PASS", "REJECT", "REVIEW", "NLP", "OHLC", "VWAP", "YTD", "QOQ", "YOY", "EBIT", "NAV", "AUM", "ESG", "RSI", "MACD",
+}
+
+
+def unknown_tickers(question: str, ours: Companies, outside: Outside) -> list[str]:
+    """Ticker-like words written in capitals that are none of ours, no real EGX company and no known term.
+
+    Bug hunt B3: on a company page, "rank of XYZW" must not be answered about the page's company. The word is
+    not claimed to be a company; the answer only says it is not one of the prototype's companies. A question
+    written all in capitals is skipped, since there every word looks like a ticker.
+    """
+    words = re.findall(r"[A-Za-z]+", question or "")
+    if len(words) >= 3 and all(w.isupper() for w in words):
+        return []
+    found: list[str] = []
+    for m in re.finditer(r"(?<![A-Za-z0-9])([A-Z]{3,5})(?![A-Za-z0-9])", question or ""):
+        tok = m[1]
+        if tok in ours.refs or tok in outside.tickers or tok in _KNOWN_CAPS or tok in found:
+            continue
+        hit = ours.match(tok)
+        if hit.company or hit.candidates:   # one of ours by a short name (CIB) or a near spelling: asked about as usual
+            continue
+        found.append(tok)
+    return found

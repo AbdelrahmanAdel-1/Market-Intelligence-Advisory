@@ -41,8 +41,9 @@ function writeRaw(key: string, value: string | null) {
 /** Fallback when localStorage throws (private mode, blocked site data). */
 const memory = new Map<string, string | null>();
 
-/** JSON value in localStorage. The snapshot is the raw string, so React compares it cheaply. */
-function useStoredJson<T>(key: string, fallback: T): [T, (next: T) => void] {
+/** JSON value in localStorage. The snapshot is the raw string, so React compares it cheaply.
+ * `valid` checks the parsed shape: a value edited by hand, or left by an older version, falls back instead of breaking the page. */
+function useStoredJson<T>(key: string, fallback: T, valid: (v: unknown) => v is T): [T, (next: T) => void] {
   const raw = useSyncExternalStore(
     subscribe,
     () => (memory.has(key) ? memory.get(key)! : readRaw(key)),
@@ -51,7 +52,8 @@ function useStoredJson<T>(key: string, fallback: T): [T, (next: T) => void] {
   let value = fallback;
   if (raw) {
     try {
-      value = JSON.parse(raw) as T;
+      const parsed: unknown = JSON.parse(raw);
+      value = valid(parsed) ? parsed : fallback;
     } catch {
       value = fallback;
     }
@@ -82,14 +84,20 @@ export const listName = (l: Watchlist) => {
   return seed && seed.name === l.name && SEED_AR[l.id] ? bi(l.name, SEED_AR[l.id]) : l.name;
 };
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isWatchlists = (v: unknown): v is Watchlist[] =>
+  Array.isArray(v) && v.every((l) => isRecord(l) && typeof l.id === "string" && typeof l.name === "string"
+    && Array.isArray(l.tickers) && l.tickers.every((t) => typeof t === "string"));
+const isId = (v: unknown): v is string | null => v === null || typeof v === "string";
+
 export function useWatchlists(): { lists: Watchlist[]; setLists: (next: Watchlist[]) => void } {
-  const [lists, setLists] = useStoredJson<Watchlist[]>(WATCH_KEY, SEED);
+  const [lists, setLists] = useStoredJson<Watchlist[]>(WATCH_KEY, SEED, isWatchlists);
   return { lists, setLists };
 }
 
 /** The list open on the watchlists page, kept so a refresh reopens it. */
 export function useSelectedWatchlist(): [string | null, (id: string | null) => void] {
-  return useStoredJson<string | null>("mia.watchlists.selected", null);
+  return useStoredJson<string | null>("mia.watchlists.selected", null, isId);
 }
 
 /** Toggle a ticker in one list; returns true when it was added. */
@@ -123,8 +131,14 @@ const ALERT_SEED: AlertRule[] = [
   { id: "seed-news", kind: "negative-news", threshold: 0.5, scope: "core", enabled: true },
 ];
 
+const KINDS: readonly string[] = ["high-risk", "rank-move", "negative-news", "new-article"];
+export const isAlerts = (v: unknown): v is AlertRule[] =>
+  Array.isArray(v) && v.every((r) => isRecord(r) && typeof r.id === "string" && KINDS.includes(r.kind as string)
+    && typeof r.threshold === "number" && Number.isFinite(r.threshold) && typeof r.scope === "string"
+    && typeof r.enabled === "boolean");
+
 export function useAlerts(): [AlertRule[], (next: AlertRule[]) => void] {
-  return useStoredJson<AlertRule[]>(ALERT_KEY, ALERT_SEED);
+  return useStoredJson<AlertRule[]>(ALERT_KEY, ALERT_SEED, isAlerts);
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10);

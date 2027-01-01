@@ -349,6 +349,18 @@ def ranking(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
                 "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات العشرين التالية، صعودًا أو هبوطًا."),
               t(lang, "Daily volatility: how much the price typically moved in a day over the last 20 sessions.",
                 "التذبذب اليومي: مقدار تحرك السعر المعتاد في اليوم خلال آخر 20 جلسة.")]
+    # Companies the question named that the list does not show: where each one stands that day (bug hunt B4).
+    shown = {r.ticker for r in rows}
+    for c in q.companies:
+        r = next((r for r in day.rows if r.ticker == c.ticker), None)
+        if c.ticker in shown:
+            continue
+        if r is None:
+            points.append(t(lang, f"{c.ticker} has no rank on {f.date(day.date)}.",
+                            f"{RLM}{c.ticker} ليس له ترتيب يوم {f.date(day.date)}."))
+        else:
+            points.append(t(lang, f"{c.ticker} is ranked {f.int(r.rank)} of {f.int(day.total)} that day.",
+                            f"ترتيب {c.ticker} في ذلك اليوم هو {f.int(r.rank)} من {f.int(day.total)}."))
     top = rows[0].ticker
     visual = {"kind": "ranking", "order": "least" if least else "most", "date": f.date(day.date),
               "total": f.int(day.total), "rows": [
@@ -1081,6 +1093,8 @@ def date_sentence(lang: str, f: Fmt, days: list[dt.date]) -> str:
              f"لم يُستخدم تاريخ {when} الوارد في سؤالك هنا.")
 
 
+TOP_ZERO = {"en": "There is no top 0, so the usual top 5 is shown.",
+            "ar": "لا توجد قائمة بأعلى 0، لذلك تظهر أعلى 5 كالمعتاد."}
 BAD_DATE = {"en": "One date in your question is not a real calendar date, so it was not used.",
             "ar": "أحد التواريخ في سؤالك ليس تاريخًا صحيحًا في التقويم، لذلك لم يُستخدم."}
 

@@ -132,9 +132,33 @@ Reread both files after any interruption and continue from the first unchecked s
   Also: the glossary test now scans the Arabic written in code (it only read messages/ar.json); it found and we
   fixed off-glossary terms (فحوص الجودة -> فحوصات الجودة, REVIEW -> يحتاج مراجعة). Playwright 128/128.
 ## Part 6: bug hunt
+- Round 1 (fresh reviewer agent): 13 bugs reported (0 critical, 6 major, 7 minor), plus a Postgres port suspicion.
+  Every one reproduced with my own commands before fixing (user's rule). Details and statuses: docs/bug-hunt.md.
+- URGENT, not fixed (research data/decisions): B1 107 frozen adjusted-close days (evidence in
+  D:/MIA-screenshots/evidence/), B6 REVIEW-article Laya tone feeds models B/C/D.
+- Fixed with failing-then-passing tests: B2/B8 impossible dates (all 4 date parsers), B3 unknown ticker on a company
+  page, B4 named companies in a ranking, B5 coverage wording, B7 English left in Arabic, B9 damaged saved lists (and
+  blocked storage in Dalil and the sidebar), B10 study-year price count, B11 "top 0", B12 npm audit (0 left),
+  Postgres bound to 127.0.0.1.
+- Not fixed: B13 (unknown company page returns 200: the signed-in layout streams before the page decides; the page
+  shows the not-found card).
+- Clean copy (git clone into D:/MIA-clean, team setup doc): pip and npm installs work; 3 test files failed to import
+  `optuna` (not in requirements.txt) -> pinned there (same pin as pyproject); `npm run typecheck` failed before the
+  first build (Next's generated types missing) -> now runs `next typegen` first. Clean copy: 1,637 passed, 17 skipped
+  (local data files that git does not carry).
+- Cross-browser: Firefox 33/34 (1 "page crashed" in a Dalil test). WebKit could not sign in to the production build:
+  the session cookie is `__Secure-` and WebKit does not send Secure cookies to http://localhost. Left as is (security
+  setting, works over HTTPS); WebKit and the iPhone-size Arabic run use the dev server on the same port instead.
+- Incident: the compose change made start_app.ps1 recreate egx-postgres; the first start failed on the port, a manual
+  `docker start` fixed it; all data present (counts checked).
 ## Part 7: final check
 
 ## Decisions (for review)
+- Part 6: the auth session cookie stays Secure in production builds. Safari (WebKit) therefore cannot sign in to the
+  local production build at http://localhost; a Mac demo needs Chrome, Edge or Firefox, or HTTPS.
+- Part 6: an unknown capitalised ticker-like word (XYZW) is named as "not one of the 15 companies" only where Dalil
+  would otherwise answer about the page's company; elsewhere unknown words are still never called companies.
+- Part 6: PostgreSQL now listens on 127.0.0.1 only; connection strings use 127.0.0.1 (not localhost).
 - Part 5: tap targets are 44 px on widths up to 1024 px and on any coarse pointer, through one shared CSS rule
   (globals.css) instead of per-component sizes; desktop keeps the compact 32-36 px controls (WCAG 2.5.8 AA needs 24).
 - Part 5: when Dalil's panel covers the page (tablets, or a wide panel at 1280 px), the page is dimmed instead of

@@ -131,3 +131,66 @@ def test_dalil_describes_its_scope_as_the_prototype(engine):
     ar = engine.ask(action={"intent": "capabilities", "language": "ar"}, context=None).answer
     assert "15 companies in this prototype" in en.text
     assert "15 شركة في هذا النموذج الأولي" in ar.text
+
+
+# Bug hunt B3: a ticker-like word that is not any known company must not be answered as the page's company.
+@pytest.mark.parametrize("question, lang", [
+    ("What is the rank of XYZW on 26 May 2022?", "en"),
+    ("ما ترتيب XYZW يوم 26 مايو 2022؟", "ar"),
+])
+def test_an_unknown_ticker_never_answers_about_the_page_company(engine, question, lang):
+    engine.provider = FakeProvider(scripted=[reading("company_rank", lang, companies=[])])
+    a = engine.ask(question=question, context={"page": "/companies/ABUK", "date": "2022-05-26"}).answer
+    assert a.status == "not_found" and "ABUK" not in a.text and "XYZW" in a.text
+
+
+def test_an_unknown_ticker_is_caught_on_the_local_path_too(monkeypatch, calendar, companies):
+    install(monkeypatch, calendar, companies)
+    local = Engine(FakeProvider(), no_db, use_local=True)
+    a = local.ask(question="rank of XYZW on 2022-05-26", context={"page": "/companies/ABUK"}).answer
+    assert a.status == "not_found" and "ABUK" not in a.text and "XYZW" in a.text
+
+
+@pytest.mark.parametrize("question", [
+    "What is NDCG?", "Explain the EGX30 benchmark", "Why is ABUK ranked here? Model A, in EGP terms",
+    "WHY IS IT RANKED HERE",
+])
+def test_known_capital_words_are_not_unknown_companies(question, companies):
+    from egx_mi.assistant.resolve import unknown_tickers
+    assert unknown_tickers(question, companies, OUTSIDE) == []
+
+
+def test_unknown_tickers_leaves_out_ours_and_real_outside_companies(companies):
+    from egx_mi.assistant.resolve import unknown_tickers
+    assert unknown_tickers("Compare ABUK, EFIH and XYZW", companies, OUTSIDE) == ["XYZW"]
+
+
+# Bug hunt B4: a ranking question that names companies says where each named company stands.
+def test_a_ranking_that_names_companies_gives_their_ranks(engine):
+    engine.provider = FakeProvider(scripted=[reading("ranking", companies=["COMI", "ABUK"])])
+    a = engine.ask(question="Top 3 for model A on 26 May 2022, and where are COMI and ABUK?", context=DAY).answer
+    assert a.status == "answer" and a.intent == "ranking"
+    shown = [r["ticker"] for r in a.visual["rows"]]
+    for t in ("COMI", "ABUK"):
+        assert t in shown or any(p.startswith(f"{t} is ranked ") for p in a.points), a.points
+
+
+def test_a_ranking_that_names_companies_gives_their_ranks_in_arabic(engine):
+    engine.provider = FakeProvider(scripted=[reading("ranking", "ar", companies=["COMI", "ABUK"])])
+    a = engine.ask(question="ما ترتيب COMI وABUK يوم 26 مايو 2022؟", context=DAY).answer
+    shown = [r["ticker"] for r in a.visual["rows"]]
+    plain = [p.replace("\u2066", "").replace("\u2069", "").replace("\u200f", "") for p in a.points]
+    for t in ("COMI", "ABUK"):
+        assert t in shown or any(p.startswith(f"ترتيب {t} ") for p in plain), plain
+
+
+# Bug hunt B11: "top 0" is not silently turned into the top 5.
+@pytest.mark.parametrize("question, expected", [
+    ("Show the top 0 companies for model A on 26 May 2022", "There is no top 0"),
+    ("أعلى 0 شركات للنموذج A يوم 26 مايو 2022", "لا توجد قائمة بأعلى 0"),
+])
+def test_top_zero_is_named(engine, question, expected):
+    lang = "ar" if expected.startswith("لا") else "en"
+    engine.provider = FakeProvider(scripted=[reading("ranking", lang)])
+    a = engine.ask(question=question, context=DAY).answer
+    assert a.status == "answer" and expected in a.text.replace("\u2066", "").replace("\u2069", "")

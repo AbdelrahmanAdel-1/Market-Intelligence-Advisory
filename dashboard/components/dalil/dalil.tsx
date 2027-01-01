@@ -27,6 +27,16 @@ import { ARABIC, DalilMessage, TypingBubble, UserMessage, Welcome, knownStep, ty
 import { freshButtons, suggestionsFor, welcomeCards } from "./suggestions";
 import type { Company, DalilAction, DalilAnswer, DalilCalendar, DalilContext, DalilReply, DalilUser, Message } from "./types";
 
+/** Browser storage that never throws: blocked site data (private mode, strict settings) only loses the memory. */
+type StoreName = "localStorage" | "sessionStorage";
+function readStore(name: StoreName, key: string): string | null {
+  try { return window[name].getItem(key); } catch { return null; }
+}
+function writeStore(name: StoreName, key: string, value: string) {
+  try { window[name].setItem(key, value); } catch { /* storage blocked */ }
+}
+
+
 const UNAVAILABLE: DalilAnswer = {
   status: "unavailable", language: "en", intent: "none", text: "Dalil is unavailable right now. The rest of the dashboard still works.",
   understood: [], points: [], table: null, stories: [], notes: [], sources: [], buttons: [], mascot: "error",
@@ -265,7 +275,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
 
   // Remember the width; the launcher floats for 3 s after the page loads; first visit: one hop and a small note.
   useEffect(() => {
-    const saved = Number(localStorage.getItem(WIDTH_KEY));
+    const saved = Number(readStore("localStorage", WIDTH_KEY));
     // Restoring a saved width from the browser after hydration.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (saved >= MIN_W && saved <= MAX_W) setWidth(saved);
@@ -275,12 +285,12 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     if (touring) return;
     const t0 = window.setTimeout(() => {
       setFloating(true);
-      if (!sessionStorage.getItem("dalil:hopped")) {
-        sessionStorage.setItem("dalil:hopped", "1");
+      if (!readStore("sessionStorage", "dalil:hopped")) {
+        writeStore("sessionStorage", "dalil:hopped", "1");
         lastHop.current = Date.now();
         setHop((h) => h + 1);
       }
-      if (!localStorage.getItem(SEEN_BUBBLE)) setBubble(true);
+      if (!readStore("localStorage", SEEN_BUBBLE)) setBubble(true);
     }, 600);
     const t1 = window.setTimeout(() => setFloating(false), 3600);
     return () => {
@@ -305,15 +315,15 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
   };
   const dismissBubble = () => {
     setBubble(false);
-    localStorage.setItem(SEEN_BUBBLE, "1");
+    writeStore("localStorage", SEEN_BUBBLE, "1");
   };
 
   const openPanel = () => {
     setOpen(true);
     wake();
     if (bubble) dismissBubble();
-    if (!sessionStorage.getItem(GREETED)) {
-      sessionStorage.setItem(GREETED, "1");
+    if (!readStore("sessionStorage", GREETED)) {
+      writeStore("sessionStorage", GREETED, "1");
       setMoodSequence([["greeting", 1700], ["idle", 0]]);
     }
     window.setTimeout(() => field.current?.focus(), 30);
@@ -550,7 +560,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     };
     const up = () => {
       document.documentElement.removeAttribute("data-dalil-resizing");
-      localStorage.setItem(WIDTH_KEY, String(w));
+      writeStore("localStorage", WIDTH_KEY, String(w));
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };
@@ -560,7 +570,7 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
   const resizeBy = (d: number) => {
     const w = Math.max(MIN_W, Math.min(MAX_W, width + d));
     setWidth(w);
-    localStorage.setItem(WIDTH_KEY, String(w));
+    writeStore("localStorage", WIDTH_KEY, String(w));
   };
 
   const send = async (req: { question?: string; action?: DalilAction; shown: string }) => {

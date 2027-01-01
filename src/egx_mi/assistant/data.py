@@ -361,9 +361,14 @@ class Available:
     models: tuple[ModelDays, ...]
 
 
+_STUDY_PRICES_SQL = "SELECT count(*) AS n FROM poc_stock_prices_daily WHERE trade_date BETWEEN %s AND %s"
+
+
 def available(conn, ref: Reference) -> Available:
     poc = _call(data_api.summary, conn).data.poc
     models = tuple(ModelDays(k, len(v), v[0], v[-1]) for k, v in ref.calendar.dates.items() if v)
-    return Available(ref.calendar.study_start, ref.calendar.study_end, poc.companies, poc.prices.rows,
+    # The rows before the study year only warm the models up (bug hunt B10): count the study year, as the text says.
+    prices = conn.execute(_STUDY_PRICES_SQL, (ref.calendar.study_start, ref.calendar.study_end)).fetchone()["n"]
+    return Available(ref.calendar.study_start, ref.calendar.study_end, poc.companies, prices,
                      poc.articles.rows, poc.articles.first, poc.articles.last,
                      tuple(sorted(models, key=lambda m: MODEL_KEYS.index(m.model))))

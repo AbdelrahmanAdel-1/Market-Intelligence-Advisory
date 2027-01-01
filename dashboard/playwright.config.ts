@@ -28,7 +28,7 @@ export default defineConfig({
     { name: "signed-out", testMatch: /auth\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     {
       name: "signed-in",
-      testIgnore: [/auth\.setup\.ts/, /auth\.spec\.ts/],
+      testIgnore: [/auth\.setup\.ts/, /auth\.spec\.ts/, /mobile-ar\.spec\.ts/],
       dependencies: ["setup"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, storageState: "e2e/.auth/user.json" },
     },

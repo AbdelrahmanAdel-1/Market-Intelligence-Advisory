@@ -3,8 +3,14 @@ import { SearchX } from "lucide-react";
 import { Panel } from "@/components/data/panel";
 import { EmptyState } from "@/components/data/states";
 import { bi } from "@/lib/bi";
+import { getLocale } from "next-intl/server";
+import { isLocale } from "@/i18n/locales";
+import { setServerLocale } from "@/lib/locale";
 
-export default function CompanyNotFound() {
+export default async function CompanyNotFound() {
+  // A not-found render does not always run after the root layout, so this request's language is set here too (bug hunt B7).
+  const raw = await getLocale();
+  setServerLocale(isLocale(raw) ? raw : "en");
   return (
     <Panel>
       <EmptyState

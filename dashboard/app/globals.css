@@ -872,3 +872,9 @@ html[data-dalil-cover] [data-dalil-shell]::after {
   html[data-dalil-cover] [data-dalil-shell]::after { animation: dalil-dim 150ms ease-out; }
 }
 @keyframes dalil-dim { from { opacity: 0; } }
+
+/* Charts draw left to right in Arabic too (bug hunt B7): in an RTL page, SVG text anchors flip, so the axis
+   numbers were drawn over the bars and lines. Time runs left to right, as on the heatmaps (dir="ltr"). */
+[dir="rtl"] .recharts-surface {
+  direction: ltr;
+}

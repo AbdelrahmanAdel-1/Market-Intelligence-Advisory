@@ -199,7 +199,7 @@ export function NewsVolatilityCharts({ weeks }: { weeks: MarketWeek[] }) {
   return (
     <div className="grid gap-4">
       <div>
-        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><SwatchKey color={NEWS} /> Articles per week, all 15 companies</p>
+        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><SwatchKey color={NEWS} /> {bi("Articles per week, all 15 companies", "المقالات في كل أسبوع، الشركات الخمس عشرة كلها")}</p>
         <div className="h-[150px]" role="img" aria-label={bi("Articles per week. Use the table view for values.", "المقالات في كل أسبوع. استخدم عرض الجدول لرؤية القيم.")}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart {...common} barCategoryGap={2}>
@@ -213,7 +213,7 @@ export function NewsVolatilityCharts({ weeks }: { weeks: MarketWeek[] }) {
         </div>
       </div>
       <div>
-        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><LineKey series={{ color: VOL }} /> Typical daily price move that week, average of the 15 companies</p>
+        <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground"><LineKey series={{ color: VOL }} /> {bi("Typical daily price move that week, average of the 15 companies", "الحركة اليومية المعتادة للسعر في ذلك الأسبوع، متوسط الشركات الخمس عشرة")}</p>
         <div className="h-[150px]" role="img" aria-label={bi("Average weekly volatility in percent. Use the table view for values.", "متوسط التذبذب الأسبوعي بالنسبة المئوية. استخدم عرض الجدول لرؤية القيم.")}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart {...common}>

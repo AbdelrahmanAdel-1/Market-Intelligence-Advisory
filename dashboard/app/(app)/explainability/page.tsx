@@ -8,7 +8,7 @@ import { PanelSkeleton } from "@/components/data/states";
 import { MetricSelect } from "@/components/data/metric-select";
 import { RiskExplain } from "@/components/explainability/risk-explain";
 import { RiskUnavailable } from "@/components/risk-ranking/unavailable";
-import { nearestDate, one } from "@/lib/context";
+import { isIsoDate, nearestDate, one } from "@/lib/context";
 import { metricFromParam } from "@/lib/metrics";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 
@@ -45,7 +45,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   let fromMoved: string | null = null;
   if (fromDates.length) {
     if (wanted && fromDates.includes(wanted)) from = wanted;
-    else if (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted)) {
+    else if (isIsoDate(wanted)) {
       from = nearestDate(wanted, fromDates).date;
       fromMoved = wanted;
     } else from = fromDates[Math.max(0, fromDates.length - GAP)];
