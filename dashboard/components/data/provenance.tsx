@@ -2,7 +2,8 @@ import { BadgeCheck, FlaskConical, Layers } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Provenance } from "@/lib/data/schemas";
 import { cn } from "@/lib/utils";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { noteIn } from "@/i18n/data-ar";
 
 const LABEL = { illustrative: "illustrative", real: "real", mixed: "mixed" } as const satisfies Record<Provenance["kind"], string>;
 
@@ -13,6 +14,7 @@ const LABEL = { illustrative: "illustrative", real: "real", mixed: "mixed" } as 
 export function ProvenanceTag({ provenance, className, compact = false }: { provenance: Provenance; className?: string; compact?: boolean }) {
   const { kind } = provenance;
   const t = useTranslations("provenance");
+  const locale = useLocale();
   const Icon = kind === "real" ? BadgeCheck : kind === "mixed" ? Layers : FlaskConical;
   return (
     <Tooltip>
@@ -32,7 +34,7 @@ export function ProvenanceTag({ provenance, className, compact = false }: { prov
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-[12px] leading-relaxed">
-        {provenance.note}
+        {noteIn(provenance.note, locale)}
         {provenance.sources.length > 0 && <div data-technical className="mt-1 opacity-80">{t("sources", { list: provenance.sources.join(", ") })}</div>}
       </TooltipContent>
     </Tooltip>

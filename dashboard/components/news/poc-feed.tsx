@@ -5,6 +5,8 @@ import { PolarityTag } from "@/components/news-analysis/parts";
 import type { FeedItem, Guardrails } from "@/lib/data/schemas";
 import { cairoTime, pct, session } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { arN, bi } from "@/lib/bi";
+import { FINDING_AR, SOURCE_AR } from "@/i18n/data-ar";
 
 export type FlagInfo = { label: string; guardrail: string; meaning: string; holds?: boolean };
 
@@ -15,6 +17,15 @@ export type FlagInfo = { label: string; guardrail: string; meaning: string; hold
 export function flagLookup(guardrails: Guardrails["guardrails"] | undefined): Record<string, FlagInfo> {
   const out: Record<string, FlagInfo> = { ...FLAG_LABEL };
   for (const g of guardrails ?? []) for (const f of g.findings) out[f.code] = { label: f.label, guardrail: g.id, meaning: f.meaning, holds: f.holds };
+  return localized(out);
+}
+
+/** The same table in the reader's language: Arabic names by finding code, English (from the run) otherwise. */
+function localized(out: Record<string, FlagInfo>): Record<string, FlagInfo> {
+  for (const [code, f] of Object.entries(out)) {
+    const ar = FINDING_AR[code];
+    if (ar) out[code] = { ...f, label: bi(f.label, ar.label), meaning: bi(f.meaning, ar.meaning) };
+  }
   return out;
 }
 
@@ -41,7 +52,7 @@ export const FLAG_LABEL: Record<string, FlagInfo> = {
 };
 
 export function FlagChip({ code, info }: { code: string; info?: Record<string, FlagInfo> }) {
-  const f = (info ?? FLAG_LABEL)[code] ?? { label: code.replaceAll("_", " "), guardrail: "", meaning: "" };
+  const f = (info ?? localized({ ...FLAG_LABEL }))[code] ?? { label: code.replaceAll("_", " "), guardrail: "", meaning: "" };
   const Icon = f.holds ? ShieldX : ShieldAlert;
   return (
     <span
@@ -60,9 +71,9 @@ export function FlagChip({ code, info }: { code: string; info?: Record<string, F
 
 export function DecisionChip({ decision }: { decision: FeedItem["decision"] }) {
   const map = {
-    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", label: "Pass", title: "Passed the quality checks: approved for use" },
-    REVIEW: { icon: ShieldAlert, cls: "border-warn/40 bg-warn-bg text-warn", label: "Review", title: "Held for review: not used until it is fixed and passes" },
-    REJECT: { icon: ShieldX, cls: "border-neg/40 bg-neg-bg text-neg", label: "Reject", title: "Rejected: never used" },
+    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", label: bi("Pass", "مقبول"), title: bi("Passed the quality checks: approved for use", "اجتاز فحوص الجودة: معتمد للاستخدام") },
+    REVIEW: { icon: ShieldAlert, cls: "border-warn/40 bg-warn-bg text-warn", label: bi("Review", "للمراجعة"), title: bi("Held for review: not used until it is fixed and passes", "معلَّق للمراجعة: لا يُستخدم حتى يُصحَّح ويجتاز الفحوص") },
+    REJECT: { icon: ShieldX, cls: "border-neg/40 bg-neg-bg text-neg", label: bi("Reject", "مرفوض"), title: bi("Rejected: never used", "مرفوض: لا يُستخدم أبدًا") },
   }[decision];
   return (
     <span title={map.title} className={cn("inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold", map.cls)}>
@@ -84,7 +95,7 @@ export function ArticleFlags({ flags, decision, info }: { flags: string[]; decis
       ))}
       {notes.length > 0 && (
         <span title={noteText} className="inline-flex h-6 items-center gap-1 rounded-md border border-border px-1.5 text-[11px] font-medium text-muted-foreground">
-          +{notes.length} {notes.length === 1 ? "note" : "notes"}
+          {bi(`+${notes.length} ${notes.length === 1 ? "note" : "notes"}`, `+${arN(notes.length, "ملاحظة", "ملاحظات", "ملاحظتان")}`)}
           <span className="sr-only">: {noteText}</span>
         </span>
       )}
@@ -99,7 +110,7 @@ function ToneBar({ a }: { a: FeedItem }) {
     { key: "neutral", value: a.neutral, cls: "bg-[var(--series-bench)]" },
     { key: "negative", value: a.negative, cls: "bg-neg" },
   ];
-  const text = `Positive ${pct(a.positive, 0)}, neutral ${pct(a.neutral, 0)}, negative ${pct(a.negative, 0)}`;
+  const text = bi(`Positive ${pct(a.positive, 0)}, neutral ${pct(a.neutral, 0)}, negative ${pct(a.negative, 0)}`, `إيجابي ${pct(a.positive, 0)}، محايد ${pct(a.neutral, 0)}، سلبي ${pct(a.negative, 0)}`);
   return (
     <span className="inline-flex items-center gap-2" title={text}>
       <span className="flex h-1.5 w-20 gap-[2px] overflow-hidden rounded-full" aria-hidden>
@@ -109,28 +120,28 @@ function ToneBar({ a }: { a: FeedItem }) {
       </span>
       <span className="num text-caption text-muted-foreground">
         {pct(Math.max(a.positive, a.neutral, a.negative), 0)}
-        <span className="sr-only"> sure. {text}</span>
+        <span className="sr-only">{bi(" sure. ", " ثقة. ")}{text}</span>
       </span>
     </span>
   );
 }
 
-export function FeedArticle({ a, names, info = FLAG_LABEL }: { a: FeedItem; names: Record<string, string>; info?: Record<string, FlagInfo> }) {
+export function FeedArticle({ a, names, info = localized({ ...FLAG_LABEL }) }: { a: FeedItem; names: Record<string, string>; info?: Record<string, FlagInfo> }) {
   return (
     <article className="flex flex-col gap-2 py-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-        <span className="font-medium text-text-2">{a.source}</span>
+        <span className="font-medium text-text-2">{bi(a.source, SOURCE_AR[a.source] ?? a.source)}</span>
         <ArabicSource />
-        <time dateTime={a.publishedAt} title="Published, Cairo time">
-          {cairoTime(a.publishedAt)} Cairo
+        <time dateTime={a.publishedAt} title={bi("Published, Cairo time", "وقت النشر بتوقيت القاهرة")}>
+          {bi(`${cairoTime(a.publishedAt)} Cairo`, `${cairoTime(a.publishedAt)} القاهرة`)}
         </time>
         <span>
-          counts for <span className="num text-text-2">{session(a.date)}</span>
+          {bi("counts for ", "يُحتسب ليوم ")}<span className="num text-text-2">{session(a.date)}</span>
         </span>
-        <a href={a.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 font-medium text-link hover:underline">
-          Open source
+        <a href={a.url} target="_blank" rel="noopener noreferrer" className="ms-auto inline-flex items-center gap-1 font-medium text-link hover:underline">
+          {bi("Open source", "افتح المصدر")}
           <ExternalLink className="size-3" aria-hidden />
-          <span className="sr-only">(opens in a new tab)</span>
+          <span className="sr-only">{bi("(opens in a new tab)", "(يُفتح في علامة تبويب جديدة)")}</span>
         </a>
       </div>
       <h3 dir="rtl" lang="ar" className="ar text-right text-[16px] leading-7 font-medium text-foreground">
@@ -150,7 +161,7 @@ export function FeedArticle({ a, names, info = FLAG_LABEL }: { a: FeedItem; name
               key={t}
               href={`/news?company=${t}`}
               scroll={false}
-              title={`Show only ${names[t] ?? t}`}
+              title={bi(`Show only ${names[t] ?? t}`, `اعرض ${names[t] ?? t} فقط`)}
               className="num inline-flex h-6 items-center rounded-md border border-border bg-surface-2 px-2 text-[12px] font-semibold text-foreground hover:border-border-strong"
             >
               {t}
@@ -158,11 +169,11 @@ export function FeedArticle({ a, names, info = FLAG_LABEL }: { a: FeedItem; name
           ))}
         </span>
         <span className="inline-flex items-center gap-2">
-          <span className="text-caption text-subtle">Tone</span>
+          <span className="text-caption text-subtle">{bi("Tone", "النبرة")}</span>
           <PolarityTag polarity={a.sentiment} />
           <ToneBar a={a} />
         </span>
-        <span className="ml-auto flex flex-wrap items-center gap-1.5">
+        <span className="ms-auto flex flex-wrap items-center gap-1.5">
           <ArticleFlags flags={a.flags} decision={a.decision} info={info} />
           <DecisionChip decision={a.decision} />
         </span>

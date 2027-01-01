@@ -9,10 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { PocDaily } from "@/lib/data/schemas";
 import { int, session } from "@/lib/format";
-import { newId, useAlerts, useWatchlists, type AlertKind, type AlertRule, type Watchlist } from "@/lib/local-store";
+import { listName, newId, useAlerts, useWatchlists, type AlertKind, type AlertRule, type Watchlist } from "@/lib/local-store";
 import { MODELS, type ModelKey } from "@/lib/models";
 import { cn } from "@/lib/utils";
 import { KIND_TEXT, hitsFor, sentence, type AlertHit } from "@/lib/watch";
+import { bi } from "@/lib/bi";
+import { tradingDays } from "@/i18n/data-ar";
 
 const KINDS: Record<AlertKind, { icon: LucideIcon; min?: number; max?: number; step?: number; defaultThreshold: number }> = {
   "high-risk": { icon: ShieldAlert, defaultThreshold: 0 },
@@ -25,9 +27,9 @@ const HISTORY_PAGE = 12;
 const fieldCls = "h-8 rounded-md border border-border bg-surface-1 px-2.5 text-[13px] text-foreground";
 
 function scopeLabel(scope: string, lists: Watchlist[]): string {
-  if (scope === "all") return "All 15 companies";
+  if (scope === "all") return bi("All 15 companies", "كل الشركات الخمس عشرة");
   const list = lists.find((l) => l.id === scope);
-  return list ? `Watchlist: ${list.name}` : "A deleted watchlist";
+  return list ? bi(`Watchlist: ${listName(list)}`, `قائمة المتابعة: ${listName(list)}`) : bi("A deleted watchlist", "قائمة متابعة محذوفة");
 }
 
 function scopeTickers(scope: string, lists: Watchlist[], daily: PocDaily): Set<string> {
@@ -48,13 +50,13 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
         <section aria-labelledby="rules-title" className="grid content-start gap-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="rules-title" className="text-[15px] leading-6 font-semibold text-foreground">
-              Your rules <span className="num font-normal text-muted-foreground">({rules.length})</span>
+              {bi("Your rules", "قواعدك")} <span className="num font-normal text-muted-foreground">({rules.length})</span>
             </h2>
-            <span className="text-caption text-muted-foreground">Checked on every session from {session(daily.dates[0])} to {session(last)}. Volatility rules use {MODELS[model].name}, on consecutive sessions that both have a prediction.</span>
+            <span className="text-caption text-muted-foreground">{bi(`Checked on every trading day from ${session(daily.dates[0])} to ${session(last)}. Volatility rules use ${MODELS[model].name}, on consecutive trading days that both have a prediction.`, `تُفحص في كل يوم تداول من ${session(daily.dates[0])} إلى ${session(last)}. قواعد التذبذب تستخدم ${MODELS[model].name}، في يومي تداول متتاليين لكل منهما توقع.`)}</span>
           </div>
           {rules.length === 0 && (
             <div className="rounded-lg border border-border bg-surface-1">
-              <EmptyState icon={BellRing} title="No alert rules yet">Create one with the form. A rule can watch all 15 companies or one of your watchlists.</EmptyState>
+              <EmptyState icon={BellRing} title={bi("No alert rules yet", "لا قواعد تنبيه بعد")}>{bi("Create one with the form. A rule can watch all 15 companies or one of your watchlists.", "أنشئ قاعدة بالنموذج. يمكن أن تراقب القاعدة كل الشركات الخمس عشرة أو إحدى قوائم متابعتك.")}</EmptyState>
             </div>
           )}
           {rules.map((rule) => {
@@ -72,25 +74,25 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
                   </div>
                   <div className="flex items-center gap-3 text-dense text-text-2">
                     <label className="flex items-center gap-2">
-                      <Switch checked={rule.enabled} onCheckedChange={(v) => update(rule.id, { enabled: v })} aria-label={`${rule.enabled ? "Pause" : "Resume"}: ${sentence(rule)}`} />
-                      {rule.enabled ? "On" : "Paused"}
+                      <Switch checked={rule.enabled} onCheckedChange={(v) => update(rule.id, { enabled: v })} aria-label={`${rule.enabled ? bi("Pause", "إيقاف مؤقت") : bi("Resume", "استئناف")}: ${sentence(rule)}`} />
+                      {rule.enabled ? bi("On", "مفعّلة") : bi("Paused", "متوقفة")}
                     </label>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Delete rule: ${sentence(rule)}`} title="Delete rule"
-                      onClick={() => window.confirm(`Delete the rule “${sentence(rule)}”?`) && setRules(rules.filter((r) => r.id !== rule.id))}>
+                    <Button variant="ghost" size="icon-sm" aria-label={bi(`Delete rule: ${sentence(rule)}`, `احذف القاعدة: ${sentence(rule)}`)} title={bi("Delete rule", "حذف القاعدة")}
+                      onClick={() => window.confirm(bi(`Delete the rule “${sentence(rule)}”?`, `حذف القاعدة «${sentence(rule)}»؟`)) && setRules(rules.filter((r) => r.id !== rule.id))}>
                       <Trash2 className="size-4" />
                     </Button>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-2.5 text-dense">
                   {h.length === 0 ? (
-                    <span className="text-muted-foreground">Would not have fired during the study year.</span>
+                    <span className="text-muted-foreground">{bi("Would not have fired during the study year.", "لم تكن لتنطلق خلال سنة الدراسة.")}</span>
                   ) : (
                     <>
                       <span className="text-muted-foreground">
-                        Fired on <span className="num text-text-2">{int(sessions)}</span> {sessions === 1 ? "session" : "sessions"}. Latest, {session(h[0].date)}:
+                        {bi(`Fired on ${int(sessions)} ${sessions === 1 ? "trading day" : "trading days"}. Latest, ${session(h[0].date)}:`, `انطلقت في ${tradingDays(int(sessions))}. آخرها ${session(h[0].date)}:`)}
                       </span>
                       {latest.slice(0, 5).map((x) => <HitChip key={x.ticker} hit={x} />)}
-                      {latest.length > 5 && <span className="num text-[12px] text-muted-foreground">and {latest.length - 5} more</span>}
+                      {latest.length > 5 && <span className="num text-[12px] text-muted-foreground">{bi(`and ${latest.length - 5} more`, `و${latest.length - 5} غيرها`)}</span>}
                     </>
                   )}
                 </div>
@@ -105,7 +107,7 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
       <aside className="col-span-12 grid content-start gap-4 main-xl:col-span-4">
         <NewRule lists={lists} onCreate={(r) => setRules([...rules, r])} />
         <p className="text-caption text-muted-foreground">
-          Rules are stored in this browser only. The app replays them on the study year; it does not watch the market live or send emails.
+          {bi("Rules are stored in this browser only. The app replays them on the study year; it does not watch the market live or send emails.", "تُحفظ القواعد في هذا المتصفح فقط. يعيد التطبيق تشغيلها على سنة الدراسة؛ ولا يراقب السوق مباشرة ولا يرسل رسائل بريد.")}
         </p>
       </aside>
     </div>
@@ -131,12 +133,12 @@ function History({ rules, hits }: { rules: AlertRule[]; hits: Map<string, AlertH
   return (
     <section aria-labelledby="history-title" className="rounded-lg border border-border bg-surface-1">
       <header className="px-5 pt-4">
-        <h2 id="history-title" className="text-[15px] leading-6 font-semibold text-foreground">Alert history</h2>
-        <p className="mt-0.5 text-dense text-muted-foreground">What your active rules would have flagged, session by session, newest first.</p>
+        <h2 id="history-title" className="text-[15px] leading-6 font-semibold text-foreground">{bi("Alert history", "سجل التنبيهات")}</h2>
+        <p className="mt-0.5 text-dense text-muted-foreground">{bi("What your active rules would have flagged, day by day, newest first.", "ما كانت قواعدك المفعّلة ستنبّه إليه، يومًا بيوم، الأحدث أولًا.")}</p>
       </header>
       <div className="p-5 pt-3">
         {sessions.length === 0 ? (
-          <p className="text-dense text-muted-foreground">{rules.length ? "None of your active rules would have fired." : "Turn on a rule to see its history."}</p>
+          <p className="text-dense text-muted-foreground">{rules.length ? bi("None of your active rules would have fired.", "لم تكن أي من قواعدك المفعّلة لتنطلق.") : bi("Turn on a rule to see its history.", "فعّل قاعدة لترى سجلها.")}</p>
         ) : (
           <>
             <ol className="divide-y divide-border/60">
@@ -149,7 +151,7 @@ function History({ rules, hits }: { rules: AlertRule[]; hits: Map<string, AlertH
                       if (!own.length) return null;
                       return (
                         <li key={r.id} className="flex flex-wrap items-center gap-1.5 text-dense">
-                          <span className="mr-1 text-muted-foreground">{names.get(r.id)}</span>
+                          <span className="me-1 text-muted-foreground">{names.get(r.id)}</span>
                           {own.map((h) => <HitChip key={h.ticker} hit={h} />)}
                         </li>
                       );
@@ -159,8 +161,8 @@ function History({ rules, hits }: { rules: AlertRule[]; hits: Map<string, AlertH
               ))}
             </ol>
             <div className="mt-3 flex flex-wrap items-center gap-3 text-caption text-muted-foreground">
-              <span>Showing {int(Math.min(shown, sessions.length))} of {int(sessions.length)} sessions with alerts.</span>
-              {shown < sessions.length && <Button variant="outline" size="sm" onClick={() => setShown(shown + HISTORY_PAGE)}>Show more</Button>}
+              <span>{bi(`Showing ${int(Math.min(shown, sessions.length))} of ${int(sessions.length)} trading days with alerts.`, `عرض ${int(Math.min(shown, sessions.length))} من ${int(sessions.length)} يوم تداول فيه تنبيهات.`)}</span>
+              {shown < sessions.length && <Button variant="outline" size="sm" onClick={() => setShown(shown + HISTORY_PAGE)}>{bi("Show more", "اعرض المزيد")}</Button>}
             </div>
           </>
         )}
@@ -186,10 +188,10 @@ function NewRule({ lists, onCreate }: { lists: Watchlist[]; onCreate: (rule: Ale
 
   return (
     <form onSubmit={submit} aria-labelledby="new-rule-title" className="rounded-lg border border-border bg-surface-1 p-5">
-      <h2 id="new-rule-title" className="text-[15px] leading-6 font-semibold text-foreground">New rule</h2>
+      <h2 id="new-rule-title" className="text-[15px] leading-6 font-semibold text-foreground">{bi("New rule", "قاعدة جديدة")}</h2>
       <div className="mt-4 grid gap-4">
         <div className="grid gap-1.5">
-          <label htmlFor="rule-kind" className="text-caption font-medium text-muted-foreground">Alert me when</label>
+          <label htmlFor="rule-kind" className="text-caption font-medium text-muted-foreground">{bi("Alert me when", "نبّهني عندما")}</label>
           <select id="rule-kind" value={kind} onChange={(e) => { const k = e.target.value as AlertKind; setKind(k); setThreshold(String(KINDS[k].defaultThreshold)); }} className={fieldCls}>
             {(Object.keys(KINDS) as AlertKind[]).map((k) => <option key={k} value={k}>{KIND_TEXT[k].label}</option>)}
           </select>
@@ -197,27 +199,27 @@ function NewRule({ lists, onCreate }: { lists: Watchlist[]; onCreate: (rule: Ale
         </div>
         {needsValue && (
           <div className="grid gap-1.5">
-            <label htmlFor="rule-threshold" className="text-caption font-medium text-muted-foreground">{kind === "rank-move" ? "By at least (places)" : "Tone at or below"}</label>
-            <span className="flex items-center gap-1.5">
+            <label htmlFor="rule-threshold" className="text-caption font-medium text-muted-foreground">{kind === "rank-move" ? bi("By at least (places)", "بمقدار لا يقل عن (مراكز)") : bi("Tone at or below", "النبرة عند أو أقل من")}</label>
+            <span className="flex items-center gap-1.5" dir="ltr">
               {kind === "negative-news" && <span aria-hidden className="num text-body text-text-2">−</span>}
               <Input id="rule-threshold" type="number" inputMode="decimal" min={K.min} max={K.max} step={K.step} value={threshold} onChange={(e) => setThreshold(e.target.value)} aria-invalid={!valid} className="h-8 w-32" />
             </span>
             {!valid && (
               <span className="text-caption text-neg" role="alert">
-                {kind === "rank-move" ? "Enter a whole number from 1 to 14." : "Enter a value from 0.05 to 1."}
+                {kind === "rank-move" ? bi("Enter a whole number from 1 to 14.", "أدخل عددًا صحيحًا من 1 إلى 14.") : bi("Enter a value from 0.05 to 1.", "أدخل قيمة من 0.05 إلى 1.")}
               </span>
             )}
           </div>
         )}
         <div className="grid gap-1.5">
-          <label htmlFor="rule-scope" className="text-caption font-medium text-muted-foreground">For</label>
+          <label htmlFor="rule-scope" className="text-caption font-medium text-muted-foreground">{bi("For", "على")}</label>
           <select id="rule-scope" value={scope} onChange={(e) => setScope(e.target.value)} className={fieldCls}>
-            <option value="all">All 15 companies</option>
-            {lists.map((l) => <option key={l.id} value={l.id}>Watchlist: {l.name}</option>)}
+            <option value="all">{bi("All 15 companies", "كل الشركات الخمس عشرة")}</option>
+            {lists.map((l) => <option key={l.id} value={l.id}>{bi(`Watchlist: ${listName(l)}`, `قائمة المتابعة: ${listName(l)}`)}</option>)}
           </select>
         </div>
         <Button type="submit" disabled={!valid} className="justify-self-start">
-          <Plus className="size-4" aria-hidden /> Add rule
+          <Plus className="size-4" aria-hidden /> {bi("Add rule", "أضف القاعدة")}
         </Button>
       </div>
     </form>

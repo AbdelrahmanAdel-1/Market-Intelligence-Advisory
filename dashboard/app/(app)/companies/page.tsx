@@ -13,6 +13,7 @@ import { MODELS } from "@/lib/models";
 import { resolveContext } from "@/lib/model-context";
 import type { PocCompany, Provenance } from "@/lib/data/schemas";
 import { session } from "@/lib/format";
+import { bi } from "@/lib/bi";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("pages"))("companies.title") };
@@ -26,13 +27,14 @@ const REAL: Provenance = {
   sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
 
-const SORTS = [
-  { id: "risk", label: "Most volatile first" },
-  { id: "name", label: "A to Z" },
-  { id: "change", label: "Best year" },
-  { id: "news", label: "Most news" },
-] as const;
+const SORTS = [{ id: "risk" }, { id: "name" }, { id: "change" }, { id: "news" }] as const;
 type Sort = (typeof SORTS)[number]["id"];
+const sortLabels = () => [
+  { id: "risk", label: bi("Most volatile first", "الأكثر تذبذبًا أولًا") },
+  { id: "name", label: bi("A to Z", "أبجديًا (A إلى Z)") },
+  { id: "change", label: bi("Best year", "أفضل سنة") },
+  { id: "news", label: bi("Most news", "الأكثر أخبارًا") },
+];
 
 const ORDER: Record<Sort, (a: PocCompany, b: PocCompany) => number> = {
   risk: (a, b) => (a.riskRank ?? 99) - (b.riskRank ?? 99),
@@ -81,9 +83,9 @@ async function Companies({ searchParams }: { searchParams: Promise<SearchParams>
     <div className="flex flex-col gap-4">
       <ContextBar ctx={ctx} path="/companies" params={params} />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <SegmentedLinks label="Sort by" options={[...SORTS]} current={sort} href={(id) => hrefWith("/companies", params, { sort: id === "risk" ? "" : id })} />
+        <SegmentedLinks label={bi("Sort by", "الترتيب حسب")} options={sortLabels()} current={sort} href={(id) => hrefWith("/companies", params, { sort: id === "risk" ? "" : id })} />
         <p className="text-caption text-muted-foreground">
-          Volatility group and rank from {MODELS[ctx.model].name} after the close of {session(ctx.date)}. 1-year change uses adjusted prices.
+          {bi(`Volatility group and rank from ${MODELS[ctx.model].name} after the close of ${session(ctx.date)}. 1-year change uses adjusted prices.`, `مجموعة التذبذب والمركز من ${MODELS[ctx.model].name} بعد إغلاق ${session(ctx.date)}. تغيّر السنة محسوب بالأسعار المعدّلة.`)}
         </p>
       </div>
       <ul className="grid grid-cols-1 gap-3 main-sm:grid-cols-2 main-xl:grid-cols-3 main-2xl:grid-cols-4">

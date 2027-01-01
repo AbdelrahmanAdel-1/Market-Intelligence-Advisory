@@ -5,19 +5,21 @@ import { EmptyState } from "@/components/data/states";
 import type { NewsInterval, Polarity } from "@/lib/data/schemas";
 import { DASH, num } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { bi } from "@/lib/bi";
+import { byLocale } from "@/lib/by-locale";
 
 /** The news API, its database or its data is missing: say what to start. */
 export function NewsUnavailable({ problem }: { problem: "api" | "database" | "empty" }) {
   const states = {
-    api: { icon: ServerOff, title: "The data service (API) is not running", command: "uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000" },
-    database: { icon: DatabaseZap, title: "The database is not reachable", command: "docker compose up -d db" },
-    empty: { icon: Radar, title: "No news analysis is loaded yet", command: "python -m egx_mi.models.news_analysis" },
+    api: { icon: ServerOff, title: bi("The data service (API) is not running", "خدمة البيانات (API) لا تعمل"), command: "uvicorn --factory egx_mi.api.risk_ranking:create_app --port 8000" },
+    database: { icon: DatabaseZap, title: bi("The database is not reachable", "تعذّر الوصول إلى قاعدة البيانات"), command: "docker compose up -d db" },
+    empty: { icon: Radar, title: bi("No news analysis is loaded yet", "لم يُحمَّل تحليل الأخبار بعد"), command: "python -m egx_mi.models.news_analysis" },
   }[problem];
   return (
     <Panel>
       <EmptyState icon={states.icon} title={states.title}>
-        Run this from the project folder, then reload the page:
-        <pre className="mt-3 overflow-x-auto rounded-md bg-surface-2 p-3 text-left text-[12px]">{states.command}</pre>
+        {bi("Run this from the project folder, then reload the page:", "شغّل هذا الأمر من مجلد المشروع، ثم أعد تحميل الصفحة:")}
+        <pre dir="ltr" className="mt-3 overflow-x-auto rounded-md bg-surface-2 p-3 text-left text-[12px]">{states.command}</pre>
       </EmptyState>
     </Panel>
   );
@@ -59,8 +61,8 @@ export function ForestRow({ value, span = 1.6, label, format = (v) => num(v, 2, 
   const clear = low != null && high != null && (low > 0 || high < 0);
   return (
     <div className="flex items-center gap-3">
-      <svg width={w} height={22} viewBox={`0 0 ${w} 22`} role="img" aria-label={`${label}: ${format(d)} ${unit}, 95% interval ${format(low)} to ${format(high)}`} className="shrink-0 overflow-visible">
-        <title>{`${format(d)} ${unit} (95% interval ${format(low)} to ${format(high)})`}</title>
+      <svg width={w} height={22} viewBox={`0 0 ${w} 22`} role="img" aria-label={bi(`${label}: ${format(d)} ${unit}, 95% interval ${format(low)} to ${format(high)}`, `${label}: ${format(d)} ${unit}، النطاق المرجّح (95%) من ${format(low)} إلى ${format(high)}`)} className="shrink-0 overflow-visible">
+        <title>{bi(`${format(d)} ${unit} (95% interval ${format(low)} to ${format(high)})`, `${format(d)} ${unit} (النطاق المرجّح (95%) من ${format(low)} إلى ${format(high)})`)}</title>
         <line x1={x(0)} x2={x(0)} y1={0} y2={22} stroke="var(--border-strong)" />
         {d != null && low != null && high != null && (
           <>
@@ -71,7 +73,7 @@ export function ForestRow({ value, span = 1.6, label, format = (v) => num(v, 2, 
       </svg>
       <span className="num text-dense text-foreground">
         {format(d)}
-        <span className="ml-1 text-caption text-muted-foreground">[{format(low)}, {format(high)}]</span>
+        <span className="ms-1 text-caption text-muted-foreground">[{format(low)}, {format(high)}]</span>
       </span>
     </div>
   );
@@ -81,9 +83,9 @@ export function ForestRow({ value, span = 1.6, label, format = (v) => num(v, 2, 
 export function ForestScale({ span = 1.6, left, right }: { span?: number; left?: string; right?: string }) {
   return (
     <div className="flex w-[200px] justify-between text-caption text-muted-foreground" aria-hidden>
-      <span>{left ?? `calmer ${num(-span, 1)}`}</span>
+      <span>{left ?? bi(`calmer ${num(-span, 1)}`, `أهدأ ${num(-span, 1)}`)}</span>
       <span>0</span>
-      <span>{right ?? `more volatile +${num(span, 1)}`}</span>
+      <span>{right ?? bi(`more volatile +${num(span, 1)}`, `أكثر تذبذبًا ${num(span, 1, true)}`)}</span>
     </div>
   );
 }
@@ -95,13 +97,24 @@ export function MeterBar({ value, max, label, className }: { value: number; max:
       <div className="h-2 flex-1 rounded-full bg-surface-2">
         <div className="h-2 rounded-full bg-[var(--series-news)]" style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }} />
       </div>
-      <span className="num w-10 text-right text-dense text-foreground">{value}</span>
+      <span className="num w-10 text-end text-dense text-foreground">{value}</span>
     </div>
   );
 }
 
-export const STATUS_LABEL: Record<string, string> = {
+export const STATUS_LABEL: Record<string, string> = byLocale<Record<string, string>>({
   proposed: "Proposed", announced: "Announced", approved: "Approved", completed: "Completed",
   cancelled: "Cancelled", rejected: "Rejected", unclear: "Unclear",
+}, () => ({ proposed: "مقترح", announced: "معلن", approved: "معتمد", completed: "مكتمل", cancelled: "ملغى", rejected: "مرفوض", unclear: "غير واضح" }));
+export const HORIZON_LABEL: Record<string, string> = byLocale<Record<string, string>>(
+  { short: "Short term", medium: "Medium term", long: "Long term", unclear: "Horizon unclear" },
+  () => ({ short: "قصير المدى", medium: "متوسط المدى", long: "طويل المدى", unclear: "المدى غير واضح" }),
+);
+/** Event type names from the API (src/egx_mi/nlp/events/llm_schema.py EVENT_LABELS), in the app language. */
+const EVENT_TYPE_AR: Record<string, string> = {
+  Earnings: "النتائج المالية", "Capital increase": "زيادة رأس المال", "Capital decrease": "تخفيض رأس المال", Dividends: "توزيعات الأرباح",
+  Acquisition: "استحواذ", "Sale of stake": "بيع حصة", Financing: "تمويل", Project: "مشروع", "Board decision": "قرار مجلس الإدارة",
+  "Regulatory approval": "موافقة تنظيمية", "Financial analysis": "تحليل مالي", "Stock exchange decision": "قرار البورصة", Other: "أخرى",
+  "All other types": "كل الأنواع الأخرى", "Any risk signal": "أي إشارة خطر",
 };
-export const HORIZON_LABEL: Record<string, string> = { short: "Short term", medium: "Medium term", long: "Long term", unclear: "Horizon unclear" };
+export const eventType = (label: string) => bi(label, EVENT_TYPE_AR[label] ?? label);

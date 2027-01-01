@@ -6,6 +6,7 @@ import { LineKey, TooltipCard, TooltipRow } from "@/components/charts/chart-part
 import { AXIS, fromTime, niceTicks, toTime } from "@/components/charts/series";
 import { COMPANY_STYLE } from "@/lib/compare";
 import { DASH, date as fmtDate, monthShort, num, pct } from "@/lib/format";
+import { bi } from "@/lib/bi";
 
 export type LineFormat = "rank" | "pct" | "index" | "tone" | "count";
 
@@ -103,7 +104,7 @@ export function CompareLines({ dates, tickers, names, styles = COMPANY_STYLE, va
     );
   };
   return (
-    <div style={{ height }} role="img" aria-label={`${label}. Use the table view for values.`}>
+    <div style={{ height }} role="img" aria-label={bi(`${label}. Use the table view for values.`, `${label}. استخدم عرض الجدول لرؤية القيم.`)}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: marker ? 20 : 10, right: Math.max(44, 12 + 7 * Math.max(...(names ?? tickers).map((x) => x.length))), bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />

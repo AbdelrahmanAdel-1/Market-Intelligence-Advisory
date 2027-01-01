@@ -3,14 +3,15 @@
  * short summary of the main differences, written by fixed rules from real values (never by a language model).
  */
 import { num, pct } from "@/lib/format";
+import { arN, bi, listOf } from "@/lib/bi";
 
 export const MAX_COMPARE = 3;
 
 /** One colour, line style and marker per position, so identity never rests on colour alone. */
 export const COMPANY_STYLE = [
-  { color: "var(--co-1)", dash: undefined, mark: "solid line" },
-  { color: "var(--co-2)", dash: "6 3", mark: "dashed line" },
-  { color: "var(--co-3)", dash: "2 3", mark: "dotted line" },
+  { color: "var(--co-1)", dash: undefined, get mark() { return bi("solid line", "خط متصل"); } },
+  { color: "var(--co-2)", dash: "6 3", get mark() { return bi("dashed line", "خط متقطع"); } },
+  { color: "var(--co-3)", dash: "2 3", get mark() { return bi("dotted line", "خط منقّط"); } },
 ] as const;
 
 /** Unique, known tickers from ?companies= (comma separated, at most 3), keeping the order given. */
@@ -24,7 +25,7 @@ export function parseCompanies(raw: string | string[] | undefined, known: string
   return out;
 }
 
-const list = (items: string[]) => (items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+const list = (items: string[]) => listOf(items);
 const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 
 export type CompareFacts = {
@@ -55,7 +56,10 @@ export function summarise(f: CompareFacts): string[] {
   const t = f.tickers;
   const today = t.map((tk, i) => ({ tk, p: f.placeToday[i] })).filter((x): x is { tk: string; p: number } => x.p != null).sort((a, b) => a.p - b.p);
   if (today.length >= 2) {
-    out.push(`On ${f.day}, model ${f.letter} places ${list(today.map((x) => `${x.tk} ${x.p}`))} of ${f.companies}: it expects ${today[0].tk} to move the most of these.`);
+    out.push(bi(
+      `On ${f.day}, model ${f.letter} places ${list(today.map((x) => `${x.tk} ${x.p}`))} of ${f.companies}: it expects ${today[0].tk} to move the most of these.`,
+      `يوم ${f.day}، يضع النموذج ${f.letter} ${list(today.map((x) => `${x.tk} في المركز ${x.p}`))} من ${f.companies}: ويتوقع أن تتحرك ${today[0].tk} أكثر من غيرها بينها.`,
+    ));
   }
 
   const days = f.places[0]?.length ?? 0;
@@ -70,30 +74,45 @@ export function summarise(f: CompareFacts): string[] {
       both++;
       if (a < b) above++;
     }
-    if (both) out.push(`Over model ${f.letter}'s ${both} prediction days, ${t[0]} was placed above ${t[1]} on ${pct(above / both, 0)} of them (average place ${list(avg.map((x) => `${x.tk} ${num(x.a, 1)}`))}).`);
+    if (both) out.push(bi(
+      `Over model ${f.letter}'s ${both} prediction days, ${t[0]} was placed above ${t[1]} on ${pct(above / both, 0)} of them (average place ${list(avg.map((x) => `${x.tk} ${num(x.a, 1)}`))}).`,
+      `على مدى ${arN(both, "يوم توقع", "أيام توقع", "يومَي توقع")} للنموذج ${f.letter}، وُضعت ${t[0]} فوق ${t[1]} في ${pct(above / both, 0)} منها (متوسط المركز ${list(avg.map((x) => `${x.tk} ${num(x.a, 1)}`))}).`,
+    ));
   } else if (avg.length >= 2) {
-    out.push(`Average place over model ${f.letter}'s ${days} prediction days: ${list([...avg].sort((a, b) => a.a - b.a).map((x) => `${x.tk} ${num(x.a, 1)}`))}.`);
+    out.push(bi(
+      `Average place over model ${f.letter}'s ${days} prediction days: ${list([...avg].sort((a, b) => a.a - b.a).map((x) => `${x.tk} ${num(x.a, 1)}`))}.`,
+      `متوسط المركز على مدى ${arN(days, "يوم توقع", "أيام توقع", "يومَي توقع")} للنموذج ${f.letter}: ${list([...avg].sort((a, b) => a.a - b.a).map((x) => `${x.tk} ${num(x.a, 1)}`))}.`,
+    ));
   }
 
   const vol = t.map((tk, i) => ({ tk, v: mean(f.weekly[i].filter((v): v is number => v != null)) })).filter((x): x is { tk: string; v: number } => x.v != null).sort((a, b) => b.v - a.v);
   if (vol.length >= 2) {
-    out.push(`What actually happened: ${vol[0].tk} moved the most, with a typical weekly volatility of ${pct(vol[0].v)} a day against ${list(vol.slice(1).map((x) => `${pct(x.v)} for ${x.tk}`))}.`);
+    out.push(bi(
+      `What actually happened: ${vol[0].tk} moved the most, with a typical weekly volatility of ${pct(vol[0].v)} a day against ${list(vol.slice(1).map((x) => `${pct(x.v)} for ${x.tk}`))}.`,
+      `ما حدث فعلًا: تحركت ${vol[0].tk} أكثر، بتذبذب أسبوعي معتاد قدره ${pct(vol[0].v)} في اليوم مقابل ${list(vol.slice(1).map((x) => `${pct(x.v)} لـ${x.tk}`))}.`,
+    ));
   }
 
   const price = t.map((tk, i) => ({ tk, c: f.priceChange[i] })).filter((x): x is { tk: string; c: number } => x.c != null);
   if (price.length >= 2) {
-    out.push(`Price from ${f.priceFrom} to ${f.priceTo}: ${list(price.map((x) => `${x.tk} ${pct(x.c, 0, true)}`))}.`);
+    out.push(bi(`Price from ${f.priceFrom} to ${f.priceTo}: ${list(price.map((x) => `${x.tk} ${pct(x.c, 0, true)}`))}.`, `السعر من ${f.priceFrom} إلى ${f.priceTo}: ${list(price.map((x) => `${x.tk} ${pct(x.c, 0, true)}`))}.`));
   }
 
   out.push(
-    `News: ${list(t.map((tk, i) => `${tk} had articles on ${f.newsDays[i]} of ${f.sessions} sessions${f.tone[i] == null ? "" : ` (average tone ${num(f.tone[i]!, 2, true)})`}`))}.`,
+    bi(
+      `News: ${list(t.map((tk, i) => `${tk} had articles on ${f.newsDays[i]} of ${f.sessions} trading days${f.tone[i] == null ? "" : ` (average tone ${num(f.tone[i]!, 2, true)})`}`))}.`,
+      `الأخبار: ${list(t.map((tk, i) => `كان لـ${tk} مقالات في ${f.newsDays[i]} من ${f.sessions} يوم تداول${f.tone[i] == null ? "" : ` (متوسط النبرة ${num(f.tone[i]!, 2, true)})`}`))}.`,
+    ),
   );
 
   if (f.driver && f.driver.pushes.length >= 2) {
     const hi = Math.max(...f.driver.pushes);
     const lo = Math.min(...f.driver.pushes);
     if (hi - lo >= 0.005) {
-      out.push(`The biggest difference in what drives model ${f.letter} on ${f.day} is ${f.driver.label.charAt(0).toLowerCase()}${f.driver.label.slice(1)}: ${list(t.map((tk, i) => `${num(f.driver!.pushes[i] * 100, 1, true)} points for ${tk}`))}.`);
+      out.push(bi(
+        `The biggest difference in what drives model ${f.letter} on ${f.day} is ${f.driver.label.charAt(0).toLowerCase()}${f.driver.label.slice(1)}: ${list(t.map((tk, i) => `${num(f.driver!.pushes[i] * 100, 1, true)} points for ${tk}`))}.`,
+        `أكبر فرق فيما يحرّك النموذج ${f.letter} يوم ${f.day} هو ${f.driver.label}: ${list(t.map((tk, i) => `${num(f.driver!.pushes[i] * 100, 1, true)} نقطة لـ${tk}`))}.`,
+      ));
     }
   }
   return out;

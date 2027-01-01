@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
 export function ActiveFilters({ chips }: { chips: { label: string; href: string }[] }) {
   if (!chips.length) return null;
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Active filters">
+    <ul className="flex flex-wrap gap-1.5" aria-label={bi("Active filters", "عوامل التصفية النشطة")}>
       {chips.map((c) => (
         <li key={c.label}>
-          <Link href={c.href} scroll={false} className="inline-flex h-6 items-center gap-1 rounded-md bg-surface-3 px-2 text-[12px] text-text-2 hover:text-foreground" aria-label={`Remove filter: ${c.label}`}>
+          <Link href={c.href} scroll={false} className="inline-flex h-6 items-center gap-1 rounded-md bg-surface-3 px-2 text-[12px] text-text-2 hover:text-foreground" aria-label={bi(`Remove filter: ${c.label}`, `أزل عامل التصفية: ${c.label}`)}>
             {c.label}
             <span aria-hidden className="text-subtle">
               ×

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { RotateCcw } from "lucide-react";
 import { ErrorState } from "@/components/data/states";
 import { Button } from "@/components/ui/button";
+import { bi } from "@/lib/bi";
 
 /**
  * Error boundary for every page inside the shell. The sidebar and top bar stay usable.
@@ -19,16 +20,16 @@ export default function PageError({ error, retry }: { error: unknown; retry: () 
 
   return (
     <div className="mx-auto grid max-w-xl gap-4 py-10">
-      <ErrorState title="This view couldn’t load its data">
-        Nothing was changed. The data source may be unavailable; if the app is set to the FastAPI adapter, check that the API is running and reachable.
-        {digest && <span className="num mt-1 block text-caption">Reference: {digest}</span>}
+      <ErrorState title={bi("This view couldn’t load its data", "تعذّر على هذه الصفحة تحميل بياناتها")}>
+        {bi("Nothing was changed. The data source may be unavailable; check that the data service is running and reachable.", "لم يتغير شيء. قد يكون مصدر البيانات غير متاح؛ تأكد من أن خدمة البيانات تعمل ويمكن الوصول إليها.")}
+        {digest && <span className="num mt-1 block text-caption">{bi("Reference: ", "المرجع: ")}{digest}</span>}
       </ErrorState>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => retry()}>
-          <RotateCcw className="size-4" aria-hidden /> Try again
+          <RotateCcw className="size-4" aria-hidden /> {bi("Try again", "حاول مرة أخرى")}
         </Button>
         <Button variant="outline" asChild>
-          <Link href="/">Go to Overview</Link>
+          <Link href="/">{bi("Go to Overview", "الذهاب إلى نظرة عامة")}</Link>
         </Button>
       </div>
     </div>

@@ -173,7 +173,7 @@ function RankStory({ c, moved }: { c: Change; moved: number }) {
                 <TooltipContent>
                   {bi(
                     `Trained on data up to ${fmtDate(c.before.trainedThrough)} (${c.before.trainDays} days), then up to ${fmtDate(c.after.trainedThrough)} (${c.after.trainDays} days). The walk-forward refits the model as new outcomes become known.`,
-                    `دُرّب على بيانات حتى ${fmtDate(c.before.trainedThrough)} (${tradingDays(c.before.trainDays)})، ثم حتى ${fmtDate(c.after.trainedThrough)} (${tradingDays(c.after.trainDays)}). يعيد الاختبار المتدرّج عبر الزمن تدريب النموذج كلما عُرفت نتائج جديدة.`,
+                    `دُرّب على بيانات حتى ${fmtDate(c.before.trainedThrough)} (${tradingDays(c.before.trainDays)})، ثم حتى ${fmtDate(c.after.trainedThrough)} (${tradingDays(c.after.trainDays)}). النموذج يتدرّب على الماضي فقط، ويُعاد تدريبه كلما عُرفت نتائج جديدة.`,
                   )}
                 </TooltipContent>
               </Tooltip>

@@ -6,6 +6,8 @@ import { Check, ChevronsUpDown, CircleMinus, CirclePlus, Loader2, Minus, RotateC
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { bi } from "@/lib/bi";
+import { SOURCE_AR } from "@/i18n/data-ar";
 
 export interface FeedFilterValues {
   q: string;
@@ -28,16 +30,16 @@ const KEYS: (keyof FeedFilterValues)[] = ["q", "company", "sentiment", "source",
 const control = "h-8 w-full rounded-lg border border-border bg-surface-1 px-2.5 text-[13px] text-foreground focus-visible:border-primary";
 
 const TONES = [
-  { value: "", label: "All", icon: null, tone: "" },
-  { value: "positive", label: "Positive", icon: CirclePlus, tone: "text-pos" },
-  { value: "neutral", label: "Neutral", icon: Minus, tone: "text-muted-foreground" },
-  { value: "negative", label: "Negative", icon: CircleMinus, tone: "text-neg" },
+  { value: "", get label() { return bi("All", "الكل"); }, icon: null, tone: "" },
+  { value: "positive", get label() { return bi("Positive", "إيجابي"); }, icon: CirclePlus, tone: "text-pos" },
+  { value: "neutral", get label() { return bi("Neutral", "محايد"); }, icon: Minus, tone: "text-muted-foreground" },
+  { value: "negative", get label() { return bi("Negative", "سلبي"); }, icon: CircleMinus, tone: "text-neg" },
 ] as const;
 
 const DECISIONS = [
-  { value: "", label: "All", icon: null, tone: "" },
-  { value: "PASS", label: "Pass", icon: ShieldCheck, tone: "text-pos" },
-  { value: "REVIEW", label: "Review", icon: ShieldAlert, tone: "text-warn" },
+  { value: "", get label() { return bi("All", "الكل"); }, icon: null, tone: "" },
+  { value: "PASS", get label() { return bi("Pass", "مقبول"); }, icon: ShieldCheck, tone: "text-pos" },
+  { value: "REVIEW", get label() { return bi("Review", "للمراجعة"); }, icon: ShieldAlert, tone: "text-warn" },
 ] as const;
 
 function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: string; hint?: string; children: React.ReactNode }) {
@@ -59,16 +61,16 @@ function CompanyPicker({ value, onChange, companies }: { value: string; onChange
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button id="f-company" type="button" role="combobox" aria-expanded={open} aria-controls={listId} className={cn(control, "flex items-center gap-2 text-left")}>
-          <span className={cn("min-w-0 flex-1 truncate", !current && "text-subtle")}>{current ? `${current.ticker} · ${current.name}` : "All 15 companies"}</span>
+        <button id="f-company" type="button" role="combobox" aria-expanded={open} aria-controls={listId} className={cn(control, "flex items-center gap-2 text-start")}>
+          <span className={cn("min-w-0 flex-1 truncate", !current && "text-subtle")}>{current ? `${current.ticker} · ${bi(current.name, current.ar ?? current.name)}` : bi("All 15 companies", "كل الشركات الخمس عشرة")}</span>
           <ChevronsUpDown className="size-3.5 shrink-0 text-subtle" aria-hidden />
         </button>
       </PopoverTrigger>
       <PopoverContent id={listId} align="start" className="w-[320px] p-0">
         <Command>
-          <CommandInput placeholder="Ticker or name (EN or AR)…" />
+          <CommandInput placeholder={bi("Ticker or name (EN or AR)…", "الرمز أو الاسم (بالعربية أو الإنجليزية)…")} />
           <CommandList className="max-h-80">
-            <CommandEmpty>Not one of the 15 companies in this prototype.</CommandEmpty>
+            <CommandEmpty>{bi("Not one of the 15 companies in this prototype.", "ليست من الشركات الخمس عشرة في هذا النموذج الأولي.")}</CommandEmpty>
             <CommandGroup>
               {value && (
                 <CommandItem
@@ -79,7 +81,7 @@ function CompanyPicker({ value, onChange, companies }: { value: string; onChange
                   }}
                 >
                   <X className="size-4 text-subtle" aria-hidden />
-                  All 15 companies
+                  {bi("All 15 companies", "كل الشركات الخمس عشرة")}
                 </CommandItem>
               )}
               {companies.map((c) => (
@@ -92,9 +94,9 @@ function CompanyPicker({ value, onChange, companies }: { value: string; onChange
                   }}
                 >
                   <span className="num w-12 shrink-0 font-semibold">{c.ticker}</span>
-                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{bi(c.name, c.ar ?? c.name)}</span>
                   <span className="num text-caption text-subtle">{c.count}</span>
-                  {c.ticker === value && <Check className="size-4 text-accent-ink" aria-label="Selected" />}
+                  {c.ticker === value && <Check className="size-4 text-accent-ink" aria-label={bi("Selected", "محدد")} />}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -157,7 +159,7 @@ export function FeedFilters({
   return (
     <form
       role="search"
-      aria-label="Filter news"
+      aria-label={bi("Filter news", "تصفية الأخبار")}
       onSubmit={(e) => {
         e.preventDefault();
         apply({ q: q.trim() });
@@ -165,27 +167,27 @@ export function FeedFilters({
       className="grid grid-cols-1 gap-4 main-sm:grid-cols-2 main-xl:grid-cols-[minmax(0,1fr)]"
     >
       <div className="main-sm:col-span-2 main-xl:col-span-1">
-        <Field label="Search headlines" htmlFor="f-q" hint="Arabic words or a ticker. Press Enter.">
+        <Field label={bi("Search headlines", "ابحث في العناوين")} htmlFor="f-q" hint={bi("Arabic words or a ticker. Press Enter.", "كلمات عربية أو رمز سهم. اضغط Enter.")}>
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-            <input id="f-q" type="search" dir="auto" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. أرباح or COMI" className={cn(control, "pl-8")} />
+            <Search className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+            <input id="f-q" type="search" dir="auto" value={q} onChange={(e) => setQ(e.target.value)} placeholder={bi("e.g. أرباح or COMI", "مثل: أرباح أو COMI")} className={cn(control, "ps-8")} />
           </div>
         </Field>
       </div>
 
-      <Field label="Company" htmlFor="f-company">
+      <Field label={bi("Company", "الشركة")} htmlFor="f-company">
         <CompanyPicker value={values.company} onChange={(v) => apply({ company: v })} companies={companies} />
       </Field>
 
       <fieldset className="grid gap-1.5">
-        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">News tone</legend>
+        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">{bi("News tone", "نبرة الأخبار")}</legend>
         <div className="grid grid-cols-2 gap-1.5">
           {TONES.map((t) => {
             const on = values.sentiment === t.value;
             const n = t.value ? sentiment[t.value] ?? 0 : all;
             return (
               <button
-                key={t.label}
+                key={t.value}
                 type="button"
                 aria-pressed={on}
                 onClick={() => apply({ sentiment: t.value })}
@@ -195,44 +197,44 @@ export function FeedFilters({
                 )}
               >
                 {t.icon && <t.icon className={cn("size-3.5 shrink-0", t.tone)} aria-hidden />}
-                <span className="flex-1 text-left">{t.label}</span>
+                <span className="flex-1 text-start">{t.label}</span>
                 <span className="num text-caption text-subtle">{n}</span>
               </button>
             );
           })}
         </div>
-        <p className="text-[11px] leading-4 text-subtle">The tone of the whole article: the most likely of positive, neutral and negative.</p>
+        <p className="text-[11px] leading-4 text-subtle">{bi("The tone of the whole article: the most likely of positive, neutral and negative.", "نبرة المقال كاملًا: الأرجح بين إيجابي ومحايد وسلبي.")}</p>
       </fieldset>
 
-      <Field label="Source" htmlFor="f-source">
-        <select id="f-source" value={values.source} onChange={(e) => apply({ source: e.target.value })} className={cn(control, "cursor-pointer pr-7")}>
-          <option value="">Both sources</option>
+      <Field label={bi("Source", "المصدر")} htmlFor="f-source">
+        <select id="f-source" value={values.source} onChange={(e) => apply({ source: e.target.value })} className={cn(control, "cursor-pointer pe-7")}>
+          <option value="">{bi("Both sources", "كلا المصدرين")}</option>
           {sources.map((s) => (
             <option key={s.value} value={s.value}>
-              {s.label} ({s.count})
+              {bi(s.label, SOURCE_AR[s.label] ?? s.label)} ({s.count})
             </option>
           ))}
         </select>
       </Field>
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Session from" htmlFor="f-from">
+        <Field label={bi("Trading day from", "من يوم تداول")} htmlFor="f-from">
           <input id="f-from" type="date" min={minDate} max={values.to || maxDate} value={values.from} onChange={(e) => apply({ from: e.target.value })} className={cn(control, "px-2")} />
         </Field>
-        <Field label="Session to" htmlFor="f-to">
+        <Field label={bi("Trading day to", "إلى يوم تداول")} htmlFor="f-to">
           <input id="f-to" type="date" min={values.from || minDate} max={maxDate} value={values.to} onChange={(e) => apply({ to: e.target.value })} className={cn(control, "px-2")} />
         </Field>
       </div>
 
       <fieldset className="grid gap-1.5">
-        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Quality check</legend>
+        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">{bi("Quality check", "فحص الجودة")}</legend>
         <div className="grid grid-cols-2 gap-1.5">
           {DECISIONS.map((d) => {
             const on = values.decision === d.value;
             const n = d.value ? decisions[d.value] ?? 0 : Object.values(decisions).reduce((a, b) => a + b, 0);
             return (
               <button
-                key={d.label}
+                key={d.value}
                 type="button"
                 aria-pressed={on}
                 onClick={() => apply({ decision: d.value })}
@@ -242,29 +244,29 @@ export function FeedFilters({
                 )}
               >
                 {d.icon && <d.icon className={cn("size-3.5 shrink-0", d.tone)} aria-hidden />}
-                <span className="flex-1 text-left">{d.label}</span>
+                <span className="flex-1 text-start">{d.label}</span>
                 <span className="num text-caption text-subtle">{n}</span>
               </button>
             );
           })}
         </div>
-        <p className="text-[11px] leading-4 text-subtle">Approved: used by the models. Needs review: held, with the reasons on each article.</p>
+        <p className="text-[11px] leading-4 text-subtle">{bi("Approved: used by the models. Needs review: held, with the reasons on each article.", "مقبول: تستخدمه النماذج. للمراجعة: معلَّق، مع الأسباب على كل مقال.")}</p>
       </fieldset>
 
       <div className="flex items-center gap-3 main-sm:col-span-2 main-xl:col-span-1">
         <button type="submit" className="h-8 rounded-lg bg-primary-hover px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed">
-          Search
+          {bi("Search", "بحث")}
         </button>
         {active && (
           <button type="button" onClick={reset} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-surface-2 hover:text-foreground">
             <RotateCcw className="size-3.5" aria-hidden />
-            Clear all
+            {bi("Clear all", "امسح الكل")}
           </button>
         )}
         {pending && (
           <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground" role="status">
             <Loader2 className="size-3.5 animate-spin" aria-hidden />
-            Updating
+            {bi("Updating", "جارٍ التحديث")}
           </span>
         )}
       </div>

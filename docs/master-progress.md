@@ -64,7 +64,7 @@ Reread both files after any interruption and continue from the first unchecked s
 - [x] 3.7 tests: e2e/evidence.spec.ts (12): full screen, side panel, company row, why section, Ctrl-click, slow page,
   missing evidence, refresh, phone bar, phone Back, Arabic bar; Back/Forward
 - [x] 3.8 checks: pytest 1,654 / 3 skipped; ruff, tsc, eslint clean; Playwright 99/99
-## Part 4: English and Arabic (first pass committed; coverage partial, see 4.2)
+## Part 4: English and Arabic (done; every page body translated, see 4.2c)
 - [x] 4.1 English / العربية in the top bar, Settings (Language panel) and sign-in / sign-up; a `locale` cookie (1 year,
   no DB change); the same URL re-renders in place (router.refresh), so page, model, date, company, filters, sign-in and
   Dalil's conversation stay; `<html lang dir>` rendered on the server, so no flash; first visit: Arabic if the browser's
@@ -88,6 +88,17 @@ Reread both files after any interruption and continue from the first unchecked s
   left-to-right inside Arabic text (invisible LRI/PDI isolates, as Dalil does); checked by measuring positions.
   Still English in Arabic mode: data-universe, quality checks, company tabs, news insights / market / value, compare,
   watchlists, alerts.
+- [x] 4.2c third pass: every remaining page body in Arabic: company tabs, companies list, compare, news insights
+  (overview, market, value, company), Articles (feed, filters, finding chips, source names), the volatility heatmap page
+  and component, quality checks (decisions, the eight checks, findings by code, held list, tone confidence, by company,
+  by month, run details), data universe (data layer, study, membership swimlane and matrix, coverage heatmap, article
+  links, records, rules), watchlists, alerts (rule kinds, sentences, hit details), the Watch button, page errors and
+  the company not-found page. API texts are translated by exact key or by code (finding codes, guardrail ids, provenance
+  notes, research labels), never by machine translation; an unknown API text stays in English rather than being guessed.
+  Arabic counts use the right noun form (1 / 2 / 3-10 / 11+) with 0-9 digits. Time-based grids (both heatmaps) run
+  left to right in both languages, like the charts.
+  Checks: tsc, eslint clean; clean production build; Playwright 127 passed + 1 known flaky (evidence "Dalil slides away",
+  passes 4/4 alone); Arabic screenshots of the new pages in D:/MIA-screenshots/p4b/.
 - [x] 4.3 Modern Standard Arabic, terms from docs/glossary.md; warnings kept as strong (checked in docs/arabic-review.md)
 - [x] 4.4 headlines, excerpts, source names, tickers, emails and technical names untranslated; "Arabic source" label next
   to Arabic headlines in English mode (Articles, Overview, News insights, company pages)
@@ -151,6 +162,14 @@ Reread both files after any interruption and continue from the first unchecked s
   comparison, "trained only on the past" in provenance notes. No value changed.
 - Part 4: the rank-change summary in Arabic is rebuilt from the structured fields instead of translating the API's English
   sentences, so no sentence is machine-translated; parity with the API rules is checked (55/55).
+- Part 4: English wording aligned while translating (no value changed): "session" -> "trading day" in labels and hints
+  (filters "Trading day from / to", watchlist columns, alert texts, data rules); "sentiment" -> "news tone";
+  "sentiment feature" -> "news-tone input"; company-page note "Laya labels and JAIS events" -> "news tone and news
+  events"; page error text no longer names "the FastAPI adapter"; "Fixed by The AI event step" -> "the AI event step".
+- Part 4: in Arabic, model names inside quality-check texts are "نموذج النبرة" (tone model) and "نموذج الأحداث" (events
+  model) instead of Laya / LLM, following the plain-language rule; the run-details section keeps technical names.
+- Part 4: the three starting watchlists show Arabic names until their owner renames them; names people typed are never
+  changed.
 - Part 4 (superseded by the Part 5 fix): known minor risk: month names in client components are chosen from a module-level language during server
   rendering; two simultaneous requests in different languages could in theory render one date in the other language
   until the browser hydrates. Not observed.

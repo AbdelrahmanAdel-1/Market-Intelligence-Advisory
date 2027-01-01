@@ -5,9 +5,12 @@ import { useRef, useState } from "react";
 import { formatHeat, stepOf, type HeatGrid, type HeatUnit } from "@/lib/heatmap";
 import { date as fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { bi } from "@/lib/bi";
 
 const SEQ = ["var(--seq-1)", "var(--seq-2)", "var(--seq-3)", "var(--seq-4)", "var(--seq-5)"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+const monthName = (i: number) => bi(MONTHS_EN[i], MONTHS_AR[i]);
 
 export type CellLink = { href: string; label: string } | null;
 
@@ -76,13 +79,14 @@ export function Heatmap({
 
   return (
     <div className="grid gap-2">
-      <div className="overflow-x-auto pb-1">
+      <div className="overflow-x-auto pb-1" dir="ltr">
+        {/* Time runs left to right in both languages, as in every chart; the arrow keys follow what is seen. */}
         <div role="grid" aria-label={caption} aria-rowcount={rows} aria-colcount={cols} className="inline-grid" style={{ gridTemplateColumns: `${compact ? 44 : 52}px repeat(${cols}, ${cell}px)`, gap }}>
           <div role="row" className="contents">
-            <span role="columnheader"><span className="sr-only">Company</span></span>
+            <span role="columnheader"><span className="sr-only">{bi("Company", "الشركة")}</span></span>
             {grid.weeks.map((w, c) => (
-              <span key={w.start} role="columnheader" aria-label={`Week of ${fmtDate(w.start)}`} className="relative h-4 text-[10px] leading-4 text-muted-foreground">
-                {monthStarts[c] >= 0 && <span aria-hidden className="absolute left-0 whitespace-nowrap">{MONTHS[Number(w.start.slice(5, 7)) - 1]}</span>}
+              <span key={w.start} role="columnheader" aria-label={bi(`Week of ${fmtDate(w.start)}`, `أسبوع ${fmtDate(w.start)}`)} className="relative h-4 text-[10px] leading-4 text-muted-foreground">
+                {monthStarts[c] >= 0 && <span aria-hidden className="absolute left-0 whitespace-nowrap">{monthName(Number(w.start.slice(5, 7)) - 1)}</span>}
               </span>
             ))}
           </div>
@@ -93,7 +97,7 @@ export function Heatmap({
                 const v = grid.values[r][c];
                 const fill = colour(v);
                 const target = links?.[r]?.[c] ?? null;
-                const name = `${t}, week of ${fmtDate(w.start)}: ${v == null ? "no value" : `${valueLabel} ${format(v)}`}${target ? `. ${target.label}` : ""}`;
+                const name = bi(`${t}, week of ${fmtDate(w.start)}: ${v == null ? "no value" : `${valueLabel} ${format(v)}`}`, `${t}، أسبوع ${fmtDate(w.start)}: ${v == null ? "لا قيمة" : `${valueLabel} ${format(v)}`}`) + (target ? `. ${target.label}` : "");
                 const tab = focus[0] === r && focus[1] === c ? 0 : -1;
                 const common = {
                   ref: (el: HTMLElement | null) => {
@@ -129,11 +133,11 @@ export function Heatmap({
         <p aria-live="polite" className="num min-w-0">
           {shown ? (
             <>
-              <span className="font-semibold text-foreground">{grid.tickers[shown[0]]}</span>, week of {fmtDate(grid.weeks[shown[1]].start)}:{" "}
-              {grid.values[shown[0]][shown[1]] == null ? "no value" : <span className="font-semibold text-foreground">{format(grid.values[shown[0]][shown[1]]!)}</span>}
+              <span className="font-semibold text-foreground">{grid.tickers[shown[0]]}</span>{bi(", week of ", "، أسبوع ")}{fmtDate(grid.weeks[shown[1]].start)}:{" "}
+              {grid.values[shown[0]][shown[1]] == null ? bi("no value", "لا قيمة") : <span className="font-semibold text-foreground">{format(grid.values[shown[0]][shown[1]]!)}</span>}
             </>
           ) : (
-            <>Point at or tab to a cell to read its value.</>
+            <>{bi("Point at or tab to a cell to read its value.", "أشِر إلى خلية أو انتقل إليها بمفتاح Tab لقراءة قيمتها.")}</>
           )}
         </p>
         <Legend edges={edges} unit={unit} invert={invert} />
@@ -146,15 +150,15 @@ export function Legend({ edges, unit, invert }: { edges: number[]; unit: HeatUni
   if (edges.length < 2) return null;
   const format = (v: number) => formatHeat(unit, v);
   const colours = invert ? [...SEQ].reverse() : SEQ;
-  const bands = SEQ.map((_, i) => `${format(edges[i])} to ${format(edges[i + 1])}`);
+  const bands = SEQ.map((_, i) => bi(`${format(edges[i])} to ${format(edges[i + 1])}`, `من ${format(edges[i])} إلى ${format(edges[i + 1])}`));
   return (
-    <span className="flex flex-wrap items-center gap-1.5" aria-label={`Colour scale in five bands of about equal size: ${bands.join("; ")}. Lighter is ${invert ? "higher" : "lower"}.`}>
+    <span dir="ltr" className="flex flex-wrap items-center gap-1.5" aria-label={bi(`Colour scale in five bands of about equal size: ${bands.join("; ")}. Lighter is ${invert ? "higher" : "lower"}.`, `مقياس الألوان في خمس فئات متقاربة الحجم: ${bands.join("؛ ")}. الأفتح ${invert ? "أعلى" : "أقل"}.`)}>
       <span className="num">{format(edges[0])}</span>
       <span className="flex" aria-hidden>
         {colours.map((c, i) => <span key={c} title={bands[i]} className="h-2.5 w-5 first:rounded-l-sm last:rounded-r-sm" style={{ backgroundColor: c }} />)}
       </span>
       <span className="num">{format(edges[edges.length - 1])}</span>
-      <span className="ms-2 inline-flex items-center gap-1"><span className="hatch inline-block size-2.5 rounded-[2px] bg-surface-2" aria-hidden />no value</span>
+      <span className="ms-2 inline-flex items-center gap-1"><span className="hatch inline-block size-2.5 rounded-[2px] bg-surface-2" aria-hidden />{bi("no value", "لا قيمة")}</span>
     </span>
   );
 }

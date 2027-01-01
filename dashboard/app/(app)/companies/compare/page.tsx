@@ -21,6 +21,8 @@ import { DASH, date as fmtDate, num, pct } from "@/lib/format";
 import { MODEL_PARAM, MODELS } from "@/lib/models";
 import { resolveContext, type SearchParams } from "@/lib/model-context";
 import { cn } from "@/lib/utils";
+import { arN, bi } from "@/lib/bi";
+import { GROUP_AR } from "@/i18n/data-ar";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("pages"))("compare.title") };
@@ -94,12 +96,12 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
       if (tickers.length === 1) {
         const i = rows.findIndex((r) => r.ticker === tickers[0]);
         const near = [rows[i - 1], rows[i + 1]].filter(Boolean).map((r) => r.ticker);
-        if (near.length) suggestions.push({ label: `${tickers[0]} and its neighbours in model ${m.letter}'s ranking`, tickers: [tickers[0], ...near] });
+        if (near.length) suggestions.push({ label: bi(`${tickers[0]} and its neighbours in model ${m.letter}'s ranking`, `${tickers[0]} وجيرانها في ترتيب النموذج ${m.letter}`), tickers: [tickers[0], ...near] });
         const far = rows[i < rows.length / 2 ? rows.length - 1 : 0].ticker;
-        if (far !== tickers[0]) suggestions.push({ label: `${tickers[0]} against the other end of the ranking (${far})`, tickers: [tickers[0], far] });
+        if (far !== tickers[0]) suggestions.push({ label: bi(`${tickers[0]} against the other end of the ranking (${far})`, `${tickers[0]} مقابل الطرف الآخر من الترتيب (${far})`), tickers: [tickers[0], far] });
       } else {
-        suggestions.push({ label: `Top two of model ${m.letter} on ${fmtDate(date)}`, tickers: [rows[0].ticker, rows[1].ticker] });
-        suggestions.push({ label: `First against last on ${fmtDate(date)}`, tickers: [rows[0].ticker, rows.at(-1)!.ticker] });
+        suggestions.push({ label: bi(`Top two of model ${m.letter} on ${fmtDate(date)}`, `أول اثنتين في النموذج ${m.letter} يوم ${fmtDate(date)}`), tickers: [rows[0].ticker, rows[1].ticker] });
+        suggestions.push({ label: bi(`First against last on ${fmtDate(date)}`, `الأولى مقابل الأخيرة يوم ${fmtDate(date)}`), tickers: [rows[0].ticker, rows.at(-1)!.ticker] });
       }
     }
     return (
@@ -109,7 +111,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
         <div className="rounded-lg border border-border bg-surface-1">
           <EmptyState
             icon={GitCompareArrows}
-            title={tickers.length ? `Add one or two companies to compare with ${tickers[0]}` : "Choose two or three companies"}
+            title={tickers.length ? bi(`Add one or two companies to compare with ${tickers[0]}`, `أضف شركة أو شركتين للمقارنة مع ${tickers[0]}`) : bi("Choose two or three companies", "اختر شركتين أو ثلاثًا")}
             action={
               suggestions.length ? (
                 <ul className="mt-1 grid gap-2">
@@ -117,7 +119,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
                     <li key={s.label}>
                       <Link href={compareHref(params, s.tickers)} className="inline-flex items-center gap-1.5 text-body font-medium text-link hover:underline">
                         {s.label}: {s.tickers.join(", ")}
-                        <ArrowRight className="size-4" aria-hidden />
+                        <ArrowRight className="size-4 rtl:-scale-x-100" aria-hidden />
                       </Link>
                     </li>
                   ))}
@@ -125,7 +127,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
               ) : undefined
             }
           >
-            Use &ldquo;Add a company&rdquo; above, or start from one of these suggestions.
+            {bi("Use “Add a company” above, or start from one of these suggestions.", "استخدم «أضف شركة» في الأعلى، أو ابدأ من أحد هذه الاقتراحات.")}
           </EmptyState>
         </div>
       </>
@@ -200,7 +202,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const view = MODEL_PARAM[model];
   const explainHref = (t: string) => `/explainability?${new URLSearchParams({ ...(view ? { model: view } : {}), date, company: t })}`;
   const tableOf = (dates: string[], values: (number | null)[][], f: (v: number) => string, caption: string) => (
-    <DataTable caption={caption} head={["Date", ...tickers]} rows={dates.map((d, i) => [fmtDate(d), ...values.map((v) => (v[i] == null ? DASH : f(v[i]!)))])} />
+    <DataTable caption={caption} head={[bi("Date", "التاريخ"), ...tickers]} rows={dates.map((d, i) => [fmtDate(d), ...values.map((v) => (v[i] == null ? DASH : f(v[i]!)))])} />
   );
 
   return (
@@ -210,7 +212,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
       <div className="grid grid-cols-12 gap-6">
         <section id="differences" aria-labelledby="differences-title" className="col-span-12 scroll-mt-20 rounded-lg border border-border bg-surface-1 p-5 main-md:p-6" data-tour="compare-summary">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="differences-title" className="text-title-lg font-semibold text-foreground">The main differences</h2>
+            <h2 id="differences-title" className="text-title-lg font-semibold text-foreground">{bi("The main differences", "أهم الفروق")}</h2>
             <ModelTag model={model} size="sm" />
           </div>
           <ul className="mt-3 grid gap-2 text-lead text-text-2">
@@ -219,36 +221,39 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
             ))}
           </ul>
           <p className="mt-3 text-caption text-muted-foreground">
-            Written by fixed rules from the values below, not by an AI model. A high place means larger expected price moves, up or down; it is not a forecast of losses and not investment advice.
+            {bi("Written by fixed rules from the values below, not by an AI model. A high place means larger expected price moves, up or down; it is not a forecast of losses and not investment advice.", "مكتوبة بقواعد ثابتة من القيم أدناه، لا بنموذج ذكاء اصطناعي. المركز المرتفع يعني تحركات سعرية متوقعة أكبر، صعودًا أو هبوطًا؛ وليس توقعًا للخسائر ولا نصيحة استثمارية.")}
           </p>
         </section>
 
         <ChartPanel
           id="rank-history"
           className="col-span-12 main-lg:col-span-7"
-          title={`Place in model ${m.letter}'s volatility ranking`}
-          description={`1 = largest expected moves among ${h.tickers.length}. ${rankDates.length} prediction days${model === "price" ? "" : "; the model has no predictions outside its two test periods, so the line has gaps"}.`}
+          title={bi(`Place in model ${m.letter}'s volatility ranking`, `المركز في ترتيب التذبذب للنموذج ${m.letter}`)}
+          description={bi(
+            `1 = largest expected moves among ${h.tickers.length}. ${rankDates.length} prediction days${model === "price" ? "" : "; the model has no predictions outside its two test periods, so the line has gaps"}.`,
+            `1 = أكبر تحركات متوقعة بين ${h.tickers.length}. ${arN(rankDates.length, "يوم توقع", "أيام توقع", "يوما توقع")}${model === "price" ? "" : "؛ لا توقعات للنموذج خارج فترتي الاختبار، لذا في الخط فراغات"}.`,
+          )}
           legend={legend}
-          table={tableOf(rankDates, places, (v) => `${v}`, `Place of each company in model ${m.letter}'s ranking`)}
+          table={tableOf(rankDates, places, (v) => `${v}`, bi(`Place of each company in model ${m.letter}'s ranking`, `مركز كل شركة في ترتيب النموذج ${m.letter}`))}
         >
-          <CompareLines dates={rankDates} tickers={tickers} values={places} format="rank" domain={domain} label={`Place in model ${m.letter}'s ranking over time`} marker={date} step nullNote="no prediction" height={330} />
+          <CompareLines dates={rankDates} tickers={tickers} values={places} format="rank" domain={domain} label={bi(`Place in model ${m.letter}'s ranking over time`, `المركز في ترتيب النموذج ${m.letter} عبر الزمن`)} marker={date} step nullNote={bi("no prediction", "لا توقع")} height={330} />
         </ChartPanel>
 
         <Panel
           id="drivers"
           className="col-span-12 main-lg:col-span-5"
-          title={`What drives model ${m.letter} on ${fmtDate(date)}`}
-          description="Points each factor adds to or takes off the score, compared with the average company that day."
-          footnote="Points: the score ×100. Exact, because the model is linear."
+          title={bi(`What drives model ${m.letter} on ${fmtDate(date)}`, `ما يحرّك النموذج ${m.letter} يوم ${fmtDate(date)}`)}
+          description={bi("Points each factor adds to or takes off the score, compared with the average company that day.", "النقاط التي يضيفها كل عامل إلى الدرجة أو يطرحها منها، مقارنةً بالشركة المتوسطة في ذلك اليوم.")}
+          footnote={bi("Points: the score ×100. Exact, because the model is linear.", "النقاط: الدرجة ×100. دقيقة، لأن النموذج خطّي.")}
         >
           {drivers ? (
             <DriverTable rows={drivers} tickers={tickers} />
           ) : (
-            <p className="text-body text-text-2">The explanation for this day is not available. Try another prediction date.</p>
+            <p className="text-body text-text-2">{bi("The explanation for this day is not available. Try another prediction date.", "تفسير هذا اليوم غير متاح. جرّب تاريخ توقع آخر.")}</p>
           )}
           <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-dense">
             {tickers.map((t) => (
-              <li key={t}><Link href={`${explainHref(t)}#why`} className="font-medium text-link hover:underline">Why {t} ranks here</Link></li>
+              <li key={t}><Link href={`${explainHref(t)}#why`} className="font-medium text-link hover:underline">{bi(`Why ${t} ranks here`, `لماذا ${t} في هذا المركز`)}</Link></li>
             ))}
           </ul>
         </Panel>
@@ -256,54 +261,54 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
         <ChartPanel
           id="actual-volatility"
           className="col-span-12 main-lg:col-span-6"
-          title="What actually happened: weekly volatility"
-          description="Standard deviation of daily returns in each EGX week (at least 3 returns). The same for every model."
+          title={bi("What actually happened: weekly volatility", "ما حدث فعلًا: التذبذب الأسبوعي")}
+          description={bi("Standard deviation of daily returns in each EGX week (at least 3 returns). The same for every model.", "الانحراف المعياري للعوائد اليومية في كل أسبوع تداول في البورصة المصرية (3 عوائد على الأقل). واحد لكل النماذج.")}
           legend={legend}
-          table={tableOf(wkDates, wkValues, (v) => pct(v), "Weekly volatility of each company")}
+          table={tableOf(wkDates, wkValues, (v) => pct(v), bi("Weekly volatility of each company", "التذبذب الأسبوعي لكل شركة"))}
         >
           {wk ? (
-            <CompareLines dates={wkDates} tickers={tickers} values={wkValues} format="pct" domain={domain} label="Weekly volatility of each company" marker={date} nullNote="too few trading days" />
+            <CompareLines dates={wkDates} tickers={tickers} values={wkValues} format="pct" domain={domain} label={bi("Weekly volatility of each company", "التذبذب الأسبوعي لكل شركة")} marker={date} nullNote={bi("too few trading days", "أيام تداول قليلة جدًا")} />
           ) : (
-            <p className="text-body text-text-2">Weekly volatility is not available right now.</p>
+            <p className="text-body text-text-2">{bi("Weekly volatility is not available right now.", "التذبذب الأسبوعي غير متاح الآن.")}</p>
           )}
         </ChartPanel>
 
         <ChartPanel
           id="price"
           className="col-span-12 main-lg:col-span-6"
-          title="Price, indexed to 100"
-          description={`Adjusted close, ${fmtDate(domain[0])} = 100, so companies with different prices can be compared.`}
+          title={bi("Price, indexed to 100", "السعر، منسوبًا إلى 100")}
+          description={bi(`Adjusted close, ${fmtDate(domain[0])} = 100, so companies with different prices can be compared.`, `الإغلاق المعدّل، ${fmtDate(domain[0])} = 100، لتمكن مقارنة شركات بأسعار مختلفة.`)}
           legend={legend}
-          table={tableOf(sessions, indexed, (v) => num(v, 1), "Adjusted close indexed to 100 on the first session")}
+          table={tableOf(sessions, indexed, (v) => num(v, 1), bi("Adjusted close indexed to 100 on the first trading day", "الإغلاق المعدّل منسوبًا إلى 100 في أول يوم تداول"))}
         >
-          <CompareLines dates={sessions} tickers={tickers} values={indexed} format="index" domain={domain} label="Adjusted close indexed to 100" marker={date} nullNote="no price" />
+          <CompareLines dates={sessions} tickers={tickers} values={indexed} format="index" domain={domain} label={bi("Adjusted close indexed to 100", "الإغلاق المعدّل منسوبًا إلى 100")} marker={date} nullNote={bi("no price", "لا سعر")} />
         </ChartPanel>
 
         <ChartPanel
           id="news-coverage"
           className="col-span-12 main-lg:col-span-6"
-          title="News coverage"
-          description="Articles about the company per EGX week, as linked to it by the news layer. Zero means no articles that week."
+          title={bi("News coverage", "التغطية الإخبارية")}
+          description={bi("Articles about the company per EGX week, as linked to it by the news layer. Zero means no articles that week.", "المقالات عن الشركة في كل أسبوع تداول، كما ربطها بها نظام الأخبار. الصفر يعني لا مقالات في ذلك الأسبوع.")}
           legend={legend}
-          table={tableOf(weeks, newsWeeks.map((c) => c.map((w) => w.articles)), (v) => num(v, 0), "Articles per week")}
+          table={tableOf(weeks, newsWeeks.map((c) => c.map((w) => w.articles)), (v) => num(v, 0), bi("Articles per week", "المقالات في كل أسبوع"))}
         >
-          <CompareLines dates={weeks} tickers={tickers} values={newsWeeks.map((c) => c.map((w) => w.articles))} format="count" domain={domain} label="Articles per week" marker={date} step />
+          <CompareLines dates={weeks} tickers={tickers} values={newsWeeks.map((c) => c.map((w) => w.articles))} format="count" domain={domain} label={bi("Articles per week", "المقالات في كل أسبوع")} marker={date} step />
         </ChartPanel>
 
         <ChartPanel
           id="news-tone"
           className="col-span-12 main-lg:col-span-6"
-          title="News tone"
-          description="Average net news tone (positive minus negative, −1 to +1) over the week's trading days with news. Weeks without news are gaps, not neutral."
+          title={bi("News tone", "نبرة الأخبار")}
+          description={bi("Average net news tone (positive minus negative, −1 to +1) over the week's trading days with news. Weeks without news are gaps, not neutral.", "متوسط صافي نبرة الأخبار (الإيجابي ناقص السلبي، من −1 إلى +1) في أيام التداول التي فيها أخبار من الأسبوع. الأسابيع بلا أخبار فراغات، وليست محايدة.")}
           legend={legend}
-          table={tableOf(weeks, newsWeeks.map((c) => c.map((w) => w.tone)), (v) => num(v, 2, true), "Average net tone per week")}
+          table={tableOf(weeks, newsWeeks.map((c) => c.map((w) => w.tone)), (v) => num(v, 2, true), bi("Average net tone per week", "متوسط صافي النبرة في كل أسبوع"))}
         >
-          <CompareLines dates={weeks} tickers={tickers} values={newsWeeks.map((c) => c.map((w) => w.tone))} format="tone" domain={domain} label="Average net tone per week" marker={date} nullNote="no news" />
+          <CompareLines dates={weeks} tickers={tickers} values={newsWeeks.map((c) => c.map((w) => w.tone))} format="tone" domain={domain} label={bi("Average net tone per week", "متوسط صافي النبرة في كل أسبوع")} marker={date} nullNote={bi("no news", "لا أخبار")} />
         </ChartPanel>
 
-        <section className="col-span-12 flex flex-wrap items-center gap-x-6 gap-y-2 text-dense text-muted-foreground" aria-label="Company pages">
+        <section className="col-span-12 flex flex-wrap items-center gap-x-6 gap-y-2 text-dense text-muted-foreground" aria-label={bi("Company pages", "صفحات الشركات")}>
           {tickers.map((t) => (
-            <Link key={t} href={`/companies/${t}`} className="font-medium text-link hover:underline">{t}: {name.get(t)} company page</Link>
+            <Link key={t} href={`/companies/${t}`} className="font-medium text-link hover:underline">{bi(`${t}: ${name.get(t)} company page`, `${t}: صفحة شركة ${name.get(t)}`)}</Link>
           ))}
         </section>
       </div>
@@ -318,9 +323,9 @@ function driverRows(ex: RiskExplanation, tickers: string[]): DriverRow[] | null 
   if (companies.some((c) => !c)) return null;
   const rows = ex.groups.map((g) => {
     const ids = new Set(ex.features.filter((f) => f.group === g.id).map((f) => f.id));
-    return { id: g.id, label: g.label, pushes: companies.map((c) => c!.pushes.reduce((s, p) => (ids.has(p.feature) ? s + p.push : s), 0)) };
+    return { id: g.id, label: bi(g.label, GROUP_AR[g.id] ?? g.label), pushes: companies.map((c) => c!.pushes.reduce((s, p) => (ids.has(p.feature) ? s + p.push : s), 0)) };
   });
-  rows.push({ id: "total", label: "Total, against the average", pushes: companies.map((c) => c!.fromAverage) });
+  rows.push({ id: "total", label: bi("Total, against the average", "المجموع، مقارنةً بالمتوسط"), pushes: companies.map((c) => c!.fromAverage) });
   return rows;
 }
 
@@ -328,12 +333,12 @@ function DriverTable({ rows, tickers }: { rows: DriverRow[]; tickers: string[] }
   // Bars are scaled to the factors; the total is a figure only, so one large total does not flatten the bars.
   const max = Math.max(...rows.filter((r) => r.id !== "total").flatMap((r) => r.pushes.map(Math.abs))) || 1;
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Points per factor for each company">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={bi("Points per factor for each company", "النقاط لكل عامل لكل شركة")}>
       <table className="w-full min-w-[300px] border-collapse text-dense">
-        <caption className="sr-only">Points each factor adds for each compared company</caption>
+        <caption className="sr-only">{bi("Points each factor adds for each compared company", "النقاط التي يضيفها كل عامل لكل شركة مقارَنة")}</caption>
         <thead>
-          <tr className="border-b border-border text-left">
-            <th scope="col" className="py-2 pr-3 text-caption font-medium text-muted-foreground">Factor</th>
+          <tr className="border-b border-border text-start">
+            <th scope="col" className="py-2 pe-3 text-start text-caption font-medium text-muted-foreground">{bi("Factor", "العامل")}</th>
             {tickers.map((t, k) => (
               <th key={t} scope="col" className="px-1.5 py-2 text-caption font-medium text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5"><LineKey series={COMPANY_STYLE[k]} />{t}</span>
@@ -344,9 +349,9 @@ function DriverTable({ rows, tickers }: { rows: DriverRow[]; tickers: string[] }
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={cn("border-b border-border last:border-0", r.id === "total" && "border-t-2 border-t-border-strong font-semibold")}>
-              <th scope="row" className="min-w-[7.5rem] py-2 pr-2 text-left font-medium text-foreground">{r.label}</th>
+              <th scope="row" className="min-w-[7.5rem] py-2 pe-2 text-start font-medium text-foreground">{r.label}</th>
               {r.id === "total" ? r.pushes.map((v, k) => (
-                <td key={tickers[k]} className="num px-1.5 py-2 text-right text-foreground">{num(v * 100, 1, true)}</td>
+                <td key={tickers[k]} className="num px-1.5 py-2 text-end text-foreground">{num(v * 100, 1, true)}</td>
               )) : r.pushes.map((v, k) => (
                 <td key={tickers[k]} className="px-1.5 py-2">
                   <span className="grid grid-cols-[2.75rem] items-center gap-1.5 main-sm:grid-cols-[minmax(24px,1fr)_2.75rem]">
@@ -354,7 +359,7 @@ function DriverTable({ rows, tickers }: { rows: DriverRow[]; tickers: string[] }
                       <span aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-border-strong" />
                       <span aria-hidden className={cn("absolute inset-y-[2px]", v >= 0 ? "left-1/2 rounded-r-[3px]" : "right-1/2 rounded-l-[3px]")} style={{ width: `${(Math.abs(v) / max) * 50}%`, background: v >= 0 ? RAISES : LOWERS }} />
                     </span>
-                    <span className="num text-right text-text-2">{num(v * 100, 1, true)}</span>
+                    <span className="num text-end text-text-2">{num(v * 100, 1, true)}</span>
                   </span>
                 </td>
               ))}
@@ -363,8 +368,8 @@ function DriverTable({ rows, tickers }: { rows: DriverRow[]; tickers: string[] }
         </tbody>
       </table>
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-sm" style={{ background: RAISES }} />+ raises the score</span>
-        <span className="inline-flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-sm" style={{ background: LOWERS }} />− lowers the score</span>
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-sm" style={{ background: RAISES }} />{bi("+ raises the score", "+ يرفع الدرجة")}</span>
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-sm" style={{ background: LOWERS }} />{bi("− lowers the score", "− يخفض الدرجة")}</span>
       </p>
     </div>
   );

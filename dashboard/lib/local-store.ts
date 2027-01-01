@@ -6,6 +6,7 @@
  * blocked, and the UI must still render (falling back to the seeded defaults).
  */
 import { useCallback, useSyncExternalStore } from "react";
+import { bi } from "@/lib/bi";
 
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
@@ -73,6 +74,13 @@ const SEED: Watchlist[] = [
   { id: "property", name: "Real estate", tickers: ["MASR", "PHDC"] },
   { id: "finance", name: "Banks and finance", tickers: ["COMI", "HRHO"] },
 ];
+
+const SEED_AR: Record<string, string> = { core: "الحيازات الأساسية", property: "العقارات", finance: "البنوك والتمويل" };
+/** A starting list keeps its Arabic name until its owner renames it; a name they chose shows as they wrote it. */
+export const listName = (l: Watchlist) => {
+  const seed = SEED.find((s) => s.id === l.id);
+  return seed && seed.name === l.name && SEED_AR[l.id] ? bi(l.name, SEED_AR[l.id]) : l.name;
+};
 
 export function useWatchlists(): { lists: Watchlist[]; setLists: (next: Watchlist[]) => void } {
   const [lists, setLists] = useStoredJson<Watchlist[]>(WATCH_KEY, SEED);

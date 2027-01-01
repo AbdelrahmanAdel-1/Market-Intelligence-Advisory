@@ -11,8 +11,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { toggleTicker, useWatchlists } from "@/lib/local-store";
+import { listName, toggleTicker, useWatchlists } from "@/lib/local-store";
 import { cn } from "@/lib/utils";
+import { arN, bi } from "@/lib/bi";
 
 /** Company header "Watch ☆" (design-spec §3.5): add or remove the company in any watchlist. */
 export function WatchButton({ ticker }: { ticker: string }) {
@@ -30,12 +31,12 @@ export function WatchButton({ ticker }: { ticker: string }) {
           )}
         >
           <Star className={cn("size-4", watched && "fill-current text-accent-ink")} aria-hidden />
-          {watched ? "Watching" : "Watch"}
-          <span className="sr-only">{watched ? ` ${ticker}: in ${inLists.length} watchlist${inLists.length === 1 ? "" : "s"}` : ` ${ticker}`}</span>
+          {watched ? bi("Watching", "في المتابعة") : bi("Watch", "تابِع")}
+          <span className="sr-only">{watched ? bi(` ${ticker}: in ${inLists.length} watchlist${inLists.length === 1 ? "" : "s"}`, ` ${ticker}: في ${arN(inLists.length, "قائمة متابعة", "قوائم متابعة", "قائمتي متابعة")}`) : ` ${ticker}`}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="text-[12px] text-subtle">Your watchlists</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-[12px] text-subtle">{bi("Your watchlists", "قوائم متابعتك")}</DropdownMenuLabel>
         {lists.map((l) => (
           <DropdownMenuCheckboxItem
             key={l.id}
@@ -43,14 +44,14 @@ export function WatchButton({ ticker }: { ticker: string }) {
             onSelect={(e) => e.preventDefault()}
             onCheckedChange={() => setLists(toggleTicker(lists, l.id, ticker)[0])}
           >
-            <span className="truncate">{l.name}</span>
-            <span className="num ml-auto pl-2 text-[12px] text-subtle">{l.tickers.length}</span>
+            <span className="truncate">{listName(l)}</span>
+            <span className="num ms-auto ps-2 text-[12px] text-subtle">{l.tickers.length}</span>
           </DropdownMenuCheckboxItem>
         ))}
-        {lists.length === 0 && <div className="px-2 py-1.5 text-[13px] text-muted-foreground">No watchlists yet.</div>}
+        {lists.length === 0 && <div className="px-2 py-1.5 text-[13px] text-muted-foreground">{bi("No watchlists yet.", "لا قوائم متابعة بعد.")}</div>}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/watchlists">Manage watchlists</Link>
+          <Link href="/watchlists">{bi("Manage watchlists", "إدارة قوائم المتابعة")}</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

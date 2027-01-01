@@ -4,6 +4,7 @@ import { RiskLightTag } from "@/components/risk-ranking/risk-light";
 import type { PocCompany } from "@/lib/data/schemas";
 import { DASH, egp, int, pct } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { bi } from "@/lib/bi";
 
 /** Signed change with an arrow, so up/down never depends on colour alone. */
 export function Change({ value, className }: { value: number | null; className?: string }) {
@@ -53,7 +54,7 @@ export function CompanyCard({ c, query = "" }: { c: PocCompany; query?: string }
           </div>
           <div className="truncate text-dense text-text-2 group-hover:text-foreground">{c.nameEn}</div>
           {c.nameAr && (
-            <div dir="rtl" lang="ar" className="ar truncate text-left text-caption text-subtle">
+            <div dir="rtl" lang="ar" className="ar truncate text-left text-caption text-subtle rtl:text-right">
               {c.nameAr}
             </div>
           )}
@@ -65,16 +66,16 @@ export function CompanyCard({ c, query = "" }: { c: PocCompany; query?: string }
 
       <dl className="grid grid-cols-3 gap-2 text-dense">
         <div className="min-w-0">
-          <dt className="text-caption text-muted-foreground">Last close</dt>
+          <dt className="text-caption text-muted-foreground">{bi("Last close", "آخر إغلاق")}</dt>
           <dd className="num truncate text-foreground">{egp(c.lastClose)}</dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-caption text-muted-foreground">1 year</dt>
+          <dt className="text-caption text-muted-foreground">{bi("1 year", "سنة واحدة")}</dt>
           <dd><Change value={c.yearChange} /></dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-caption text-muted-foreground">Volatility rank</dt>
-          <dd className="num text-foreground">{c.riskRank == null ? DASH : `#${c.riskRank}`}<span className="text-muted-foreground"> of 15</span></dd>
+          <dt className="text-caption text-muted-foreground">{bi("Volatility rank", "ترتيب التذبذب")}</dt>
+          <dd className="num text-foreground">{c.riskRank == null ? DASH : `#${c.riskRank}`}<span className="text-muted-foreground">{bi(" of 15", " من 15")}</span></dd>
         </div>
       </dl>
 
@@ -82,10 +83,10 @@ export function CompanyCard({ c, query = "" }: { c: PocCompany; query?: string }
         <Newspaper className="size-3.5" aria-hidden />
         {c.articles ? (
           <span>
-            <span className="num text-text-2">{int(c.articles)}</span> articles · <span className="num text-text-2">{pct(c.negativeShare, 0)}</span> negative
+            <span className="num text-text-2">{int(c.articles)}</span> {bi("articles", "مقالة")} · <span className="num text-text-2">{pct(c.negativeShare, 0)}</span> {bi("negative", "سلبية")}
           </span>
         ) : (
-          <span>No articles in the study year</span>
+          <span>{bi("No articles in the study year", "لا مقالات في سنة الدراسة")}</span>
         )}
       </div>
     </Link>
@@ -93,9 +94,9 @@ export function CompanyCard({ c, query = "" }: { c: PocCompany; query?: string }
 }
 
 export const TONE: Record<"positive" | "neutral" | "negative", { label: string; className: string; sign: string }> = {
-  positive: { label: "Positive", className: "bg-pos-bg text-pos", sign: "+" },
-  neutral: { label: "Neutral", className: "bg-surface-2 text-text-2", sign: "•" },
-  negative: { label: "Negative", className: "bg-neg-bg text-neg", sign: "−" },
+  positive: { get label() { return bi("Positive", "إيجابية"); }, className: "bg-pos-bg text-pos", sign: "+" },
+  neutral: { get label() { return bi("Neutral", "محايدة"); }, className: "bg-surface-2 text-text-2", sign: "•" },
+  negative: { get label() { return bi("Negative", "سلبية"); }, className: "bg-neg-bg text-neg", sign: "−" },
 };
 
 export function ToneTag({ tone }: { tone: keyof typeof TONE }) {

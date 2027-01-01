@@ -3,18 +3,19 @@ import { ChevronDown, Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { bi } from "@/lib/bi";
+import { byLocale } from "@/lib/by-locale";
 
-const PHASES = [
-  { href: "/news-analysis", step: "1", title: "What the news says", question: "What did the AI find in the news?" },
-  { href: "/news-analysis/market", step: "2", title: "How the market reacts", question: "Does it relate to price behaviour?" },
-  { href: "/news-analysis/value", step: "3", title: "Value beyond prices", question: "Does it add anything the price model misses?" },
-] as const;
+const PHASES = () => [
+  { href: "/news-analysis", step: "1", title: bi("What the news says", "ماذا تقول الأخبار"), question: bi("What did the AI find in the news?", "ماذا وجد الذكاء الاصطناعي في الأخبار؟") },
+  { href: "/news-analysis/market", step: "2", title: bi("How the market reacts", "كيف يتفاعل السوق"), question: bi("Does it relate to price behaviour?", "هل ترتبط بحركة الأسعار؟") },
+  { href: "/news-analysis/value", step: "3", title: bi("Value beyond prices", "قيمة تتجاوز الأسعار"), question: bi("Does it add anything the price model misses?", "هل تضيف شيئًا يفوت نموذج السعر؟") },
+];
 
 /** The three research phases as tabs; each tab says which question it answers. */
 export function PhaseTabs({ active }: { active: 1 | 2 | 3 }) {
   return (
-    <nav aria-label="Research phases" className="mb-6 grid gap-2 main-sm:grid-cols-3">
-      {PHASES.map((p, i) => {
+    <nav aria-label={bi("Research phases", "مراحل البحث")} className="mb-6 grid gap-2 main-sm:grid-cols-3">
+      {PHASES().map((p, i) => {
         const current = i + 1 === active;
         return (
           <Link
@@ -66,14 +67,24 @@ export function Finding({ tone = "neutral", title, children }: { tone?: "neutral
   );
 }
 
-export const GLOSSARY = {
-  ndcg: "NDCG@3 scores how well the top 3 of a ranking matches what really happened: 1.00 is perfect, and a random order scores about 0.35.",
-  interval: "95% interval: the range the true value plausibly lies in. If it does not cross 0, the effect is unlikely to be chance alone.",
-  residual: "The model's error for one company and day: its predicted rank minus the actual rank. Above 0 means the company turned out more volatile than the model said.",
-  abnormal: "Compared with the company's own recent normal and with the other companies that day, so a market-wide move does not count.",
-  correlation: "Correlation from −1 to +1: how much two things rise and fall together, here within each company over time. Not proof that one causes the other.",
-  sameRank: "News and no-news days are compared only where the model gave the same predicted rank, so the comparison is fair.",
-} as const;
+export const GLOSSARY = byLocale(
+  {
+    ndcg: "NDCG@3 scores how well the top 3 of a ranking matches what really happened: 1.00 is perfect, and a random order scores about 0.35.",
+    interval: "95% interval: the range the true value plausibly lies in. If it does not cross 0, the effect is unlikely to be chance alone.",
+    residual: "The model's error for one company and day: its predicted rank minus the actual rank. Above 0 means the company turned out more volatile than the model said.",
+    abnormal: "Compared with the company's own recent normal and with the other companies that day, so a market-wide move does not count.",
+    correlation: "Correlation from −1 to +1: how much two things rise and fall together, here within each company over time. Not proof that one causes the other.",
+    sameRank: "News and no-news days are compared only where the model gave the same predicted rank, so the comparison is fair.",
+  },
+  () => ({
+    ndcg: "دقة ترتيب أول 3 (NDCG@3) تقيس مدى تطابق أول 3 في الترتيب مع ما حدث فعلًا: 1.00 مثالي، والترتيب العشوائي يسجّل نحو 0.35.",
+    interval: "النطاق المرجّح (95%): المدى الذي تقع فيه القيمة الحقيقية على الأرجح. إن لم يتجاوز 0، فمن غير المرجّح أن يكون الأثر صدفة وحدها.",
+    residual: "خطأ النموذج لشركة واحدة في يوم واحد: المركز المتوقع ناقص المركز الفعلي. فوق 0 يعني أن الشركة كانت أكثر تذبذبًا مما قال النموذج.",
+    abnormal: "مقارنةً بالوضع المعتاد الأخير للشركة نفسها وبالشركات الأخرى في اليوم نفسه، حتى لا تُحسب حركة السوق كله.",
+    correlation: "الارتباط من −1 إلى +1: مدى ارتفاع شيئين وانخفاضهما معًا، هنا داخل كل شركة عبر الزمن. ليس دليلًا على أن أحدهما يسبّب الآخر.",
+    sameRank: "تُقارن أيام الأخبار بأيام بلا أخبار فقط حيث أعطى النموذج المركز المتوقع نفسه، لتكون المقارنة عادلة.",
+  }),
+);
 
 /** A term with its plain-language definition on hover or keyboard focus. */
 export function Term({ children, define }: { children: React.ReactNode; define: string }) {

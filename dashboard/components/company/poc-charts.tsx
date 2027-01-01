@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Responsiv
 import { Legend, LineKey, SwatchKey, TooltipCard, TooltipRow } from "@/components/charts/chart-parts";
 import { AXIS, fromTime, niceTicks, toTime } from "@/components/charts/series";
 import { egp, int, month, monthShort, num, session } from "@/lib/format";
+import { bi } from "@/lib/bi";
 
 const PRICE = { color: "var(--series-price)" };
 const POS = "var(--div-pos)";
@@ -39,13 +40,13 @@ export function PriceChart({ prices, height = 260 }: { prices: { date: string; c
     if (!active || !p) return null;
     return (
       <TooltipCard title={session(p.date)}>
-        <TooltipRow marker={<LineKey series={PRICE} />} label="Adjusted close" value={egp(p.adjClose)} strong />
-        <TooltipRow label="Close as traded" value={egp(p.close)} />
+        <TooltipRow marker={<LineKey series={PRICE} />} label={bi("Adjusted close", "الإغلاق المعدّل")} value={egp(p.adjClose)} strong />
+        <TooltipRow label={bi("Close as traded", "الإغلاق كما جرى تداوله")} value={egp(p.close)} />
       </TooltipCard>
     );
   };
   return (
-    <div style={{ height }} role="img" aria-label="Adjusted closing price over the study year. Use the table view for values.">
+    <div style={{ height }} role="img" aria-label={bi("Adjusted closing price over the study year. Use the table view for values.", "سعر الإغلاق المعدّل خلال سنة الدراسة. استخدم عرض الجدول لرؤية القيم.")}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -74,12 +75,12 @@ export function ToneMonthsChart({ months }: { months: MonthTone[] }) {
     return (
       <TooltipCard title={month(`${p.month}-01`)}>
         {total === 0 ? (
-          <div className="text-muted-foreground">No articles this month (not neutral)</div>
+          <div className="text-muted-foreground">{bi("No articles this month (not neutral)", "لا مقالات في هذا الشهر (ليس محايدًا)")}</div>
         ) : (
           <>
-            <TooltipRow marker={<SwatchKey color={POS} />} label="Positive" value={int(p.positive)} />
-            <TooltipRow label="Neutral" value={int(p.neutral)} />
-            <TooltipRow marker={<SwatchKey color={NEG} />} label="Negative" value={int(p.negative)} />
+            <TooltipRow marker={<SwatchKey color={POS} />} label={bi("Positive", "إيجابية")} value={int(p.positive)} />
+            <TooltipRow label={bi("Neutral", "محايدة")} value={int(p.neutral)} />
+            <TooltipRow marker={<SwatchKey color={NEG} />} label={bi("Negative", "سلبية")} value={int(p.negative)} />
           </>
         )}
       </TooltipCard>
@@ -88,10 +89,10 @@ export function ToneMonthsChart({ months }: { months: MonthTone[] }) {
   return (
     <div className="flex flex-col gap-3">
       <Legend items={[
-        { key: "pos", label: "Positive articles (above)", marker: <SwatchKey color={POS} /> },
-        { key: "neg", label: "Negative articles (below)", marker: <SwatchKey color={NEG} /> },
+        { key: "pos", label: bi("Positive articles (above)", "مقالات إيجابية (فوق)"), marker: <SwatchKey color={POS} /> },
+        { key: "neg", label: bi("Negative articles (below)", "مقالات سلبية (تحت)"), marker: <SwatchKey color={NEG} /> },
       ]} />
-      <div className="h-[220px]" role="img" aria-label="Articles per month: positive above the line, negative below. Use the table view for values.">
+      <div className="h-[220px]" role="img" aria-label={bi("Articles per month: positive above the line, negative below. Use the table view for values.", "المقالات في كل شهر: الإيجابية فوق الخط والسلبية تحته. استخدم عرض الجدول لرؤية القيم.")}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} stackOffset="sign" margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="20%">
             <CartesianGrid vertical={false} stroke="var(--grid)" />

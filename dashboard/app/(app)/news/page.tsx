@@ -13,6 +13,9 @@ import { hrefWith } from "@/lib/context";
 import { getGuardrails, getNewsFeed } from "@/lib/data";
 import type { Provenance } from "@/lib/data/schemas";
 import { date, int } from "@/lib/format";
+import { arN, bi } from "@/lib/bi";
+import { byLocale } from "@/lib/by-locale";
+import { SOURCE_AR } from "@/i18n/data-ar";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("pages"))("articles.title") };
@@ -23,7 +26,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 const PAGE_SIZE = 25;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const TONES = ["positive", "neutral", "negative"] as const;
-const TONE_LABEL: Record<string, string> = { positive: "Positive", neutral: "Neutral", negative: "Negative" };
+const TONE_LABEL = byLocale<Record<string, string>>({ positive: "Positive", neutral: "Neutral", negative: "Negative" }, () => ({ positive: "إيجابي", neutral: "محايد", negative: "سلبي" }));
 
 const HEADER: Provenance = {
   kind: "real",
@@ -70,7 +73,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
   const info = new Map((quality.ok ? quality.data.companies : []).map((c) => [c.ticker, c]));
   const flags = flagLookup(quality.ok ? quality.data.guardrails : undefined);
-  const names = Object.fromEntries([...info.values()].map((c) => [c.ticker, c.nameEn ?? c.nameAr ?? c.ticker]));
+  const names = Object.fromEntries([...info.values()].map((c) => [c.ticker, bi(c.nameEn ?? c.nameAr ?? c.ticker, c.nameAr ?? c.nameEn ?? c.ticker)]));
   // An unknown ticker in the URL is not one of the 15: ignore it rather than show an empty list.
   if (values.company && !(values.company in feed.facets.companies) && !info.has(values.company)) values.company = "";
   const companies = Object.keys({ ...feed.facets.companies, ...names })
@@ -88,17 +91,17 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const chips = [
     values.q && { label: `“${values.q}”`, href: drop("q") },
     values.company && { label: `${values.company} · ${names[values.company] ?? ""}`, href: drop("company") },
-    values.sentiment && { label: `Tone: ${TONE_LABEL[values.sentiment]}`, href: drop("sentiment") },
-    values.source && { label: values.source, href: drop("source") },
-    values.from && { label: `From ${date(values.from)}`, href: drop("from") },
-    values.to && { label: `To ${date(values.to)}`, href: drop("to") },
-    values.decision && { label: values.decision === "PASS" ? "Pass only" : "Held for review only", href: hrefWith("/news", Object.fromEntries(Object.entries(params).filter(([k]) => !["decision", "flagged", "page"].includes(k))), {}) },
+    values.sentiment && { label: bi(`Tone: ${TONE_LABEL[values.sentiment]}`, `النبرة: ${TONE_LABEL[values.sentiment]}`), href: drop("sentiment") },
+    values.source && { label: bi(values.source, SOURCE_AR[values.source] ?? values.source), href: drop("source") },
+    values.from && { label: bi(`From ${date(values.from)}`, `من ${date(values.from)}`), href: drop("from") },
+    values.to && { label: bi(`To ${date(values.to)}`, `إلى ${date(values.to)}`), href: drop("to") },
+    values.decision && { label: values.decision === "PASS" ? bi("Pass only", "المقبول فقط") : bi("Held for review only", "المعلَّق للمراجعة فقط"), href: hrefWith("/news", Object.fromEntries(Object.entries(params).filter(([k]) => !["decision", "flagged", "page"].includes(k))), {}) },
   ].filter(Boolean) as { label: string; href: string }[];
 
   return (
     <div className="grid grid-cols-1 gap-6 main-xl:grid-cols-[280px_minmax(0,1fr)]">
       <aside className="main-xl:sticky main-xl:top-[76px] main-xl:self-start">
-        <Panel title="Filters" dense>
+        <Panel title={bi("Filters", "التصفية")} dense>
           <FeedFilters
             key={JSON.stringify(values)}
             values={values}
@@ -114,14 +117,14 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
       <Panel
         id="feed"
-        title={`${int(feed.total)} ${feed.total === 1 ? "article" : "articles"}`}
-        description={`Newest first.${allPass ? " Every article passed the quality checks." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`}
+        title={bi(`${int(feed.total)} ${feed.total === 1 ? "article" : "articles"}`, arN(feed.total, "مقال", "مقالات"))}
+        description={bi(`Newest first.${allPass ? " Every article passed the quality checks." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`, `الأحدث أولًا.${allPass ? " اجتاز كل مقال فحوص الجودة." : feed.facets.held ? ` ${arN(feed.facets.held, "مقال معلَّق", "مقالات معلَّقة")} للمراجعة؛ ويوضح كل منها السبب.` : ""}`)}
         provenance={result.provenance}
         footnote={
           pages > 1 ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span>
-                Page {Math.min(page, pages)} of {int(pages)}
+                {bi(`Page ${Math.min(page, pages)} of ${int(pages)}`, `صفحة ${Math.min(page, pages)} من ${int(pages)}`)}
               </span>
               <Pagination page={Math.min(page, pages)} pages={pages} href={(p) => hrefWith("/news", params, { page: String(p) })} />
             </div>
@@ -136,8 +139,8 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
             ))}
           </div>
         ) : (
-          <EmptyState icon={Newspaper} title={page > pages ? "No more results" : "No articles match these filters"}>
-            Try removing a filter, or widen the dates.
+          <EmptyState icon={Newspaper} title={page > pages ? bi("No more results", "لا مزيد من النتائج") : bi("No articles match these filters", "لا توجد مقالات تطابق هذه التصفية")}>
+            {bi("Try removing a filter, or widen the dates.", "جرّب إزالة أحد عوامل التصفية، أو وسّع نطاق التواريخ.")}
           </EmptyState>
         )}
       </Panel>

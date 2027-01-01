@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { bi } from "@/lib/bi";
 import { Suspense } from "react";
 import { ContextBar } from "@/components/context/context-bar";
 import { PageHeader } from "@/components/data/page-header";
@@ -74,7 +75,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
 
 function ExplainSkeleton() {
   return (
-    <div className="grid grid-cols-12 gap-6" aria-busy="true" aria-label="Loading explainability">
+    <div className="grid grid-cols-12 gap-6" aria-busy="true" aria-label={bi("Loading explainability", "جارٍ تحميل الشرح")}>
       <PanelSkeleton className="col-span-12" height={72} />
       <PanelSkeleton className="col-span-12" height={320} />
       <PanelSkeleton className="col-span-12 main-lg:col-span-7" height={420} />
