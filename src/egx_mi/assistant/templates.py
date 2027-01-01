@@ -19,8 +19,8 @@ from egx_mi.assistant.resolve import KEY_TO_LETTER, KEY_TO_PARAM, Companies
 
 # ── fixed messages (wording given in the task) ────────────────────────────────────────────────────────────
 NOT_FOUND = {"en": "I can't find this in our data.", "ar": "لا أجد هذه المعلومة في بياناتنا."}
-NOT_SUPPORTED = {"en": "I can only answer questions about the data and results in this app.",
-                 "ar": "يمكنني الإجابة فقط عن البيانات والنتائج الموجودة في هذا التطبيق."}
+NOT_SUPPORTED = {"en": "I can only answer questions about the stocks in this app: their volatility rankings, news and model results.",
+                 "ar": "يمكنني الإجابة فقط عن الأسئلة المتعلقة بالأسهم في هذا التطبيق: ترتيب التذبذب والأخبار ونتائج النماذج."}
 ADVICE = {"en": "I don't give buy or sell advice or predict prices. I can show you the volatility ranking.",
           "ar": "لا أقدم نصائح بالشراء أو البيع ولا أتوقع الأسعار، ويمكنني عرض ترتيب الشركات حسب التذبذب."}
 UNAVAILABLE = {"en": "Dalil is unavailable right now. The rest of the dashboard still works.",
