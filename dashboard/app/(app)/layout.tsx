@@ -4,6 +4,7 @@ import { Footer } from "@/components/shell/footer";
 import { Sidebar } from "@/components/shell/sidebar";
 import { MobileNav, ThemeToggle, UserMenu } from "@/components/shell/top-bar-menus";
 import { PanelSkeleton } from "@/components/data/states";
+import { Dalil } from "@/components/dalil/dalil";
 import { GuidedTour } from "@/components/tour/guided-tour";
 import { requireUser } from "@/lib/auth/session";
 import { listPocCompanies } from "@/lib/data";
@@ -13,6 +14,13 @@ async function Search() {
   const result = await listPocCompanies();
   const companies = result.ok ? result.data.map((c) => ({ ticker: c.ticker, nameEn: c.nameEn, nameAr: c.nameAr, articles: c.articles })) : [];
   return <CommandPalette companies={companies} />;
+}
+
+/** Dalil, the assistant: needs the company list for its context chip. The dashboard works without it. */
+async function Assistant() {
+  const result = await listPocCompanies();
+  const companies = result.ok ? result.data.map((c) => ({ ticker: c.ticker, nameEn: c.nameEn, nameAr: c.nameAr })) : [];
+  return <Dalil companies={companies} />;
 }
 
 /** The real session check (the proxy only sees a cookie): no valid session, no page. */
@@ -34,7 +42,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </a>
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:px-6">
+        <header data-app-header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:px-6">
           <MobileNav />
           <div className="min-w-0 flex-1">
             <Suspense fallback={<CommandPalette companies={[]} />}>
@@ -42,13 +50,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </Suspense>
           </div>
           <div className="flex items-center gap-1">
+            {/* Phones and tablets: Dalil's launcher sits here, in the header, so it never covers the page. */}
+            <div id="dalil-slot" className="flex lg:hidden" />
             <ThemeToggle />
             <Suspense fallback={<span className="size-8 rounded-full bg-surface-3" aria-hidden />}>
               <Account />
             </Suspense>
           </div>
         </header>
-        <main id="main" className="flex-1 px-4 py-6 lg:px-6">
+        {/* Large screens: a right gutter keeps Dalil's floating launcher off the data. Phones: it is in the header. */}
+        <main id="main" className="flex-1 px-4 pt-6 pb-8 lg:pr-24 lg:pl-6">
+          {/* Phones and tablets: Dalil's first-visit note, in the page flow (it pushes content, never covers it). */}
+          <div id="dalil-note" className="lg:hidden" />
           <Suspense fallback={<PanelSkeleton height={420} />}>
             <Signedin>{children}</Signedin>
           </Suspense>
@@ -57,6 +70,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
       <Suspense fallback={null}>
         <GuidedTour />
+      </Suspense>
+      <Suspense fallback={null}>
+        <Assistant />
       </Suspense>
     </div>
   );

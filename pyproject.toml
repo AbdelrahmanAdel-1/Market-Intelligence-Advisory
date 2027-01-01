@@ -24,7 +24,7 @@ dev = ["pytest", "ruff"]
 # Read-only API for the dashboard. Newest releases that still support Python 3.10.
 # The news analysis and explainability endpoints use the risk ranker: scikit-learn (1.7 on 3.10,
 # 1.10 on 3.13) and LightGBM (imported by its experiment modules).
-api = ["fastapi==0.162.5", "uvicorn==0.54.0", "pydantic>=2.11", "httpx==0.29.0", "scikit-learn>=1.6", "lightgbm==4.7.0"]
+api = ["fastapi==0.162.5", "uvicorn==0.54.0", "pydantic>=2.11", "httpx==0.29.0", "google-genai==2.33.0", "scikit-learn>=1.6", "lightgbm==4.7.0"]
 # Evaluation Layer (guardrails): its HTTP API and the Excel report every batch run writes by default.
 evaluation = ["egx_mi[api]", "openpyxl==3.1.5"]
 # Its tests also validate JSON schemas (jsonschema >= 4.18 for `referencing`).

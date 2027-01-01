@@ -349,3 +349,177 @@
     animation: none;
   }
 }
+
+/* ── Dalil mascot (components/dalil/mascot.tsx). CSS animation only. ── */
+
+.dalil-m-root {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+.dalil-m-root svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dalil-m-bot,
+.dalil-m-hopper,
+.dalil-m-shadow,
+.dalil-m-eye,
+.dalil-m-bar,
+.dalil-m-eyes {
+  transform-box: fill-box;
+}
+.dalil-m-bot,
+.dalil-m-hopper {
+  transform-origin: 50% 100%;
+}
+.dalil-m-shadow {
+  transform-origin: 50% 50%;
+}
+.dalil-m-eye {
+  transform-origin: 50% 50%;
+}
+.dalil-m-bar {
+  transform-origin: 50% 100%;
+}
+
+/* Which parts each state shows. */
+.dalil-m-happy,
+.dalil-m-flat {
+  display: none;
+}
+.dalil-m-root[data-state="happy"] .dalil-m-eye {
+  display: none;
+}
+.dalil-m-root[data-state="happy"] .dalil-m-happy {
+  display: inline;
+}
+.dalil-m-root[data-state="error"] .dalil-m-pulse {
+  display: none;
+}
+.dalil-m-root[data-state="error"] .dalil-m-flat {
+  display: inline;
+}
+
+/* idle: a blink every 5 s */
+.dalil-m-root[data-state="idle"] .dalil-m-eye,
+.dalil-m-root[data-state="thinking"] .dalil-m-eye {
+  animation: dalil-m-blink 5s infinite;
+}
+@keyframes dalil-m-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+/* thinking: eyes look left and right, the bars move like an equalizer */
+.dalil-m-root[data-state="thinking"] .dalil-m-eyes {
+  animation: dalil-m-look 1.8s ease-in-out infinite;
+}
+@keyframes dalil-m-look {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+.dalil-m-root[data-state="thinking"] .dalil-m-bar {
+  animation: dalil-m-eq 0.9s ease-in-out infinite;
+}
+.dalil-m-root[data-state="thinking"] .dalil-m-b2 {
+  animation-delay: -0.3s;
+}
+.dalil-m-root[data-state="thinking"] .dalil-m-b3 {
+  animation-delay: -0.6s;
+}
+@keyframes dalil-m-eq {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+
+/* error: flat line, narrow eyes, tilted 5 degrees, no movement */
+.dalil-m-root[data-state="error"] .dalil-m-bot {
+  transform: rotate(5deg);
+}
+.dalil-m-root[data-state="error"] .dalil-m-eye {
+  transform: scaleY(0.45);
+}
+
+/* The hop, 0.9 s, once: squash, jump 20 units, landing squash, small bounce. The shadow shrinks in the air. */
+.dalil-m-root[data-hop="true"] .dalil-m-hopper {
+  animation: dalil-m-hop 0.9s cubic-bezier(0.3, 0, 0.3, 1) 1 both;
+}
+.dalil-m-root[data-hop="true"] .dalil-m-shadow {
+  animation: dalil-m-shadow 0.9s cubic-bezier(0.3, 0, 0.3, 1) 1 both;
+}
+@keyframes dalil-m-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  14% {
+    transform: translateY(0) scale(1.08, 0.9);
+  }
+  42% {
+    transform: translateY(-20px) scale(0.96, 1.05);
+  }
+  66% {
+    transform: translateY(0) scale(1.1, 0.88);
+  }
+  80% {
+    transform: translateY(-4px) scale(0.99, 1.01);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+@keyframes dalil-m-shadow {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.22;
+  }
+  14% {
+    transform: scale(1.08);
+  }
+  42% {
+    transform: scale(0.6);
+    opacity: 0.1;
+  }
+  66% {
+    transform: scale(1.1);
+    opacity: 0.24;
+  }
+  80% {
+    transform: scale(0.92);
+  }
+}
+
+/* Hidden tab: everything pauses. */
+.dalil-m-root[data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dalil-m-root *,
+  .dalil-m-root[data-state] * {
+    animation: none !important;
+  }
+}

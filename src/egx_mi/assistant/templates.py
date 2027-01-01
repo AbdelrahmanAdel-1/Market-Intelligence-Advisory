@@ -1,0 +1,928 @@
+"""Fixed English and Arabic templates. Every value comes from a data function and is formatted here, as on the linked page.
+
+No template receives model text. A required value that is missing raises Missing, and the caller shows the fixed
+"not found" message instead: never a partial sentence. Numbers follow dashboard/lib/format.ts: en-US grouping,
+the real minus sign, "+" only when signed, half away from zero on the exact value.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+from dataclasses import asdict, dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import urlencode
+
+from egx_mi.assistant import data as D
+from egx_mi.assistant.glossary import TERMS
+from egx_mi.assistant.plan import Clarify, Query
+from egx_mi.assistant.resolve import KEY_TO_LETTER, KEY_TO_PARAM, Companies
+
+# ── fixed messages (wording given in the task) ────────────────────────────────────────────────────────────
+NOT_FOUND = {"en": "I can't find this in our data.", "ar": "لا أجد هذه المعلومة في بياناتنا."}
+NOT_SUPPORTED = {"en": "I can only answer questions about the data and results in this app.",
+                 "ar": "يمكنني الإجابة فقط عن البيانات والنتائج الموجودة في هذا التطبيق."}
+ADVICE = {"en": "I don't give buy or sell advice or predict prices. I can show you the volatility ranking.",
+          "ar": "لا أقدم نصائح بالشراء أو البيع ولا أتوقع الأسعار، ويمكنني عرض ترتيب الشركات حسب التذبذب."}
+UNAVAILABLE = {"en": "Dalil is unavailable right now. The rest of the dashboard still works.",
+               "ar": "دليل غير متاح حاليًا، وباقي لوحة المعلومات يعمل بشكل طبيعي."}
+
+STUDY = {"en": "Historical study, Aug 2021 to Jul 2022.", "ar": "دراسة تاريخية، من أغسطس 2021 إلى يوليو 2022."}
+UNSEEN_NOTE = {"en": "42 test days contain only about 2 independent 20-session windows, so treat these intervals as approximate.",
+               "ar": "تضم أيام الاختبار، وعددها 42 يومًا، نحو نافذتين مستقلتين فقط من 20 جلسة، لذا تُعامل هذه النطاقات على أنها تقريبية."}
+NO_EVIDENCE = {"en": "No evidence of improvement in this test period.", "ar": "لا يوجد دليل على تحسن في فترة الاختبار هذه."}
+SOME_EVIDENCE = {"en": "Some evidence of improvement in this test period.", "ar": "يوجد بعض الدليل على تحسن في فترة الاختبار هذه."}
+WHY_NOTE = {"en": "This explains why the model gave this rank, not why the real stock moved.",
+            "ar": "هذا يشرح سبب الترتيب الذي أعطاه النموذج، وليس سبب حركة السهم الفعلية."}
+OUTCOME_UNKNOWN = {"en": "The actual rank is not known yet: the 20 sessions after this day run past the end of the data.",
+                   "ar": "الترتيب الفعلي غير معروف بعد: الجلسات العشرين بعد هذا اليوم تتجاوز نهاية البيانات."}
+NOT_ADVICE = {"en": "This is not investment advice.", "ar": "هذا ليس نصيحة استثمارية."}
+NEWS_AS_STORED = {"en": "Headlines and excerpts are shown as stored, not summarised or translated.",
+                  "ar": "تظهر العناوين والمقتطفات كما خُزنت، دون تلخيص أو ترجمة."}
+PART_SKIPPED = {
+    "advice": {"en": "I left out the part that asks for buy or sell advice: I don't give advice.",
+               "ar": "لم أُجب عن الجزء الخاص بنصيحة الشراء أو البيع: لا أقدم نصائح."},
+    "price_prediction": {"en": "I left out the part that asks for a price prediction: I don't predict prices.",
+                         "ar": "لم أُجب عن الجزء الخاص بتوقع السعر: لا أتوقع الأسعار."},
+    "outside_app": {"en": "I left out the part about something outside this app's data.",
+                    "ar": "لم أُجب عن الجزء الخاص بأمر خارج بيانات هذا التطبيق."},
+    "code_or_changes": {"en": "I left out the part that asks to run code or change data: I can only read results.",
+                        "ar": "لم أُجب عن الجزء الخاص بتشغيل أكواد أو تغيير البيانات: يمكنني قراءة النتائج فقط."},
+}
+
+MODEL_LABEL = {
+    "price": ("Price", "السعر"), "sentiment": ("Price + sentiment", "السعر + نبرة الأخبار"),
+    "analysis": ("Price + news analysis", "السعر + تحليل الأخبار"), "newsOnly": ("News only", "الأخبار فقط"),
+}
+EARLY = {"sentiment", "analysis", "newsOnly"}
+GROUP = {"red": ("High", "مرتفع"), "yellow": ("Medium", "متوسط"), "green": ("Low", "منخفض")}
+FACTOR_AR = {
+    "usual": "التذبذب طويل المدى", "recent": "التذبذب قصير المدى (أسبوع)", "month": "التذبذب متوسط المدى (شهر)",
+    "trading": "نشاط التداول", "news": "نبرة الأخبار (Laya)", "events": "الأحداث الإخبارية (JAIS)",
+}
+FEATURE_AR = {
+    "range_60": "المدى اليومي بين أعلى وأدنى سعر، 60 جلسة", "vol_60": "التذبذب اليومي، 60 جلسة",
+    "vol_all_history": "التذبذب اليومي، كامل التاريخ", "vol_5": "التذبذب اليومي، 5 جلسات",
+    "range_5": "المدى اليومي بين أعلى وأدنى سعر، 5 جلسات", "vol_20": "التذبذب اليومي، 20 جلسة",
+    "vol_10": "التذبذب اليومي، 10 جلسات", "range_20": "المدى اليومي بين أعلى وأدنى سعر، 20 جلسة",
+    "downside_20": "تذبذب الهبوط، 20 جلسة", "largest_move_20": "أكبر حركة في يوم واحد، 20 جلسة",
+    "traded_value_20": "متوسط قيمة التداول اليومية، 20 جلسة", "net_sentiment": "صافي النبرة",
+    "negative_sentiment": "احتمال النبرة السلبية", "news_intensity": "عدد المقالات",
+    "sentiment_dispersion": "اختلاف النبرة بين المقالات", "sentiment_trend": "النبرة مقارنة بآخر 5 جلسات",
+    "sentiment_shock": "مفاجأة النبرة (20 جلسة)", "events_20": "الأحداث الإخبارية، 20 جلسة",
+    "pending_events_20": "الأحداث المعلقة، 20 جلسة", "risk_signals_20": "الأحداث السلبية القوية، 20 جلسة",
+    "event_tone_20": "نبرة الأحداث، 20 جلسة",
+}
+PERIOD = {"final_test": ("Unseen test", "الاختبار غير المرئي"), "development": ("Development", "فترة التطوير")}
+MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر",
+             "ديسمبر"]
+MINUS, DASH = "\u2212", "—"
+LRI, PDI, RLM = "\u2066", "\u2069", "\u200f"   # keep a number left-to-right inside Arabic text
+
+# Pages a source link may point to. Every link is built here from typed values, never from model text.
+PAGES = ("/", "/risk-ranking", "/risk-ranking/heatmap", "/explainability", "/model-comparison", "/companies",
+         "/companies/compare", "/news", "/data-universe", "/news-analysis", "/nlp-quality")
+DEFAULT_TOP = 5
+
+
+class Missing(Exception):
+    """A value a template needs is missing: show "not found", never a partial sentence."""
+
+
+# ── answer shape ──────────────────────────────────────────────────────────────────────────────────────────
+@dataclass
+class Source:
+    label: str
+    href: str
+
+
+@dataclass
+class Button:
+    label: str
+    action: dict
+
+
+@dataclass
+class Story:
+    """One stored article, shown exactly as stored."""
+
+    date: str
+    source: str
+    title: str
+    excerpt: str
+    url: str
+
+
+@dataclass
+class Answer:
+    status: str             # answer | not_found | refused | clarify | unavailable
+    language: str
+    intent: str
+    text: str               # the direct answer
+    understood: list[str] = field(default_factory=list)   # what Dalil understood (model, date, company), in words
+    points: list[str] = field(default_factory=list)       # short reasons
+    table: dict | None = None                             # {"head": [...], "rows": [[...]]}
+    stories: list[Story] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    sources: list[Source] = field(default_factory=list)
+    buttons: list[Button] = field(default_factory=list)   # follow-ups or clarification options
+    mascot: str = "idle"    # happy only for an answer with data
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Answer:
+        """An answer this code produced earlier (the saved cache), rebuilt with its typed parts."""
+        return cls(**{**d, "stories": [Story(**x) for x in d.get("stories", [])],
+                      "sources": [Source(**x) for x in d.get("sources", [])],
+                      "buttons": [Button(**x) for x in d.get("buttons", [])]})
+
+
+# ── formatting (mirrors dashboard/lib/format.ts) ──────────────────────────────────────────────────────────
+class Fmt:
+    """Formats typed values and remembers every string it produced, so the check can prove where each number came from."""
+
+    def __init__(self, lang: str):
+        self.lang = lang
+        self.values: set[str] = set()
+        self.safe: set[str] = set()   # fixed vocabulary (measure names, company names) that may contain digits
+
+    def _out(self, s: str, isolate: bool = True) -> str:
+        self.values.add(s)
+        return f"{LRI}{s}{PDI}" if self.lang == "ar" and isolate else s
+
+    def label(self, s: str) -> str:
+        self.safe.add(s)
+        return s
+
+    @staticmethod
+    def fixed(x: float, digits: int, signed: bool) -> str:
+        q = Decimal(abs(x)).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+        s = f"{q:,.{digits}f}"
+        zero = q == 0
+        if x < 0 and not zero:
+            return MINUS + s
+        return "+" + s if signed and not zero else s
+
+    def pct(self, x: float | None, digits: int = 1, signed: bool = False) -> str:
+        if x is None:
+            raise Missing("pct")
+        return self._out(self.fixed(x * 100, digits, signed) + "%")
+
+    def num(self, x: float | None, digits: int = 2, signed: bool = False) -> str:
+        if x is None:
+            raise Missing("num")
+        return self._out(self.fixed(x, digits, signed))
+
+    def int(self, x: float | None) -> str:
+        if x is None:
+            raise Missing("int")
+        return self._out(f"{round(x):,}")
+
+    def egp(self, x: float | None, digits: int = 2) -> str:
+        if x is None:
+            raise Missing("egp")
+        return self._out("EGP " + self.fixed(x, digits, False))
+
+    def pts(self, x: float | None, signed: bool = True) -> str:
+        """Score units x100, 1 decimal: "points" on the Explainability page."""
+        if x is None:
+            raise Missing("pts")
+        return self._out(self.fixed(x * 100, 1, signed))
+
+    def date(self, d: dt.date | None) -> str:
+        if d is None:
+            raise Missing("date")
+        month = (MONTHS_AR if self.lang == "ar" else MONTHS_EN)[d.month - 1]
+        out = self._out(f"{d.day} {month} {d.year}", isolate=False)  # Arabic dates read right to left
+        return out + RLM if self.lang == "ar" else out   # so punctuation after the date stays with the Arabic text
+
+    def measure(self, unit: str, v: float | None) -> str:
+        """A measure in its own unit, as on Explainability; a missing news value is a dash, never zero."""
+        if v is None:
+            return DASH
+        if unit == "egp":   # as on Explainability: EGP 43.6m / EGP 910k
+            big = v >= 1e6
+            return self._out("EGP " + self.fixed(v / (1e6 if big else 1e3), 1 if big else 0, False) + ("m" if big else "k"))
+        if unit == "count":
+            return self.int(v)
+        if unit == "num":
+            return self.num(v, 2, True)
+        return self.pct(v)
+
+
+def t(lang: str, en: str, ar: str) -> str:
+    return ar if lang == "ar" else en
+
+
+def tickers_ar(lang: str, tickers: list[str]) -> str:
+    """Tickers in an Arabic sentence: each one isolated left to right, joined with Arabic commas, in order."""
+    if lang != "ar":
+        return ", ".join(tickers)
+    return "، ".join(f"{LRI}{x}{PDI}" for x in tickers)
+
+
+def model_name(lang: str, key: str) -> str:
+    en, ar = MODEL_LABEL[key]
+    return t(lang, f"Model {KEY_TO_LETTER[key]} ({en})", f"النموذج {KEY_TO_LETTER[key]} ({ar})")
+
+
+def company_name(lang: str, companies: Companies, ticker: str) -> str:
+    ref = companies.refs.get(ticker)
+    if ref is None:
+        raise Missing(ticker)
+    name = (ref.name_ar or ref.name_en) if lang == "ar" else ref.name_en
+    return f"{ticker} · {name}" if name else ticker  # names hold no digits; checked by the number check
+
+
+def href(path: str, model: str | None = None, date: dt.date | None = None, company: str | None = None,
+         extra: dict | None = None, anchor: str = "") -> str:
+    if path not in PAGES and not (path.startswith("/companies/") and re.fullmatch(r"/companies/[A-Z]{3,5}", path)):
+        raise ValueError(f"unknown page {path}")
+    q: dict[str, str] = {}
+    if model and KEY_TO_PARAM.get(model):
+        q["model"] = KEY_TO_PARAM[model]
+    if date:
+        q["date"] = date.isoformat()
+    if company:
+        q["company"] = company
+    q.update(extra or {})
+    return path + (f"?{urlencode(q, safe=',')}" if q else "") + (f"#{anchor}" if anchor else "")
+
+
+def _understood(q: Query, f: Fmt, companies: Companies) -> list[str]:
+    lang, out = q.language, []
+    page = t(lang, " (from this page)", " (من هذه الصفحة)")
+    if q.model:
+        out.append(model_name(lang, q.model) + (page if "model" in q.from_context else ""))
+    if q.date_from and q.intent == "rank_change":
+        out.append(t(lang, "From ", "من ") + f.date(q.date_from) + t(lang, " to ", " إلى ") + f.date(q.date))
+    elif q.date:
+        out.append(f.date(q.date) + (page if "date" in q.from_context else ""))
+    for c in q.companies:
+        out.append(company_name(lang, companies, c.ticker) + (page if "company" in q.from_context else ""))
+    return out
+
+
+def _notes(q: Query, *extra: dict) -> list[str]:
+    lang = q.language
+    notes = [n[lang] for n in extra]
+    if q.model in EARLY:
+        notes.append(t(lang, f"Model {KEY_TO_LETTER[q.model]} is early research.",
+                       f"النموذج {KEY_TO_LETTER[q.model]} بحث أولي."))
+    if q.unsupported_part:
+        notes.append(PART_SKIPPED[q.unsupported_part][lang])
+    notes.append(STUDY[lang])
+    return notes
+
+
+def _act(q: Query, intent: str, **kw) -> dict:
+    a = q.action()
+    a.update({"intent": intent, "top_n": None, "term": None, "period": None, "date_from": None})
+    a.update(kw)
+    return a
+
+
+def _btn(lang: str, en: str, ar: str, action: dict) -> Button:
+    return Button(t(lang, en, ar), action)
+
+
+def _group(lang: str, light: str) -> str:
+    en, ar = GROUP[light]
+    return t(lang, en, ar)
+
+
+def _rank_of(lang: str, f: Fmt, rank: int, total: int) -> str:
+    return f.int(rank) + t(lang, " of ", " من ") + f.int(total)
+
+
+# ── one template per intent ───────────────────────────────────────────────────────────────────────────────
+def ranking(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
+    lang, n = q.language, min(q.top_n or DEFAULT_TOP, day.total)
+    rows = day.rows[:n]
+    if not rows:
+        raise Missing("rows")
+    head = [t(lang, "Rank", "الترتيب"), t(lang, "Company", "الشركة"), t(lang, "Group", "المجموعة"),
+            t(lang, "Daily volatility", "التذبذب اليومي")]
+    body = [[f.int(r.rank), company_name(lang, companies, r.ticker), _group(lang, r.light),
+             DASH if r.daily_volatility is None else "±" + f.pct(r.daily_volatility)] for r in rows]
+    text = t(lang, f"{model_name(lang, q.model)} top {f.int(n)} for expected volatility on {f.date(day.date)}: "
+                   f"{', '.join(r.ticker for r in rows)}.",
+             f"أعلى {f.int(n)} شركات في التذبذب المتوقع حسب {model_name(lang, q.model)} يوم {f.date(day.date)}: "
+             f"{tickers_ar(lang, [r.ticker for r in rows])}.")
+    points = [t(lang, "Rank 1 = the largest expected price swings over the next 20 sessions, in either direction.",
+                "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات العشرين التالية، صعودًا أو هبوطًا."),
+              t(lang, "Daily volatility: how much the price typically moved in a day over the last 20 sessions.",
+                "التذبذب اليومي: مقدار تحرك السعر المعتاد في اليوم خلال آخر 20 جلسة.")]
+    top = rows[0].ticker
+    return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, {"head": head, "rows": body},
+                  notes=_notes(q, NOT_ADVICE),
+                  sources=[Source(t(lang, "Risk ranking", "ترتيب المخاطر"), href("/risk-ranking", q.model, day.date))],
+                  buttons=[_btn(lang, f"Why is {top} first?", f"لماذا {top} في المركز الأول؟",
+                                _act(q, "why_rank", companies=[top])),
+                           _btn(lang, "Predicted vs actual", "المتوقع مقابل الفعلي", _act(q, "predicted_vs_actual",
+                                                                                          companies=[]))],
+                  mascot="happy")
+
+
+def company_rank(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
+    lang, ticker = q.language, q.companies[0].ticker
+    r = day.row(ticker)
+    text = t(lang, f"{model_name(lang, q.model)} ranked {ticker} {_rank_of(lang, f, r.rank, day.total)} for expected "
+                   f"volatility on {f.date(day.date)} ({_group(lang, r.light)} group).",
+             f"رتّب {model_name(lang, q.model)} شركة {ticker} في المركز {_rank_of(lang, f, r.rank, day.total)} في "
+             f"التذبذب المتوقع يوم {f.date(day.date)} (مجموعة {_group(lang, r.light)}).")
+    points = [t(lang, "Rank 1 = the largest expected price swings over the next 20 sessions.",
+                "الترتيب 1 = أكبر تقلبات سعرية متوقعة خلال الجلسات العشرين التالية.")]
+    if r.daily_volatility is not None:
+        points.append(t(lang, f"Daily volatility over the last 20 sessions: ±{f.pct(r.daily_volatility)}.",
+                        f"التذبذب اليومي خلال آخر 20 جلسة: ±{f.pct(r.daily_volatility)}."))
+    extra = [NOT_ADVICE]
+    if r.actual_rank is not None:
+        points.append(t(lang, f"20 sessions later its actual rank was {_rank_of(lang, f, r.actual_rank, day.total)}.",
+                        f"بعد 20 جلسة كان ترتيبها الفعلي {_rank_of(lang, f, r.actual_rank, day.total)}."))
+    else:
+        extra.insert(0, OUTCOME_UNKNOWN)
+    return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, notes=_notes(q, *extra),
+                  sources=[Source(t(lang, "Risk ranking", "ترتيب المخاطر"),
+                                  href("/risk-ranking", q.model, day.date, ticker))],
+                  buttons=[_btn(lang, f"Why is {ticker} ranked here?", f"لماذا هذا ترتيب {ticker}؟",
+                                _act(q, "why_rank")),
+                           _btn(lang, "Why did its rank change?", "لماذا تغيّر ترتيبها؟", _act(q, "rank_change"))],
+                  mascot="happy")
+
+
+def why_rank(q: Query, w: D.Why, f: Fmt, companies: Companies) -> Answer:
+    lang, ticker = q.language, w.ticker
+    side = t(lang, "above" if w.from_average >= 0 else "below", "أعلى من" if w.from_average >= 0 else "أقل من")
+    text = t(lang, f"{model_name(lang, q.model)} ranked {ticker} {_rank_of(lang, f, w.rank, w.total)} on "
+                   f"{f.date(w.date)}. Its volatility score is {f.pts(abs(w.from_average), False)} points {side} that "
+                   f"day's average company.",
+             f"رتّب {model_name(lang, q.model)} شركة {ticker} في المركز {_rank_of(lang, f, w.rank, w.total)} يوم "
+             f"{f.date(w.date)}. درجة التذبذب لديها {f.pts(abs(w.from_average), False)} نقطة {side} متوسط الشركات في "
+             f"ذلك اليوم.")
+    points = []
+    for g in [g for g in w.groups if abs(g.push) >= 0.0005][:3]:
+        label = g.label_en if lang == "en" else FACTOR_AR.get(g.id)
+        if label is None:
+            raise Missing(g.id)
+        f.label(label)
+        verb = t(lang, "raises" if g.push > 0 else "lowers", "يرفع" if g.push > 0 else "يخفض")
+        points.append(t(lang, f"{label} {verb} the score by {f.pts(abs(g.push), False)} points.",
+                        f"عامل «{label}» {verb} الدرجة بمقدار {f.pts(abs(g.push), False)} نقطة."))
+    head = [t(lang, "Measure", "المقياس"), ticker, t(lang, "Peer median", "وسيط الشركات"),
+            t(lang, "Effect (points)", "الأثر (نقاط)")]
+    rows = []
+    for p in w.features[:5]:
+        label = p.label_en if lang == "en" else FEATURE_AR.get(p.id)
+        if label is None:
+            raise Missing(p.id)
+        f.label(label)
+        rows.append([label, f.measure(p.unit, p.value), f.measure(p.unit, p.median), f.pts(p.push)])
+    if not points or not rows:
+        raise Missing("pushes")
+    return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, {"head": head, "rows": rows},
+                  notes=_notes(q, WHY_NOTE, {"en": "Points: 100 points is the full width of the volatility score scale.",
+                                             "ar": "النقاط: 100 نقطة هي العرض الكامل لمقياس درجة التذبذب."}),
+                  sources=[Source(t(lang, "Explainability: why here", "قابلية التفسير: لماذا هذا الترتيب"),
+                                  href("/explainability", q.model, w.date, ticker, anchor="why"))],
+                  buttons=[_btn(lang, "Why did its rank change?", "لماذا تغيّر ترتيبها؟", _act(q, "rank_change")),
+                           _btn(lang, f"{ticker} summary", f"ملخص {ticker}", _act(q, "company_summary"))],
+                  mascot="happy")
+
+
+def rank_change(q: Query, c: D.RankChange, f: Fmt, companies: Companies) -> Answer:
+    lang, ticker = q.language, c.ticker
+    moved = c.rank_from - c.rank_to
+    if moved == 0:
+        where = t(lang, "unchanged", "دون تغيير")
+    else:
+        where = t(lang, f"{'up' if moved > 0 else 'down'} {f.int(abs(moved))} place{'s' if abs(moved) != 1 else ''}",
+                  f"{'صعود' if moved > 0 else 'هبوط'} {f.int(abs(moved))} {'مركز' if abs(moved) == 1 else 'مراكز'}")
+    text = t(lang, f"{model_name(lang, q.model)} placed {ticker} {_rank_of(lang, f, c.rank_from, c.total)} on "
+                   f"{f.date(c.date_from)} and {_rank_of(lang, f, c.rank_to, c.total)} on {f.date(c.date_to)} ({where}).",
+             f"وضع {model_name(lang, q.model)} شركة {ticker} في المركز {_rank_of(lang, f, c.rank_from, c.total)} يوم "
+             f"{f.date(c.date_from)} وفي المركز {_rank_of(lang, f, c.rank_to, c.total)} يوم {f.date(c.date_to)} ({where}).")
+    points = []
+    if c.score_change:
+        up = c.score_change > 0
+        points.append(t(lang, f"Its score {'rose' if up else 'fell'} by {f.pts(abs(c.score_change), False)} points, "
+                              f"from {f.pts(c.score_from, False)} to {f.pts(c.score_to, False)}.",
+                        f"{'ارتفعت' if up else 'انخفضت'} درجتها بمقدار {f.pts(abs(c.score_change), False)} نقطة، من "
+                        f"{f.pts(c.score_from, False)} إلى {f.pts(c.score_to, False)}."))
+    else:
+        points.append(t(lang, "Its score did not change.", "لم تتغير درجتها."))
+    ups = sorted((p for p in c.parts if p.total > 0), key=lambda p: -p.total)[:2]
+    downs = sorted((p for p in c.parts if p.total < 0), key=lambda p: p.total)[:2]
+    for group, en, ar in ((ups, "Raised most by", "أكثر ما رفعها"), (downs, "Lowered most by", "أكثر ما خفضها")):
+        if group:
+            labels = []
+            for p in group:
+                label = p.label_en.lower() if lang == "en" else FEATURE_AR.get(p.feature)
+                if label is None:
+                    raise Missing(p.feature)
+                f.label(label)
+                labels.append(f"{label} ({f.pts(p.total)})")
+            points.append(t(lang, f"{en}: {' and '.join(labels)} points.", f"{ar}: {' و'.join(labels)} نقطة."))
+    if c.price_total is not None and c.news_total is not None:
+        points.append(t(lang, f"Price inputs add {f.pts(c.price_total)} points and news inputs {f.pts(c.news_total)} "
+                              "points to the change.",
+                        f"أضافت مدخلات السعر {f.pts(c.price_total)} نقطة ومدخلات الأخبار {f.pts(c.news_total)} نقطة "
+                        "إلى التغير."))
+    if c.refitted:
+        points.append(t(lang, f"The model was refitted between the two days; the new weights account for "
+                              f"{f.pts(c.weights_and_intercept)} points.",
+                        f"أُعيد تدريب النموذج بين اليومين؛ والأوزان الجديدة مسؤولة عن {f.pts(c.weights_and_intercept)} نقطة."))
+    if c.mainly == "others" and moved:
+        points.append(t(lang, f"The rank moved mainly because other companies' scores changed: with its new score "
+                              f"against their earlier scores it would have been {_rank_of(lang, f, c.counterfactual, c.total)}.",
+                        f"تحرك الترتيب أساسًا لأن درجات الشركات الأخرى تغيرت: بدرجتها الجديدة مقابل درجاتهم السابقة "
+                        f"كانت ستكون في المركز {_rank_of(lang, f, c.counterfactual, c.total)}."))
+    elif c.mainly == "own" and moved:
+        points.append(t(lang, "The rank moved mainly because of its own score change.",
+                        "تحرك الترتيب أساسًا بسبب تغير درجتها هي."))
+    extra = {"en": "These figures describe the model's arithmetic, not real-world causes.",
+             "ar": "تصف هذه الأرقام حسابات النموذج، وليس أسبابًا في الواقع."}
+    return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, notes=_notes(q, extra),
+                  sources=[Source(t(lang, "Explainability: rank change", "قابلية التفسير: تغير الترتيب"),
+                                  href("/explainability", q.model, c.date_to, ticker,
+                                       {"from": c.date_from.isoformat()}, "change"))],
+                  buttons=[_btn(lang, f"Why is {ticker} ranked here?", f"لماذا هذا ترتيب {ticker}؟",
+                                _act(q, "why_rank")),
+                           _btn(lang, f"{ticker} summary", f"ملخص {ticker}", _act(q, "company_summary"))],
+                  mascot="happy")
+
+
+def predicted_vs_actual(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
+    lang = q.language
+    src = [Source(t(lang, "Risk ranking", "ترتيب المخاطر"),
+                  href("/risk-ranking", q.model, day.date, q.companies[0].ticker if q.companies else None))]
+    buttons = [_btn(lang, "Show the ranking", "اعرض الترتيب", _act(q, "ranking", companies=[])),
+               _btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models", model=None, date=None,
+                                                                    companies=[]))]
+    if q.companies:
+        ticker = q.companies[0].ticker
+        r = day.row(ticker)
+        if r.actual_rank is None:
+            text = t(lang, f"{model_name(lang, q.model)} ranked {ticker} {_rank_of(lang, f, r.rank, day.total)} on "
+                           f"{f.date(day.date)}. The actual rank is not known yet.",
+                     f"رتّب {model_name(lang, q.model)} شركة {ticker} في المركز {_rank_of(lang, f, r.rank, day.total)} "
+                     f"يوم {f.date(day.date)}. الترتيب الفعلي غير معروف بعد.")
+            return Answer("answer", lang, q.intent, text, _understood(q, f, companies),
+                          notes=_notes(q, OUTCOME_UNKNOWN), sources=src, buttons=buttons)
+        off = abs(r.actual_rank - r.rank)
+        text = t(lang, f"{model_name(lang, q.model)} ranked {ticker} {_rank_of(lang, f, r.rank, day.total)} on "
+                       f"{f.date(day.date)}; 20 sessions later it was actually "
+                       f"{_rank_of(lang, f, r.actual_rank, day.total)} ({f.int(off)} place{'s' if off != 1 else ''} away).",
+                 f"رتّب {model_name(lang, q.model)} شركة {ticker} في المركز {_rank_of(lang, f, r.rank, day.total)} يوم "
+                 f"{f.date(day.date)}؛ وبعد 20 جلسة كان ترتيبها الفعلي {_rank_of(lang, f, r.actual_rank, day.total)} "
+                 f"(فرق {f.int(off)} {'مركز' if off == 1 else 'مراكز'}).")
+        points = []
+        if r.largest_fall is not None:
+            points.append(t(lang, f"Largest fall that followed: {f.pct(-r.largest_fall)}.",
+                            f"أكبر هبوط تلا ذلك: {f.pct(-r.largest_fall)}."))
+        return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points,
+                      notes=_notes(q, NOT_ADVICE), sources=src, buttons=buttons, mascot="happy")
+    if any(r.actual_rank is None for r in day.rows):
+        text = t(lang, f"The actual ranks for {f.date(day.date)} are not known yet.",
+                 f"الترتيب الفعلي ليوم {f.date(day.date)} غير معروف بعد.")
+        return Answer("answer", lang, q.intent, text, _understood(q, f, companies), notes=_notes(q, OUTCOME_UNKNOWN),
+                      sources=src, buttons=buttons)
+    model_top = [r.ticker for r in day.rows[:3]]
+    actual_top = [r.ticker for r in sorted(day.rows, key=lambda r: r.actual_rank)[:3]]
+    hits = len(set(model_top) & set(actual_top))
+    sep = t(lang, ", ", "، ")
+    if lang == "ar":   # each ticker isolated, so the list reads right to left in rank order
+        model_top, actual_top = [tickers_ar(lang, [x]) for x in model_top], [tickers_ar(lang, [x]) for x in actual_top]
+    text = t(lang, f"On {f.date(day.date)}, {model_name(lang, q.model)} put {sep.join(model_top)} in its top 3. "
+                   f"The 3 that actually moved most over the next 20 sessions were {sep.join(actual_top)}: "
+                   f"{f.int(hits)} of 3 match.",
+             f"يوم {f.date(day.date)} وضع {model_name(lang, q.model)} الشركات {sep.join(model_top)} في أعلى 3. "
+             f"والشركات الثلاث الأكثر تحركًا فعليًا خلال الجلسات العشرين التالية كانت {sep.join(actual_top)}: "
+             f"تطابق {f.int(hits)} من 3.")
+    head = [t(lang, "Company", "الشركة"), t(lang, "Model rank", "ترتيب النموذج"), t(lang, "Actual rank", "الترتيب الفعلي")]
+    rows = [[company_name(lang, companies, r.ticker), f.int(r.rank), f.int(r.actual_rank)] for r in day.rows[:5]]
+    return Answer("answer", lang, q.intent, text, _understood(q, f, companies), table={"head": head, "rows": rows},
+                  notes=_notes(q, NOT_ADVICE), sources=src, buttons=buttons, mascot="happy")
+
+
+def compare_companies(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
+    lang = q.language
+    rows = [day.row(c.ticker) for c in q.companies]
+    known = all(r.actual_rank is not None for r in rows)
+    head = [t(lang, "Company", "الشركة"), t(lang, "Rank", "الترتيب"), t(lang, "Group", "المجموعة"),
+            t(lang, "Daily volatility", "التذبذب اليومي")] + ([t(lang, "Actual rank", "الترتيب الفعلي")] if known else [])
+    body = [[company_name(lang, companies, r.ticker), _rank_of(lang, f, r.rank, day.total), _group(lang, r.light),
+             DASH if r.daily_volatility is None else "±" + f.pct(r.daily_volatility)]
+            + ([f.int(r.actual_rank)] if known else []) for r in rows]
+    first = min(rows, key=lambda r: r.rank)
+    text = t(lang, f"On {f.date(day.date)}, {model_name(lang, q.model)} expects {first.ticker} to move the most of "
+                   f"these {f.int(len(rows))} (rank {_rank_of(lang, f, first.rank, day.total)}).",
+             f"يوم {f.date(day.date)} يتوقع {model_name(lang, q.model)} أن تكون {first.ticker} الأكثر تحركًا بين هذه "
+             f"الشركات، وعددها {f.int(len(rows))}، إذ تحتل المركز {_rank_of(lang, f, first.rank, day.total)}.")
+    tickers = ",".join(r.ticker for r in rows)
+    return Answer("answer", lang, q.intent, text, _understood(q, f, companies), table={"head": head, "rows": body},
+                  notes=_notes(q, *([] if known else [OUTCOME_UNKNOWN]), NOT_ADVICE),
+                  sources=[Source(t(lang, "Compare companies", "مقارنة الشركات"),
+                                  href("/companies/compare", q.model, day.date, rows[0].ticker, {"companies": tickers}))],
+                  buttons=[_btn(lang, f"Why is {first.ticker} ranked here?", f"لماذا هذا ترتيب {first.ticker}؟",
+                                _act(q, "why_rank", companies=[first.ticker])),
+                           _btn(lang, "Show the full ranking", "اعرض الترتيب كاملًا", _act(q, "ranking", companies=[]))],
+                  mascot="happy")
+
+
+def compare_models(q: Query, unseen: D.ModelScores, dev: D.ModelScores, f: Fmt, companies: Companies) -> Answer:
+    lang = q.language
+    if any(unseen.ndcg3.get(k) is None for k in D.MODEL_KEYS) or unseen.baseline is None or unseen.random is None:
+        raise Missing("scores")
+    head = [t(lang, "Model", "النموذج"), "", ""]
+    head[1] = t(lang, "Unseen test (", "الاختبار غير المرئي (") + f.int(unseen.days) + t(lang, " days)", " يومًا)")
+    head[2] = t(lang, "Development (", "فترة التطوير (") + f.int(dev.days) + t(lang, " days)", " يومًا)")
+
+    def cell(v: float | None) -> str:
+        return DASH if v is None else f.num(v, 2)
+
+    rows = [[model_name(lang, k), cell(unseen.ndcg3[k]), cell(dev.ndcg3.get(k))] for k in D.MODEL_KEYS]
+    rows.append([t(lang, "Naive baseline", "خط الأساس البسيط"), cell(unseen.baseline), cell(dev.baseline)])
+    rows.append([t(lang, "Random order", "ترتيب عشوائي"), cell(unseen.random), cell(dev.random)])
+    best = max(D.MODEL_KEYS, key=lambda k: unseen.ndcg3[k])
+    text = t(lang, f"On the unseen test days, {model_name(lang, best)} has the highest top-3 score "
+                   f"({f.num(unseen.ndcg3[best], 2)}), against {f.num(unseen.baseline, 2)} for the naive baseline and "
+                   f"{f.num(unseen.random, 2)} for a random order.",
+             f"في أيام الاختبار غير المرئي، حقق {model_name(lang, best)} أعلى درجة لأعلى 3 "
+             f"({f.num(unseen.ndcg3[best], 2)})، مقابل {f.num(unseen.baseline, 2)} لخط الأساس البسيط و"
+             f"{f.num(unseen.random, 2)} للترتيب العشوائي.")
+    points = [t(lang, "Top-3 score (NDCG@3): 1.00 means the model's top 3 were exactly the 3 that moved most.",
+                "درجة أعلى 3 (NDCG@3): القيمة 1.00 تعني أن أعلى 3 لدى النموذج كانت بالضبط الثلاث الأكثر تحركًا."),
+              t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي.")]
+    f.values.update({"1.00", "3"})
+    return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows},
+                  notes=[UNSEEN_NOTE[lang], STUDY[lang]] + ([PART_SKIPPED[q.unsupported_part][lang]] if q.unsupported_part else []),
+                  sources=[Source(t(lang, "Model comparison", "مقارنة النماذج"), href("/model-comparison")),
+                           Source(t(lang, "Overview", "نظرة عامة"), href("/", anchor="does-news-help"))],
+                  buttons=[_btn(lang, "Does news help?", "هل تساعد الأخبار؟", _act(q, "news_help", model=None, date=None, companies=[])),
+                           _btn(lang, "What is the top-3 score?", "ما درجة أعلى 3؟",
+                                _act(q, "glossary", model=None, date=None, companies=[], term="ndcg3"))],
+                  mascot="happy")
+
+
+def news_help(q: Query, h: D.NewsHelp, f: Fmt, companies: Companies) -> Answer:
+    lang = q.language
+    verdict = (SOME_EVIDENCE if h.any_better else NO_EVIDENCE)[lang]
+    days = h.unseen[0].days
+    text = t(lang, f"{verdict} On the same {f.int(days)} unseen days, every news model scored lower than model A "
+                   "(prices only)." if not h.any_better else
+                   f"{verdict} At least one news model scored higher than model A on the same {f.int(days)} unseen days.",
+             f"{verdict} في أيام الاختبار غير المرئي نفسها ({f.int(days)} يومًا)، سجل كل نموذج أخبار درجة أقل من "
+             "النموذج A (السعر فقط)." if not h.any_better else
+             f"{verdict} سجل نموذج أخبار واحد على الأقل درجة أعلى من النموذج A في أيام الاختبار غير المرئي نفسها "
+             f"({f.int(days)} يومًا).")
+    head = [t(lang, "Model", "النموذج"), t(lang, "Difference from model A", "الفرق عن النموذج A"),
+            t(lang, "95% range", "نطاق 95%")]
+    rows = [[model_name(lang, d.model), f.num(d.mean, 3, True), f"[{f.num(d.low, 3, True)}, {f.num(d.high, 3, True)}]"]
+            for d in h.unseen]
+    points = [t(lang, "Each figure is a news model's top-3 score minus model A's; a range entirely below zero means a "
+                      "lower score than prices alone.",
+                "كل رقم هو درجة أعلى 3 لنموذج الأخبار مطروحًا منها درجة النموذج A؛ والنطاق الأقل من الصفر بالكامل "
+                "يعني درجة أقل من السعر وحده."),
+              t(lang, "Ranges: 20-day block bootstrap.", "النطاقات: إعادة معاينة بكتل من 20 يومًا.")]
+    f.values.update({"95%", "20", "3"})
+    return Answer("answer", lang, q.intent, text, [], points, {"head": head, "rows": rows},
+                  notes=[UNSEEN_NOTE[lang], t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي."),
+                         STUDY[lang]] + ([PART_SKIPPED[q.unsupported_part][lang]] if q.unsupported_part else []),
+                  sources=[Source(t(lang, "Overview: does news help?", "نظرة عامة: هل تساعد الأخبار؟"),
+                                  href("/", anchor="does-news-help")),
+                           Source(t(lang, "Model comparison", "مقارنة النماذج"), href("/model-comparison"))],
+                  buttons=[_btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models", model=None, date=None, companies=[])),
+                           _btn(lang, "What is the unseen test?", "ما الاختبار غير المرئي؟",
+                                _act(q, "glossary", model=None, date=None, companies=[], term="unseen_test"))],
+                  mascot="happy")
+
+
+def company_summary(q: Query, c: D.CompanyFacts, day: D.Day, f: Fmt, companies: Companies) -> Answer:
+    lang, ticker = q.language, c.ticker
+    r = day.row(ticker)
+    text = t(lang, f"{company_name(lang, companies, ticker)} ({c.industry}). {model_name(lang, q.model)} ranked it "
+                   f"{_rank_of(lang, f, r.rank, day.total)} for expected volatility on {f.date(day.date)} "
+                   f"({_group(lang, r.light)} group).",
+             f"{company_name(lang, companies, ticker)}. رتّبها {model_name(lang, q.model)} في المركز "
+             f"{_rank_of(lang, f, r.rank, day.total)} في التذبذب المتوقع يوم {f.date(day.date)} "
+             f"(مجموعة {_group(lang, r.light)}).")
+    points = []
+    if c.last_close is not None and c.last_date is not None:
+        points.append(t(lang, f"Last close: {f.egp(c.last_close)} on {f.date(c.last_date)}.",
+                        f"آخر سعر إغلاق: {f.egp(c.last_close)} يوم {f.date(c.last_date)}."))
+    if c.year_change is not None:
+        points.append(t(lang, f"Change over the study year: {f.pct(c.year_change, 1, True)} (adjusted).",
+                        f"التغير خلال سنة الدراسة: {f.pct(c.year_change, 1, True)} (معدّل)."))
+    if c.articles:
+        points.append(t(lang, f"News: {f.int(c.articles)} articles on {f.int(c.news_days)} days"
+                              + (f", {f.pct(c.negative_share, 0)} read as negative by Laya." if c.negative_share is not None else "."),
+                        f"الأخبار: {f.int(c.articles)} مقالًا في {f.int(c.news_days)} يومًا"
+                        + (f"، {f.pct(c.negative_share, 0)} منها سلبية حسب Laya." if c.negative_share is not None else ".")))
+    else:
+        points.append(t(lang, "No articles in the study year (not the same as neutral news).",
+                        "لا توجد مقالات في سنة الدراسة (وهذا لا يعني أن الأخبار محايدة)."))
+    if r.daily_volatility is not None:
+        points.append(t(lang, f"Daily volatility over the last 20 sessions: ±{f.pct(r.daily_volatility)}.",
+                        f"التذبذب اليومي خلال آخر 20 جلسة: ±{f.pct(r.daily_volatility)}."))
+    return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, notes=_notes(q, NOT_ADVICE),
+                  sources=[Source(t(lang, f"{ticker} company page", f"صفحة {ticker}"), href(f"/companies/{ticker}")),
+                           Source(t(lang, "Risk ranking", "ترتيب المخاطر"), href("/risk-ranking", q.model, day.date, ticker))],
+                  buttons=[_btn(lang, f"Why is {ticker} ranked here?", f"لماذا هذا ترتيب {ticker}؟", _act(q, "why_rank")),
+                           _btn(lang, f"News for {ticker}", f"أخبار {ticker}",
+                                _act(q, "news", model=None, date=None))],
+                  mascot="happy")
+
+
+def news(q: Query, n: D.NewsList, f: Fmt, companies: Companies) -> Answer:
+    lang = q.language
+    who = company_name(lang, companies, n.ticker) if n.ticker else None
+    if n.date_from and n.date_to and n.date_from != n.date_to:
+        when = t(lang, f" from {f.date(n.date_from)} to {f.date(n.date_to)}", f" من {f.date(n.date_from)} إلى {f.date(n.date_to)}")
+    elif n.date_to:
+        when = t(lang, f" on {f.date(n.date_to)}", f" يوم {f.date(n.date_to)}")
+    else:
+        when = t(lang, " in the study year", " في سنة الدراسة")
+    understood = ([who] if who else []) + ([when.strip()] if n.date_to else [])
+    extra = {"company": n.ticker} if n.ticker else {}
+    if n.date_from:
+        extra["from"] = n.date_from.isoformat()
+    if n.date_to:
+        extra["to"] = n.date_to.isoformat()
+    src = [Source(t(lang, "News", "الأخبار"), href("/news", extra=extra))]
+    if n.total == 0 or not n.items:
+        text = t(lang, f"No stored articles{' about ' + who if who else ''}{when}.",
+                 f"لا توجد مقالات مخزنة{' عن ' + who if who else ''}{when}.")
+        return Answer("answer", lang, q.intent, text, understood,
+                      notes=[t(lang, "No news is not the same as neutral news.", "غياب الأخبار لا يعني أنها محايدة."),
+                             STUDY[lang]], sources=src,
+                      buttons=[_btn(lang, "What data is available?", "ما البيانات المتاحة؟",
+                                    _act(q, "available_data", companies=[], date=None))])
+    text = t(lang, f"{f.int(n.total)} stored article{'s' if n.total != 1 else ''}{' about ' + who if who else ''}{when}. "
+                   f"The {f.int(len(n.items))} most recent:",
+             f"{f.int(n.total)} مقالًا مخزنًا{' عن ' + who if who else ''}{when}. أحدث {f.int(len(n.items))}:")
+    stories = [Story(f.date(i.date), i.source, i.title, i.excerpt, i.url) for i in n.items]
+    buttons = ([_btn(lang, f"{n.ticker} summary", f"ملخص {n.ticker}", _act(q, "company_summary"))] if n.ticker else
+               [_btn(lang, "What data is available?", "ما البيانات المتاحة؟", _act(q, "available_data", companies=[], date=None))])
+    buttons.append(_btn(lang, "Does news help?", "هل تساعد الأخبار؟", _act(q, "news_help", companies=[], date=None)))
+    return Answer("answer", lang, q.intent, text, understood, stories=stories,
+                  notes=[NEWS_AS_STORED[lang], STUDY[lang]] + ([PART_SKIPPED[q.unsupported_part][lang]] if q.unsupported_part else []),
+                  sources=src, buttons=buttons, mascot="happy")
+
+
+def available_data(q: Query, a: D.Available, f: Fmt, companies: Companies) -> Answer:
+    lang = q.language
+    text = t(lang, f"The study covers {f.int(a.companies)} companies from {f.date(a.study_start)} to "
+                   f"{f.date(a.study_end)}, with {f.int(a.prices)} daily prices and {f.int(a.articles)} articles.",
+             f"تغطي الدراسة {f.int(a.companies)} شركة من {f.date(a.study_start)} إلى {f.date(a.study_end)}، "
+             f"مع {f.int(a.prices)} سعرًا يوميًا و{f.int(a.articles)} مقالًا.")
+    head = [t(lang, "Model", "النموذج"), t(lang, "Prediction days", "أيام التنبؤ"), t(lang, "First", "الأول"),
+            t(lang, "Last", "الأخير")]
+    rows = [[model_name(lang, m.model), f.int(m.days), f.date(m.first), f.date(m.last)] for m in a.models]
+    return Answer("answer", lang, q.intent, text, [], [], {"head": head, "rows": rows},
+                  notes=[t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي."), STUDY[lang]],
+                  sources=[Source(t(lang, "Data universe", "نطاق البيانات"), href("/data-universe"))],
+                  buttons=[_btn(lang, "Latest ranking (model A)", "أحدث ترتيب (النموذج A)",
+                                {**_act(q, "ranking"), "model": "A", "date": a.models[0].last.isoformat(), "companies": []}),
+                           _btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models"))],
+                  mascot="happy")
+
+
+def glossary(q: Query, f: Fmt, latest: dt.date) -> Answer:
+    lang = q.language
+    if q.term not in TERMS:
+        raise Missing("term")
+    name_en, name_ar, mean_en, mean_ar, page = TERMS[q.term]
+    text = t(lang, f"{name_en}: {mean_en}", f"{name_ar}: {mean_ar}")
+    return Answer("answer", lang, q.intent, text, [t(lang, name_en, name_ar)], notes=[STUDY[lang]],
+                  sources=[Source(t(lang, "Where it is used", "أين يُستخدم"), href(page))],
+                  buttons=[_btn(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟", _act(q, "capabilities")),
+                           _btn(lang, "Latest ranking (model A)", "أحدث ترتيب (النموذج A)",
+                                {**_act(q, "ranking"), "model": "A", "date": latest.isoformat(), "companies": []})],
+                  mascot="happy")
+
+
+CAN_DO = [
+    ("Show the volatility ranking for a model and day", "عرض ترتيب التذبذب لنموذج ويوم"),
+    ("Give one company's rank and explain why the model ranked it there", "إعطاء ترتيب شركة وشرح سبب ترتيب النموذج لها"),
+    ("Explain why a rank changed between two days", "شرح سبب تغير الترتيب بين يومين"),
+    ("Compare predicted and actual ranks, companies, or models A to D and the naive baseline",
+     "مقارنة الترتيب المتوقع بالفعلي، أو مقارنة الشركات، أو النماذج من A إلى D وخط الأساس البسيط"),
+    ("Say whether news helped in this study", "توضيح ما إذا كانت الأخبار قد ساعدت في هذه الدراسة"),
+    ("List stored headlines for a company or period, and say what data the app holds",
+     "عرض العناوين المخزنة لشركة أو فترة، وتوضيح البيانات المتاحة في التطبيق"),
+    ("Explain a term used in the app", "شرح مصطلح مستخدم في التطبيق"),
+]
+
+
+def capabilities(q: Query, latest: dt.date) -> Answer:
+    lang = q.language
+    text = t(lang, "I answer only from this app's data and results, and every answer shows its source.",
+             "أجيب فقط من بيانات هذا التطبيق ونتائجه، وكل إجابة تعرض مصدرها.")
+    return Answer("answer", lang, q.intent, text, [], [t(lang, en, ar) for en, ar in CAN_DO],
+                  notes=[t(lang, "I don't give buy or sell advice, predict prices, search the web or change data.",
+                           "لا أقدم نصائح بالشراء أو البيع، ولا أتوقع الأسعار، ولا أبحث في الإنترنت، ولا أغير البيانات."),
+                         STUDY[lang]],
+                  sources=[Source(t(lang, "Overview", "نظرة عامة"), href("/"))],
+                  buttons=[_btn(lang, "Latest ranking (model A)", "أحدث ترتيب (النموذج A)",
+                                {**_act(q, "ranking"), "model": "A", "date": latest.isoformat(), "companies": []}),
+                           _btn(lang, "Does news help?", "هل تساعد الأخبار؟", _act(q, "news_help"))])
+
+
+def refusal(q: Query, latest: dt.date) -> Answer:
+    lang = q.language
+    msg = ADVICE if q.intent == "buy_sell_or_price_prediction" else NOT_SUPPORTED
+    return Answer("refused", lang, q.intent, msg[lang],
+                  buttons=[_btn(lang, "Latest ranking (model A)", "أحدث ترتيب (النموذج A)",
+                                {**_act(q, "ranking"), "model": "A", "date": latest.isoformat(), "companies": []}),
+                           _btn(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟", _act(q, "capabilities"))])
+
+
+def not_found(lang: str, intent: str, understood: list[str] | None = None) -> Answer:
+    return Answer("not_found", lang, intent, NOT_FOUND[lang], understood or [],
+                  buttons=[Button(t(lang, "What data is available?", "ما البيانات المتاحة؟"),
+                                  {"intent": "available_data", "language": lang}),
+                           Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"),
+                                  {"intent": "capabilities", "language": lang})])
+
+
+def unavailable(lang: str, buttons: list[Button] | None = None) -> Answer:
+    return Answer("unavailable", lang, "none", UNAVAILABLE[lang], buttons=buttons or [], mascot="error")
+
+
+def fallback_buttons(lang: str, model: str, day: dt.date) -> list[Button]:
+    """Questions that work without Gemini (structured actions), offered with the "unavailable" message."""
+    when = Fmt(lang).date(day)
+    return [
+        Button(t(lang, f"Model {model}: top 5 on {when}", f"النموذج {model}: أعلى 5 شركات يوم {when}"),
+               {"intent": "ranking", "language": lang, "model": model, "date": day.isoformat(), "top_n": 5}),
+        Button(t(lang, "Compare the models", "قارن بين النماذج"), {"intent": "compare_models", "language": lang}),
+        Button(t(lang, "Does news help?", "هل تساعد الأخبار؟"), {"intent": "news_help", "language": lang}),
+        Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"), {"intent": "capabilities", "language": lang}),
+    ]
+
+
+# ── clarifying questions ──────────────────────────────────────────────────────────────────────────────────
+def clarify(c: Clarify, f: Fmt, study: tuple[dt.date, dt.date]) -> Answer:
+    lang = c.language
+    buttons = [Button(o.label_ar if lang == "ar" else o.label_en, {**o.action, "language": lang}) for o in c.options]
+    if c.reason in ("date", "date_unavailable"):   # date labels in the answer language, through the formatter
+        for i, b in enumerate(buttons):
+            key = "date_from" if c.asked_date is not None and b.action.get("date_from") and \
+                b.action.get("date") != c.asked_date.isoformat() else "date"
+            day = dt.date.fromisoformat(b.action[key])
+            if c.reason == "date":
+                b.label = (t(lang, "Latest day (", "آخر يوم (") if i == 0 else t(lang, "First day (", "أول يوم (")) \
+                    + f.date(day) + ")"
+            else:
+                b.label = f.date(day)
+    if c.reason == "intent":
+        text = t(lang, "I'm not sure what you are asking. Here are questions I can answer:",
+                 "لست متأكدًا مما تسأل عنه. هذه أسئلة يمكنني الإجابة عنها:")
+        buttons = [Button(t(lang, "What can Dalil do?", "ماذا يستطيع دليل أن يفعل؟"), {"intent": "capabilities", "language": lang}),
+                   Button(t(lang, "Compare the models", "قارن النماذج"), {"intent": "compare_models", "language": lang}),
+                   Button(t(lang, "Does news help?", "هل تساعد الأخبار؟"), {"intent": "news_help", "language": lang}),
+                   Button(t(lang, "What data is available?", "ما البيانات المتاحة؟"), {"intent": "available_data", "language": lang})]
+    elif c.reason == "model":
+        text = t(lang, "Which model do you mean?", "أي نموذج تقصد؟")
+        for b, k in zip(buttons, ("price", "sentiment", "analysis", "newsOnly")):
+            b.label = model_name(lang, k)
+    elif c.reason == "date":
+        text = t(lang, f"Which day for {model_name(lang, c.model)}?", f"أي يوم تقصد بالنسبة إلى {model_name(lang, c.model)}؟")
+    elif c.reason == "date_unavailable" and c.model:
+        text = t(lang, f"{model_name(lang, c.model)} has no ranking for {f.date(c.asked_date)}. Nearest prediction days:",
+                 f"لا يوجد ترتيب من {model_name(lang, c.model)} يوم {f.date(c.asked_date)}. أقرب أيام التنبؤ:")
+    elif c.reason == "date_unavailable":
+        text = t(lang, f"{f.date(c.asked_date)} is outside the study period ({f.date(study[0])} to {f.date(study[1])}).",
+                 f"يوم {f.date(c.asked_date)} خارج فترة الدراسة (من {f.date(study[0])} إلى {f.date(study[1])}).")
+    elif c.reason == "company":
+        text = t(lang, "Which company do you mean?", "أي شركة تقصد؟")
+    elif c.reason == "term":
+        text = t(lang, "Which term do you mean?", "أي مصطلح تقصد؟")
+    elif c.reason == "company_unknown":
+        text = NOT_FOUND[lang] + " " + t(lang, "The study covers 15 companies; pick one on the Companies page.",
+                                         "تغطي الدراسة 15 شركة؛ اختر واحدة من صفحة الشركات.")
+        return Answer("not_found", lang, "clarification_needed", text,
+                      sources=[Source(t(lang, "Companies", "الشركات"), href("/companies"))])
+    elif c.reason == "companies_count":
+        text = t(lang, "Pick another company to compare (2 or 3 in total):", "اختر شركة أخرى للمقارنة (2 أو 3 إجمالًا):")
+    elif c.reason == "no_earlier":
+        text = t(lang, f"{f.date(c.asked_date)} is the first prediction day of {model_name(lang, c.model)}, so there is "
+                       "no earlier day to compare with.",
+                 f"يوم {f.date(c.asked_date)} هو أول يوم تنبؤ في {model_name(lang, c.model)}، فلا يوجد يوم سابق للمقارنة.")
+    else:
+        raise Missing(c.reason)
+    return Answer("clarify", lang, "clarification_needed", text, buttons=buttons)
+
+
+# ── the check before anything is shown ────────────────────────────────────────────────────────────────────
+NUMBER = re.compile(r"[−+±]?\d+(?:,\d{3})*(?:\.\d+)?%?")
+FIXED_TEXT = (list(NOT_FOUND.values()) + list(NOT_SUPPORTED.values()) + list(ADVICE.values()) + list(STUDY.values())
+              + list(UNSEEN_NOTE.values()) + list(OUTCOME_UNKNOWN.values()) + [s for en, ar in CAN_DO for s in (en, ar)])
+CONSTANT_NUMBERS = {"1", "2", "3", "5", "15", "20", "42", "100", "2021", "2022", "95%"}
+
+
+class CheckFailed(Exception):
+    pass
+
+
+# ── related questions (shown after an answer, like suggested follow-ups in a chat) ──────────────────────────
+MAX_FOLLOW_UPS = 4
+
+
+def _related(q: Query) -> list[Button]:
+    """Next questions people tend to ask after this one. Each is a structured action answered from our data
+    (no Gemini request); labels hold tickers and words only, never a number."""
+    lang = q.language
+    x = q.companies[0].ticker if q.companies else None
+    study = {"model": None, "date": None, "companies": []}   # model-free questions about the whole study
+
+    def co(intent: str, en: str, ar: str) -> Button:
+        return _btn(lang, en, ar, _act(q, intent, companies=[x]))
+
+    def term(key: str, en: str, ar: str) -> Button:
+        return _btn(lang, en, ar, _act(q, "glossary", term=key, **study))
+
+    models = _btn(lang, "Compare the models", "قارن النماذج", _act(q, "compare_models", **study))
+    news_help = _btn(lang, "Does news help?", "هل تساعد الأخبار؟", _act(q, "news_help", **study))
+    vs_actual = _btn(lang, "Predicted vs what happened", "المتوقع مقابل ما حدث",
+                     _act(q, "predicted_vs_actual", companies=[]))
+    if x:
+        per_company = {
+            "company_rank": [co("rank_change", f"Why did {x}'s rank change?", f"لماذا تغيّر ترتيب {x}؟"),
+                             co("company_summary", f"{x} summary", f"ملخص {x}"),
+                             co("news", f"News for {x}", f"أخبار {x}")],
+            "why_rank": [co("predicted_vs_actual", f"Predicted vs actual for {x}", f"المتوقع مقابل الفعلي لـ {x}"),
+                         co("news", f"News for {x}", f"أخبار {x}"),
+                         co("company_summary", f"{x} summary", f"ملخص {x}")],
+            "rank_change": [co("why_rank", f"Why is {x} ranked here?", f"لماذا هذا ترتيب {x}؟"),
+                            co("news", f"News for {x}", f"أخبار {x}"),
+                            co("predicted_vs_actual", f"Predicted vs actual for {x}", f"المتوقع مقابل الفعلي لـ {x}")],
+            "company_summary": [co("rank_change", f"Why did {x}'s rank change?", f"لماذا تغيّر ترتيب {x}؟"),
+                                co("news", f"News for {x}", f"أخبار {x}"),
+                                co("predicted_vs_actual", f"Predicted vs actual for {x}", f"المتوقع مقابل الفعلي لـ {x}")],
+            "news": [co("why_rank", f"Why is {x} ranked here?", f"لماذا هذا ترتيب {x}؟"), news_help],
+            "predicted_vs_actual": [co("why_rank", f"Why is {x} ranked here?", f"لماذا هذا ترتيب {x}؟"),
+                                    co("rank_change", f"Why did {x}'s rank change?", f"لماذا تغيّر ترتيب {x}؟")],
+        }
+        if q.intent in per_company:
+            return per_company[q.intent]
+    return {
+        "ranking": [vs_actual, models, news_help],
+        "predicted_vs_actual": [models, news_help],
+        "compare_companies": [vs_actual, models],
+        "compare_models": [term("ndcg3", "What is the top-3 score?", "ما درجة ترتيب أول ثلاث شركات؟"),
+                           term("unseen_test", "What is the unseen test?", "ما فترة الاختبار غير المرئية؟")],
+        "news_help": [term("unseen_test", "What is the unseen test?", "ما فترة الاختبار غير المرئية؟"),
+                      term("net_tone", "What is net tone?", "ما صافي النبرة؟")],
+        "news": [news_help],
+        "available_data": [models, news_help],
+        "glossary": [models, news_help],
+    }.get(q.intent, [])
+
+
+def with_related(a: Answer, q: Query) -> Answer:
+    """Adds related questions after the template's own follow-ups: no duplicates, none that repeats this question."""
+    if a.status != "answer":
+        return a
+    def key(action: dict) -> tuple:
+        return action.get("intent"), tuple(action.get("companies") or ()), action.get("term")
+
+    seen = {key(q.action()), *(key(b.action) for b in a.buttons)}
+    labels = {b.label for b in a.buttons}
+    for b in _related(q):
+        if len(a.buttons) >= MAX_FOLLOW_UPS:
+            break
+        if key(b.action) in seen or b.label in labels:
+            continue
+        a.buttons.append(b)
+        seen.add(key(b.action))
+        labels.add(b.label)
+    return a
+
+
+def check(a: Answer, f: Fmt, allowed_text: tuple[str, ...] = ()) -> Answer:
+    """Every number shown must come from a formatter (or be a fixed constant of a fixed sentence); every link is ours."""
+    for s in a.sources:
+        path = s.href.split("?")[0].split("#")[0]
+        if not (path in PAGES or re.fullmatch(r"/companies/[A-Z]{3,5}", path)):
+            raise CheckFailed(f"source {s.href}")
+    for st in a.stories:
+        if not st.url.startswith(("https://", "http://")):
+            raise CheckFailed("story url")
+    shown = [a.text, *a.points, *a.notes, *a.understood, *(b.label for b in a.buttons)]
+    if a.table:
+        shown += [*a.table["head"], *(c for row in a.table["rows"] for c in row)]
+    known = {tok.lstrip("±+−") for v in f.values for tok in NUMBER.findall(v)}
+    fixed = {tok.lstrip("±+−") for x in allowed_text for tok in NUMBER.findall(x)}
+    for text in shown:
+        plain = text.replace(LRI, "").replace(PDI, "").replace(RLM, "")
+        for safe in sorted(f.safe, key=len, reverse=True):
+            plain = plain.replace(safe, " ")
+        for token in NUMBER.findall(plain):
+            bare = token.lstrip("±+−")
+            if bare not in known and bare not in fixed and bare not in CONSTANT_NUMBERS:
+                raise CheckFailed(f"unsourced number {token!r}")
+    return a

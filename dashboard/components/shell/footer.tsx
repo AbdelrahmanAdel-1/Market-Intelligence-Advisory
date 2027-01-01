@@ -33,7 +33,7 @@ export function Footer({ standalone = false }: { standalone?: boolean }) {
   return (
     // Sticky to the bottom of the window on large screens: always visible, and still in the normal flow,
     // so it never hides the end of the page. On phones and tablets it scrolls with the page to save space.
-    <footer className="z-20 lg:sticky lg:bottom-0 flex min-h-12 flex-wrap items-center gap-x-6 gap-y-2 border-t border-border bg-background/90 px-4 py-2.5 text-[12px] text-muted-foreground backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-6">
+    <footer className="z-20 lg:sticky lg:bottom-0 flex min-h-12 flex-wrap items-center gap-x-6 gap-y-2 border-t border-border bg-background/90 px-4 pt-2.5 pb-2.5 text-[12px] text-muted-foreground backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-6 lg:pr-24">
       <p>
         <span className="hidden sm:inline">Market Intelligence &amp; Advisory, a graduation project by the </span>
         <span className="sm:hidden">By the </span>
