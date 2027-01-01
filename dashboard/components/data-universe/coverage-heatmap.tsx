@@ -86,7 +86,7 @@ export function CoverageHeatmap({ coverage, poc, linkable }: { coverage: NewsCov
                 {months.map((m, i) => (
                   <span key={m} className="relative text-[11px] whitespace-nowrap text-subtle">
                     {(i === 0 || m.endsWith("-01")) && monthShort(m)}
-                    {m === pocFrom && <span className="absolute top-3.5 left-0 font-medium text-link">POC year</span>}
+                    {m === pocFrom && <span className="absolute top-3.5 left-0 font-medium text-link">Study year</span>}
                   </span>
                 ))}
               </div>
@@ -98,7 +98,7 @@ export function CoverageHeatmap({ coverage, poc, linkable }: { coverage: NewsCov
           <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full pb-2" style={{ left: hover.x, top: hover.y }}>
             <TooltipCard title={`${hovered.ticker}, ${month(months[hover.c])}`}>
               <TooltipRow label="Articles" value={int(hovered.counts[hover.c])} strong />
-              {inPoc(months[hover.c]) && <div className="mt-1 text-muted-foreground">In the POC study year</div>}
+              {inPoc(months[hover.c]) && <div className="mt-1 text-muted-foreground">In the study year</div>}
             </TooltipCard>
           </div>
         )}

@@ -85,7 +85,7 @@ export function CompanyCard({ c, query = "" }: { c: PocCompany; query?: string }
             <span className="num text-text-2">{int(c.articles)}</span> articles · <span className="num text-text-2">{pct(c.negativeShare, 0)}</span> negative
           </span>
         ) : (
-          <span>No articles in the POC year</span>
+          <span>No articles in the study year</span>
         )}
       </div>
     </Link>

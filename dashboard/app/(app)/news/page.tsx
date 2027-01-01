@@ -24,7 +24,7 @@ const TONE_LABEL: Record<string, string> = { positive: "Positive", neutral: "Neu
 
 const HEADER: Provenance = {
   kind: "real",
-  note: "Real: the 1,803 Direct POC articles about the 15 companies (Aug 2021 – Jul 2022), Laya's sentiment for each and the guardrail result of each.",
+  note: "Real: the 1,803 articles about the 15 companies (Aug 2021 – Jul 2022), the news tone of each and the quality-check result of each.",
   sources: ["Amwal Al Ghad", "Al Mal", "Laya output", "Evaluation Layer v1.3"],
 };
 
@@ -33,7 +33,7 @@ export default function NewsPage({ searchParams }: { searchParams: Promise<Searc
     <>
       <PageHeader
         title="Articles"
-        description="Every article the POC uses: the 15 companies, one year, with Laya's sentiment and the guardrail check. Titles and short excerpts only, with a link to the source."
+        description="Every article this prototype uses: the 15 companies, one year, with each article's news tone and quality-check result. Titles and short excerpts only, with a link to the source."
         provenance={HEADER}
       />
       <Suspense fallback={<PanelSkeleton height={600} />}>
@@ -84,7 +84,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const chips = [
     values.q && { label: `“${values.q}”`, href: drop("q") },
     values.company && { label: `${values.company} · ${names[values.company] ?? ""}`, href: drop("company") },
-    values.sentiment && { label: `Laya: ${TONE_LABEL[values.sentiment]}`, href: drop("sentiment") },
+    values.sentiment && { label: `Tone: ${TONE_LABEL[values.sentiment]}`, href: drop("sentiment") },
     values.source && { label: values.source, href: drop("source") },
     values.from && { label: `From ${date(values.from)}`, href: drop("from") },
     values.to && { label: `To ${date(values.to)}`, href: drop("to") },
@@ -111,7 +111,7 @@ async function News({ searchParams }: { searchParams: Promise<SearchParams> }) {
       <Panel
         id="feed"
         title={`${int(feed.total)} ${feed.total === 1 ? "article" : "articles"}`}
-        description={`Newest first.${allPass ? " Every article passed the guardrails." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`}
+        description={`Newest first.${allPass ? " Every article passed the quality checks." : feed.facets.held ? ` ${int(feed.facets.held)} held for review; each shows why.` : ""}`}
         provenance={result.provenance}
         footnote={
           pages > 1 ? (

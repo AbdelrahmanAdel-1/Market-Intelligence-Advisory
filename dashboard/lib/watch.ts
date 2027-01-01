@@ -70,8 +70,8 @@ export const riskierBy = (r: Pick<WatchRow, "rank" | "rankPrev">) => (r.rank != 
 export const KIND_TEXT: Record<AlertKind, { label: string; hint: string }> = {
   "high-risk": { label: "Enters the high volatility group", hint: `The company moves into the ${HIGH_RISK_PLACES} places expected to swing the most.` },
   "rank-move": { label: "Volatility rank jumps", hint: "The volatility rank changes by at least this many places from one session to the next." },
-  "negative-news": { label: "Negative news", hint: "Laya's net tone for the session (positive minus negative, from −1 to +1) is at or below minus this value." },
-  "new-article": { label: "New article", hint: "At least one article about the company passed the guardrails that session." },
+  "negative-news": { label: "Negative news", hint: "The net news tone that trading day (positive minus negative, from −1 to +1) is at or below minus this value." },
+  "new-article": { label: "New article", hint: "At least one article about the company passed the quality checks that trading day." },
 };
 
 export function sentence(rule: AlertRule): string {

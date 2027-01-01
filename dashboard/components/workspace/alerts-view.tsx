@@ -83,7 +83,7 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-2.5 text-dense">
                   {h.length === 0 ? (
-                    <span className="text-muted-foreground">Would not have fired during the POC year.</span>
+                    <span className="text-muted-foreground">Would not have fired during the study year.</span>
                   ) : (
                     <>
                       <span className="text-muted-foreground">
@@ -105,7 +105,7 @@ export function AlertsView({ daily, model }: { daily: PocDaily; model: ModelKey 
       <aside className="col-span-12 grid content-start gap-4 main-xl:col-span-4">
         <NewRule lists={lists} onCreate={(r) => setRules([...rules, r])} />
         <p className="text-caption text-muted-foreground">
-          Rules are stored in this browser only. The app replays them on the POC year; it does not watch the market live or send emails.
+          Rules are stored in this browser only. The app replays them on the study year; it does not watch the market live or send emails.
         </p>
       </aside>
     </div>

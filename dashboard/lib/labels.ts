@@ -15,4 +15,4 @@ export const EVENT_LABEL: Record<EventType, string> = {
   other: "Other",
 };
 
-export const STRATEGY_LABEL = { egx30: "EGX30", quant: "Quant-only", news: "Quant+NLP" } as const;
+export const STRATEGY_LABEL = { egx30: "EGX30", quant: "Quant-only", news: "Price + news" } as const;

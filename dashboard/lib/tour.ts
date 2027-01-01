@@ -50,7 +50,7 @@ export const TOUR: TourStep[] = [
     path: "/",
     target: "[data-tour=compare]",
     title: "Compare the four models",
-    text: "Models A to D, the naive baseline and random ordering, all scored on the same 42 unseen days.",
+    text: "Models A to D, the simple rule and a random order, all scored on the same 42 unseen days.",
   },
   {
     path: "/",

@@ -29,13 +29,13 @@ TERMS: dict[str, tuple[str, str, str, str, str]] = {
         "عدد المراكز بين الترتيب المتوقع والترتيب الفعلي.",
         "/risk-ranking/heatmap"),
     "ndcg3": (
-        "Top-3 ranking score (NDCG@3)", "درجة ترتيب أول ثلاث شركات (NDCG@3)",
+        "Top-3 ranking score", "درجة ترتيب أول ثلاث شركات",
         "How well the 3 companies ranked most volatile match the 3 that really moved most, in the right order. 1.00 is perfect; random order scores about 0.35.",
         "مدى تطابق الشركات الثلاث الأعلى ترتيبًا في التذبذب مع الشركات الثلاث التي تحركت فعلًا أكثر، وبالترتيب الصحيح. القيمة 1.00 مثالية، والترتيب العشوائي يحقق نحو 0.35.",
         "/model-comparison"),
     "naive_baseline": (
-        "Naive baseline", "خط الأساس البسيط",
-        "A reference, not a model: it ranks the companies by their volatility over the last 20 sessions. A model is only useful if it beats it.",
+        "Simple rule (recent volatility)", "القاعدة البسيطة (التذبذب الأخير)",
+        "A reference, not a model: it ranks the companies by their volatility over the last 20 trading days. A model is only useful if it beats it.",
         "مرجع وليس نموذجًا: يرتب الشركات حسب تذبذبها خلال الجلسات العشرين الأخيرة. ولا يكون النموذج مفيدًا إلا إذا تفوق عليه.",
         "/model-comparison"),
     "random_order": (
@@ -54,7 +54,7 @@ TERMS: dict[str, tuple[str, str, str, str, str]] = {
         "من 27 أكتوبر 2021 إلى 16 مارس 2022، أي 99 يوم تنبؤ استُخدمت أثناء بناء النماذج.",
         "/model-comparison"),
     "walk_forward": (
-        "Walk-forward", "التقييم المتدرج",
+        "Trained only on the past", "يتدرّب على الماضي فقط",
         "Each model is refitted only on data before the day it ranks, with a gap so no future price leaks in.",
         "يُعاد ضبط كل نموذج على البيانات السابقة لليوم الذي يرتبه فقط، مع فاصل زمني حتى لا تتسرب أي أسعار مستقبلية.",
         "/model-comparison"),
@@ -79,28 +79,28 @@ TERMS: dict[str, tuple[str, str, str, str, str]] = {
         "النماذج B وC وD تستخدم مدخلات الأخبار وهي بحث مبكر: اختُبرت على فترة واحدة فقط.",
         "/model-comparison"),
     "laya_sentiment": (
-        "Laya sentiment", "مشاعر Laya",
-        "Laya reads each Arabic article and gives the probability that it is positive, neutral or negative.",
-        "يقرأ Laya كل مقال عربي ويعطي احتمال أن يكون إيجابيًا أو محايدًا أو سلبيًا.",
+        "News tone", "نبرة الأخبار",
+        "An AI model reads each Arabic article and gives the probability that it sounds positive, neutral or negative. AI can make mistakes.",
+        "يقرأ نموذج ذكاء اصطناعي كل مقال عربي ويعطي احتمال أن تكون نبرته إيجابية أو محايدة أو سلبية. قد يخطئ الذكاء الاصطناعي.",
         "/news-analysis"),
     "net_tone": (
         "Net tone", "صافي النبرة",
-        "Laya's positive probability minus its negative probability, from -1 to +1. A dash means no news, not neutral.",
-        "احتمال الإيجابية لدى Laya ناقص احتمال السلبية، من -1 إلى +1. الشرطة تعني عدم وجود أخبار، لا الحياد.",
+        "The positive probability minus the negative probability, from -1 to +1. A dash means no news, not neutral.",
+        "احتمال الإيجابية ناقص احتمال السلبية، من -1 إلى +1. الشرطة تعني عدم وجود أخبار، لا الحياد.",
         "/news-analysis"),
     "jais_events": (
-        "News events (JAIS)", "أحداث الأخبار (JAIS)",
-        "Events the JAIS language model found in articles that passed the quality checks, such as an announced deal.",
-        "أحداث وجدها نموذج اللغة JAIS في المقالات التي اجتازت فحوص الجودة، مثل صفقة معلنة.",
+        "News events", "أحداث الأخبار",
+        "Business events an AI language model found in articles that passed the quality checks, such as an announced deal.",
+        "أحداث أعمال وجدها نموذج لغوي للذكاء الاصطناعي في المقالات التي اجتازت فحوص الجودة، مثل صفقة معلنة.",
         "/news-analysis"),
     "guardrails": (
-        "Quality checks (guardrails)", "فحوص الجودة",
-        "Eight checks on every article's sentiment and events. Pass records feed the models; Review records are held and never used.",
-        "ثمانية فحوص على مشاعر كل مقال وأحداثه. السجلات المقبولة تغذي النماذج، وسجلات المراجعة تُحجز ولا تُستخدم.",
+        "Quality checks", "فحوص الجودة",
+        "Eight automatic checks on every article's news tone and events. Approved articles feed the models; articles that need review are held and never used.",
+        "ثمانية فحوص تلقائية على نبرة كل مقال وأحداثه. السجلات المقبولة تغذي النماذج، وسجلات المراجعة تُحجز ولا تُستخدم.",
         "/nlp-quality"),
     "models": (
         "Models A, B, C and D", "النماذج A وB وC وD",
-        "A: price; B: price + sentiment; C: price + news analysis; D: news only. B, C and D are early research.",
-        "A: السعر؛ B: السعر + المشاعر؛ C: السعر + تحليل الأخبار؛ D: الأخبار فقط. النماذج B وC وD بحث مبكر.",
+        "A: price; B: price + news tone; C: price + news events; D: news only. B, C and D are early research.",
+        "A: السعر؛ B: السعر + نبرة الأخبار؛ C: السعر + أحداث الأخبار؛ D: الأخبار فقط. النماذج B وC وD بحث مبكر.",
         "/model-comparison"),
 }

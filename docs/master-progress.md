@@ -23,6 +23,16 @@ Reread both files after any interruption and continue from the first unchecked s
       file). Test now points the config at another output_dir instead of renaming; 25/25 passes (was 24/25).
 
 ## Part 1: plain language
+- [x] 1.1 docs/glossary.md: one app name per idea (EN/AR) with the technical name kept for traceability
+- [x] 1.2 page text rewritten: Laya/JAIS/LLM/POC/naive baseline/guardrails/NLP/walk-forward replaced by news tone, news
+  events, AI, study year, simple rule, quality checks, trained only on the past; model B "Price + news tone", C "Price + news events"
+- [x] 1.3 API provenance notes rewritten (text only, no values); saved research labels (guardrail notes, reasons, jump-rate
+  conditions) reworded at display time by lib/plain.ts in the data adapter; stored data untouched; the Data page reads raw
+- [x] 1.4 technical names kept in provenance "Sources" ([data-technical]), collapsed "Show the run details" on Quality
+  checks, and the Data page
+- [x] 1.5 Dalil: model names, glossary, factor names plain; old names still understood (laya, jais, naive baseline, walk forward)
+- [x] 1.6 tests: e2e/plain-language.spec.ts (18 pages x 3 models, text + aria-label/title/alt), tests/assistant/test_plain_language.py
+- [x] 1.7 checks: pytest 1,588 passed / 3 skipped; ruff, tsc, eslint clean; Playwright 85/85 (after two wording assertions moved to the new names)
 ## Part 2: natural Dalil
 ## Part 3: evidence links
 ## Part 4: English and Arabic
@@ -38,5 +48,8 @@ Reread both files after any interruption and continue from the first unchecked s
 - 0.6: the page keeps the side panel beside it when it has at least 700 px (1280 px window + default 440 px panel + collapsed
   sidebar gives about 713 px). The prompt's 720 px would make the default panel cover the page at 1280 px, which conflicts
   with 0.6; 700 keeps both true. A wider panel that leaves less room covers the page instead.
+
+- Part 1: research notes on pages kept their strength ("no evidence of improvement", "early research"); only names changed.
+  Saved research payloads are reworded at display, not edited, so no stored value or result changed.
 
 ## Blocked / left for the user

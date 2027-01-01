@@ -35,7 +35,7 @@ export function ProvenanceTag({ provenance, className, compact = false }: { prov
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-[12px] leading-relaxed">
         {provenance.note}
-        {provenance.sources.length > 0 && <div className="mt-1 opacity-80">Sources: {provenance.sources.join(", ")}</div>}
+        {provenance.sources.length > 0 && <div data-technical className="mt-1 opacity-80">Sources: {provenance.sources.join(", ")}</div>}
       </TooltipContent>
     </Tooltip>
   );

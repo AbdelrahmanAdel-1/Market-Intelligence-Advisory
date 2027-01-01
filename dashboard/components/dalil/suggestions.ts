@@ -31,7 +31,7 @@ export function suggestionsFor(ctx: DalilContext): Suggestion[] {
   }
   if (page === "/model-comparison" || page.startsWith("/news-analysis/value")) {
     return [
-      s("Compare models A to D and the naive baseline", { intent: "compare_models" }),
+      s("Compare models A to D and the simple rule", { intent: "compare_models" }),
       s("Does news help?", { intent: "news_help" }),
       s("What is the top-3 score?", { intent: "glossary", term: "ndcg3" }),
       s("What is the unseen test?", { intent: "glossary", term: "unseen_test" }),
@@ -51,7 +51,7 @@ export function suggestionsFor(ctx: DalilContext): Suggestion[] {
     return [
       s("What data does the app hold?", { intent: "available_data" }),
       s("What is the development period?", { intent: "glossary", term: "development_period" }),
-      s("What is walk-forward training?", { intent: "glossary", term: "walk_forward" }),
+      s("What does trained only on the past mean?", { intent: "glossary", term: "walk_forward" }),
       s("What can Dalil do?", { intent: "capabilities" }),
       s("ما البيانات المتاحة في التطبيق؟", { intent: "available_data" }, "ar"),
     ];

@@ -36,13 +36,13 @@ export const MODELS: Record<ModelKey, ModelInfo> = {
     question: "How well do prices alone rank risk?", adds: "nothing",
   },
   sentiment: {
-    key: "sentiment", letter: "B", label: "Price + sentiment", name: "model B (price + sentiment)", early: true, hint: "Prices plus news tone (Laya)", inputs: ["prices", "tone"], status: "tested",
-    about: "The price model plus six measures of how positive or negative each company's news sounds, from Laya.",
+    key: "sentiment", letter: "B", label: "Price + news tone", name: "model B (price + news tone)", early: true, hint: "Prices plus how positive or negative the news sounds", inputs: ["prices", "tone"], status: "tested",
+    about: "The price model plus six measures of how positive or negative each company's news sounds, as scored by an AI model.",
     question: "Does the tone of the news add what prices miss?", adds: "the news tone",
   },
   analysis: {
-    key: "analysis", letter: "C", label: "Price + news analysis", name: "model C (price + news analysis)", early: true, hint: "Prices plus news tone and events (Laya + LLM)", inputs: ["prices", "tone", "events"], status: "tested",
-    about: "The price model plus the full news analysis: six measures of news tone from Laya and four measures of the events the JAIS LLM found in approved articles over the last 20 sessions (how many, how many still pending, how many strongly negative, and their tone).",
+    key: "analysis", letter: "C", label: "Price + news events", name: "model C (price + news events)", early: true, hint: "Prices plus news tone and the business events found in the news", inputs: ["prices", "tone", "events"], status: "tested",
+    about: "The price model plus the full AI reading of the news: six measures of news tone and four measures of the business events an AI language model found in approved articles over the last 20 trading days (how many, how many still pending, how many strongly negative, and their tone).",
     question: "Do news events add what prices miss?", adds: "the news tone and events",
   },
   newsOnly: {

@@ -7,7 +7,7 @@ import { cairoTime, int, month, pct, session } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const DECISIONS = [
-  { key: "PASS", label: "Pass", icon: ShieldCheck, cls: "text-pos", note: "Approved for the next NLP stage" },
+  { key: "PASS", label: "Pass", icon: ShieldCheck, cls: "text-pos", note: "Approved for use" },
   { key: "REVIEW", label: "Review", icon: ShieldAlert, cls: "text-warn", note: "Held until it is fixed and passes again" },
   { key: "REJECT", label: "Reject", icon: ShieldX, cls: "text-neg", note: "Blocked for good" },
 ] as const;
@@ -57,7 +57,7 @@ export function DecisionStrip({
         <p className="flex items-start gap-2">
           <MinusCircle className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
           <span>
-            <span className="num font-semibold text-foreground">{int(reviewGroups.noEvent)}</span> of the {int(review)} in Review have <strong className="font-medium text-foreground">no event, and the run cannot confirm the LLM finished them</strong>. An empty answer may be right or may be a failed run, so they wait for the LLM step to be re-run with its metadata.
+            <span className="num font-semibold text-foreground">{int(reviewGroups.noEvent)}</span> of the {int(review)} in Review have <strong className="font-medium text-foreground">no event, and the run cannot confirm the AI finished them</strong>. An empty answer may be right or may be a failed run, so they wait for the AI event step to be re-run with its metadata.
           </span>
         </p>
         <p className="flex items-start gap-2">
@@ -70,7 +70,7 @@ export function DecisionStrip({
     )}
     <p className="flex items-start gap-2 text-caption text-muted-foreground">
       <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-      The price + sentiment model elsewhere in the app was trained before this run, on all {int(articles)} articles with Laya&apos;s sentiment. It has not been retrained on the approved set.
+      The price + news tone model elsewhere in the app was trained before this run, on all {int(articles)} articles with their news tone. It has not been retrained on the approved set.
     </p>
     </div>
   );
@@ -90,7 +90,7 @@ function Outcome({ g, total }: { g: GuardrailResult; total: number }) {
     return (
       <span className="inline-flex items-center gap-1.5 text-dense text-subtle">
         <CircleOff className="size-4" aria-hidden />
-        Not run in the POC
+        Not run in this prototype
       </span>
     );
   return (
@@ -121,9 +121,9 @@ function Outcome({ g, total }: { g: GuardrailResult; total: number }) {
 /** The eight checks: what each one looks at, whether it can block, and what it found in this run. */
 export function GuardrailList({ guardrails, total }: { guardrails: GuardrailResult[]; total: number }) {
   return (
-    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Guardrails G1 to G8, scrollable">
+    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Quality checks G1 to G8, scrollable">
       <table className="w-full min-w-[720px] text-dense">
-        <caption className="sr-only">Guardrails G1 to G8 with their result on the POC articles</caption>
+        <caption className="sr-only">Quality checks G1 to G8 with their result on the articles</caption>
         <thead>
           <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
             <th scope="col" className="w-[30%] py-2 pr-4 font-medium">Check</th>
@@ -140,7 +140,7 @@ export function GuardrailList({ guardrails, total }: { guardrails: GuardrailResu
                 <th scope="row" className="py-3 pr-4 text-left font-normal">
                   <span className="num mr-2 inline-flex h-6 min-w-8 items-center justify-center rounded-md bg-surface-3 px-1.5 text-[12px] font-semibold text-foreground">{g.id}</span>
                   <span className="font-medium text-foreground">{g.name}</span>
-                  <div className="mt-1 text-caption text-subtle">{g.appliesTo === "every" ? "Every article" : g.appliesTo === "events" ? "Each LLM event" : "—"}</div>
+                  <div className="mt-1 text-caption text-subtle">{g.appliesTo === "every" ? "Every article" : g.appliesTo === "events" ? "Each news event" : "—"}</div>
                 </th>
                 <td className="py-3 pr-4 text-text-2">
                   {g.checks}
@@ -179,7 +179,7 @@ export function ConfidenceBars({ bins }: { bins: Guardrails["laya"]["confidence"
   const total = bins.reduce((s, b) => s + b.count, 0);
   return (
     <table className="w-full text-dense">
-      <caption className="sr-only">Articles by Laya&apos;s top probability</caption>
+      <caption className="sr-only">Articles by the tone reading&apos;s top probability</caption>
       <thead>
         <tr className="text-left text-[12px] text-muted-foreground">
           <th scope="col" className="w-24 pb-2 font-medium">Top probability</th>
@@ -212,14 +212,14 @@ const TONE_CLS = { positive: "bg-pos", neutral: "bg-[var(--series-bench)]", nega
 
 export function CompanyQuality({ companies }: { companies: Guardrails["companies"] }) {
   return (
-    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Guardrail results by company, scrollable">
+    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Quality-check results by company, scrollable">
       <table className="w-full min-w-[640px] text-dense">
-        <caption className="sr-only">Articles, Laya sentiment mix and guardrail notes by company</caption>
+        <caption className="sr-only">Articles, news tone mix and quality-check notes by company</caption>
         <thead>
           <tr className="border-b border-border text-left text-[12px] text-muted-foreground">
             <th scope="col" className="py-2 pr-3 font-medium">Company</th>
             <th scope="col" className="py-2 pr-3 text-right font-medium">Articles</th>
-            <th scope="col" className="py-2 pr-3 font-medium">Laya: positive · neutral · negative</th>
+            <th scope="col" className="py-2 pr-3 font-medium">Tone: positive · neutral · negative</th>
             <th scope="col" className="py-2 pr-3 text-right font-medium">Passed</th>
             <th scope="col" className="py-2 pr-3 text-right font-medium">Methods disagree</th>
             <th scope="col" className="py-2 text-right font-medium">Timing notes</th>
@@ -330,7 +330,7 @@ export function ExampleList({ examples, timing, info }: { examples: GuardrailExa
               </span>
             ))}
             <span className="ml-auto inline-flex items-center gap-1.5">
-              Laya <PolarityTag polarity={e.sentiment} />
+              Tone <PolarityTag polarity={e.sentiment} />
             </span>
           </div>
           <a href={e.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar text-right text-[15px] leading-7 text-foreground hover:text-link hover:underline">
@@ -423,7 +423,7 @@ export function HeldList({ held, info }: { held: GuardrailHeld[]; info?: Record<
               </span>
             ))}
             <span className="ml-auto inline-flex items-center gap-1.5">
-              Laya <PolarityTag polarity={h.sentiment} />
+              Tone <PolarityTag polarity={h.sentiment} />
             </span>
           </div>
           <a href={h.url} target="_blank" rel="noopener noreferrer" dir="rtl" lang="ar" className="ar text-right text-[15px] leading-7 text-foreground hover:text-link hover:underline">

@@ -36,7 +36,7 @@ MIN_WEEK_RETURNS = 3
 
 class Provenance(BaseModel):
     kind: Literal["real"] = "real"
-    note: str = ("Real results: the stored predictions of the four volatility-ranking models on the 15 POC companies, "
+    note: str = ("Real results: the stored predictions of the four volatility-ranking models on the 15 companies in this prototype, "
                  "a historical study from 1 Aug 2021 to 31 Jul 2022.")
     sources: list[str] = ["PostgreSQL: model_runs, predictions"]
 

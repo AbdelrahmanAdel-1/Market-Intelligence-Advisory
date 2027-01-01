@@ -84,19 +84,19 @@ async function DataUniverse() {
       <Panel
         id="poc"
         className="col-span-12 main-lg:col-span-5"
-        title="The POC study"
+        title="The prototype study"
         description={`What every model and news page in this app uses: the ${int(db.poc.companies)} companies in this prototype, one year of news.`}
         provenance={live.provenance}
-        footnote="Only articles the Evaluation Layer approved (PASS) feed the LLM event numbers; held articles stay visible but unused."
+        footnote="Only articles that passed the quality checks feed the news-event numbers; held articles stay visible but unused."
       >
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
           <Stat label="Companies" value={int(db.poc.companies)} note={`${int(db.poc.prices.rows)} daily prices`} />
           <Stat label="Articles" value={int(db.poc.articles.rows)} note={`${date(db.poc.articles.first)} to ${date(db.poc.articles.last)}`} />
-          <Stat label="Article-company links" value={int(db.poc.articleCompanyLinks)} note="each read by Laya" />
+          <Stat label="Article-company links" value={int(db.poc.articleCompanyLinks)} note="each scored for news tone" />
           <Stat
-            label="Approved for the LLM"
+            label="Approved for news events"
             value={db.poc.llmApprovedArticles == null ? "—" : int(db.poc.llmApprovedArticles)}
-            note={db.poc.llmArticles == null ? "no LLM run loaded" : `of ${int(db.poc.llmArticles)} read by JAIS`}
+            note={db.poc.llmArticles == null ? "no news-event run loaded" : `of ${int(db.poc.llmArticles)} read for events`}
           />
         </dl>
       </Panel>
@@ -106,7 +106,7 @@ async function DataUniverse() {
         id="membership"
         className="col-span-12"
         title="EGX100 membership by review"
-        description="Membership changes only at the semi-annual reviews. Each ranking uses the members in effect on its date. The reviews that overlap the POC year are highlighted."
+        description="Membership changes only at the semi-annual reviews. Each ranking uses the members in effect on its date. The reviews that overlap the study year are highlighted."
         provenance={universe.provenance}
         footnote={
           short > 0

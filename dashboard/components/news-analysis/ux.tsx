@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 
 const PHASES = [
-  { href: "/news-analysis", step: "1", title: "What the news says", question: "What did the NLP layer extract?" },
+  { href: "/news-analysis", step: "1", title: "What the news says", question: "What did the AI find in the news?" },
   { href: "/news-analysis/market", step: "2", title: "How the market reacts", question: "Does it relate to price behaviour?" },
   { href: "/news-analysis/value", step: "3", title: "Value beyond prices", question: "Does it add anything the price model misses?" },
 ] as const;

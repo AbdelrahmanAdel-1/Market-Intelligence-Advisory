@@ -42,8 +42,8 @@ async function Switchable({ searchParams }: { searchParams: Promise<SearchParams
         value={view}
         className="mb-6"
         options={[
-          { value: "sentiment", label: "Sentiment", hint: "How the news sounds (Laya)", href: "/news-analysis", icon: <MessageSquareText className="size-4 shrink-0" aria-hidden /> },
-          { value: "events", label: "Events", hint: "What happened (LLM)", href: "/news-analysis?view=events", icon: <Zap className="size-4 shrink-0" aria-hidden /> },
+          { value: "sentiment", label: "News tone", hint: "How the news sounds", href: "/news-analysis", icon: <MessageSquareText className="size-4 shrink-0" aria-hidden /> },
+          { value: "events", label: "News events", hint: "What happened", href: "/news-analysis?view=events", icon: <Zap className="size-4 shrink-0" aria-hidden /> },
         ]}
       />
       <Body view={view} />
@@ -87,7 +87,7 @@ function SentimentView({ data }: { data: NewsAnalysis }) {
         title="News tone, week by week"
         description="Positive articles above the line, negative below."
         provenance={blocks.pulse}
-        table={<DataTable caption="Weekly articles by Laya label" head={["Week", "Positive", "Neutral", "Negative"]} rows={pulse.weeks.map((w) => [date(w.week), int(w.positive), int(w.neutral), int(w.negative)])} />}
+        table={<DataTable caption="Weekly articles by news tone" head={["Week", "Positive", "Neutral", "Negative"]} rows={pulse.weeks.map((w) => [date(w.week), int(w.positive), int(w.neutral), int(w.negative)])} />}
       >
         <PulseChart weeks={pulse.weeks} />
       </ChartPanel>
@@ -125,8 +125,8 @@ function EventsView({ data }: { data: NewsAnalysis }) {
   const real = llmIsReal(blocks.events);
   const scope = events.scope;
   const mixed: Provenance = real
-    ? { kind: "real", note: "Headlines, Laya readings and the JAIS reading are all real.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
-    : { kind: "mixed", note: "Headlines and Laya readings are real; the LLM reading is illustrative.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
+    ? { kind: "real", note: "Headlines, the news tone and the news events are all real.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
+    : { kind: "mixed", note: "Headlines and the news tone are real; the news events are illustrative.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
 
   return (
     <div className="grid gap-6">
@@ -134,19 +134,19 @@ function EventsView({ data }: { data: NewsAnalysis }) {
         items={[
           <>{int(events.eventRows)} business events found; {topType?.label.toLowerCase()} is the most common.</>,
           <>{int(pendingCount)} are still pending (proposed, announced or approved).</>,
-          <>Laya and the LLM agree on the direction of {pct(events.agreement.rate, 0)} of articles.</>,
+          <>The tone reading and the event reading agree on the direction of {pct(events.agreement.rate, 0)} of articles.</>,
         ]}
         note={
           real && scope
-            ? `Real events from the JAIS LLM. Only the ${int(scope.usedArticles)} articles the Evaluation Layer approved count here; another ${int(scope.heldArticlesWithEvents)} articles with events are held for review and left out (see NLP quality).`
-            : "Preview: events are generated in the LLM's exact output format from real headlines until the real LLM output is loaded. Read them for layout, not conclusions."
+            ? `Real events found by the AI. Only the ${int(scope.usedArticles)} articles that passed the quality checks count here; another ${int(scope.heldArticlesWithEvents)} articles with events are held for review and left out (see News quality checks).`
+            : "Preview: events are generated in the AI's exact output format from real headlines until the real output is loaded. Read them for layout, not conclusions."
         }
       />
 
       <div className="grid grid-cols-1 gap-4 main-sm:grid-cols-3">
         <KpiTile label="Events found" provenance={blocks.events} value={int(events.eventRows)} sub={real ? "approved articles, one per company named" : "one per company mentioned"} />
         <KpiTile label="Still pending" provenance={blocks.events} value={int(pendingCount)} sub="not completed yet" />
-        <KpiTile label="Laya and LLM agree" provenance={blocks.events} value={pct(events.agreement.rate, 0)} sub={`of ${int(events.agreement.pairs)} articles`} />
+        <KpiTile label="Tone and events agree" provenance={blocks.events} value={pct(events.agreement.rate, 0)} sub={`of ${int(events.agreement.pairs)} articles`} />
       </div>
 
       <div className="grid gap-6 main-xl:grid-cols-2">
@@ -171,10 +171,10 @@ function EventsView({ data }: { data: NewsAnalysis }) {
       </Panel>
 
       <Panel id="event-mix" title="Events month by month" description="Darker means more events of that type." provenance={blocks.events}>
-        <HeatTable caption="LLM events by type and month" rowLabel="Event type" columns={monthKeys} columnLabel={monthShort} rows={monthlyEvents.series.map((s) => ({ key: s.key, label: s.label, values: monthlyEvents.months.map((m) => Number(m[s.key] ?? 0)) }))} />
+        <HeatTable caption="News events by type and month" rowLabel="Event type" columns={monthKeys} columnLabel={monthShort} rows={monthlyEvents.series.map((s) => ({ key: s.key, label: s.label, values: monthlyEvents.months.map((m) => Number(m[s.key] ?? 0)) }))} />
       </Panel>
 
-      <Panel id="agreement" title="Do Laya and the LLM agree?" description="Rows: Laya's label. Columns: the LLM's direction. The diagonal is agreement." provenance={blocks.events}>
+      <Panel id="agreement" title="Do the two readings agree?" description="Rows: the article's tone. Columns: the direction of its events. The diagonal is agreement." provenance={blocks.events}>
         <div className="grid gap-6 main-lg:grid-cols-[minmax(0,22rem)_1fr]">
           <AgreementMatrix agreement={events.agreement} />
           <div className="grid content-start gap-3">

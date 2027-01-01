@@ -149,7 +149,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
         title="All four models at a glance"
         description={`Each news model against ${P}, on the same days and the same ${info.name}. A difference counts only when its 95% range stays on one side of zero.`}
         provenance={{ kind: "real", note: "Real walk-forward results for all four models, scored the same way on the same days.", sources: ["PostgreSQL: model_runs, predictions"] }}
-        footnote={`The naive baseline is a reference rule, not a model. ${UNSEEN_NOTE}`}
+        footnote={`The simple rule ranks companies by how much they moved recently; it is a reference, not a model. ${UNSEEN_NOTE}`}
       >
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="All four models at a glance">
           <table className="w-full min-w-[760px] border-collapse text-body">
@@ -192,7 +192,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
               {baseline && (
                 <tr className="border-t-2 border-border">
                   <th scope="row" className="px-3 py-2.5 text-left font-medium text-foreground">
-                    Naive baseline
+                    Simple rule
                     <span className="block text-caption font-normal text-muted-foreground">A reference rule, not a model: recent volatility persists</span>
                   </th>
                   <td className="px-3 py-2.5 text-dense text-muted-foreground">Last 20 sessions&apos; volatility only</td>
@@ -216,7 +216,7 @@ async function Comparison({ searchParams }: { searchParams: Promise<SearchParams
       {baseline ? (
         <Panel
           id="baseline"
-          title="Against a naive baseline"
+          title="Against a simple rule"
           description={`Does ${P} beat simply assuming that recent volatility persists? Same 15 companies, same days, same actual ranks.`}
           provenance={baselineResult.ok ? baselineResult.provenance : undefined}
         >

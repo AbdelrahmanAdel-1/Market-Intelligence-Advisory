@@ -68,7 +68,7 @@ function CompanyPicker({ value, onChange, companies }: { value: string; onChange
         <Command>
           <CommandInput placeholder="Ticker or name (EN or AR)…" />
           <CommandList className="max-h-80">
-            <CommandEmpty>Not one of the 15 POC companies.</CommandEmpty>
+            <CommandEmpty>Not one of the 15 companies in this prototype.</CommandEmpty>
             <CommandGroup>
               {value && (
                 <CommandItem
@@ -178,7 +178,7 @@ export function FeedFilters({
       </Field>
 
       <fieldset className="grid gap-1.5">
-        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Sentiment (Laya)</legend>
+        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">News tone</legend>
         <div className="grid grid-cols-2 gap-1.5">
           {TONES.map((t) => {
             const on = values.sentiment === t.value;
@@ -201,7 +201,7 @@ export function FeedFilters({
             );
           })}
         </div>
-        <p className="text-[11px] leading-4 text-subtle">Laya&apos;s label for the whole article: the most likely of positive, neutral and negative.</p>
+        <p className="text-[11px] leading-4 text-subtle">The tone of the whole article: the most likely of positive, neutral and negative.</p>
       </fieldset>
 
       <Field label="Source" htmlFor="f-source">
@@ -225,7 +225,7 @@ export function FeedFilters({
       </div>
 
       <fieldset className="grid gap-1.5">
-        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Guardrail decision</legend>
+        <legend className="mb-1.5 text-caption font-medium text-muted-foreground">Quality check</legend>
         <div className="grid grid-cols-2 gap-1.5">
           {DECISIONS.map((d) => {
             const on = values.decision === d.value;
@@ -248,7 +248,7 @@ export function FeedFilters({
             );
           })}
         </div>
-        <p className="text-[11px] leading-4 text-subtle">Pass: approved for the next NLP stage. Review: held, with the reasons on each article.</p>
+        <p className="text-[11px] leading-4 text-subtle">Approved: used by the models. Needs review: held, with the reasons on each article.</p>
       </fieldset>
 
       <div className="flex items-center gap-3 main-sm:col-span-2 main-xl:col-span-1">

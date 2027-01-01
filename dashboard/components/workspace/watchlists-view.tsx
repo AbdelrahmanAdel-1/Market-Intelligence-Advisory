@@ -238,7 +238,7 @@ function WatchTable({ rows, model, onRemove }: { rows: WatchRow[]; model: ModelK
         </tbody>
       </table>
       <p className="mt-3 text-caption text-muted-foreground">
-        Volatility group and rank come from {MODELS[model].name}: its place among the 15 for expected price swings over the next 20 sessions. News tone is Laya&apos;s net tone (positive minus negative) and the number of articles; “—” means no news that session, or no prediction by this model.
+        Volatility group and rank come from {MODELS[model].name}: its place among the 15 for expected price swings over the next 20 sessions. News tone is the net tone (positive minus negative) and the number of articles; “—” means no news that session, or no prediction by this model.
       </p>
     </div>
   );

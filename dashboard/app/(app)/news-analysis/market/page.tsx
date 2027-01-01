@@ -45,7 +45,7 @@ async function MarketBody() {
   const mixed: Provenance = real
     ? { kind: "real", note: "Prices and Laya tone are real. Rows marked * come from JAIS events on approved articles.", sources: [...blocks.pulse.sources, ...blocks.events.sources] }
     : { kind: "mixed", note: "Prices and Laya tone are real. Rows and columns marked * come from the illustrative LLM event block.", sources: [...blocks.pulse.sources, ...blocks.events.sources] };
-  const star = real ? "* From JAIS events on approved articles." : "* Illustrative LLM rows.";
+  const star = real ? "* From news events in approved articles." : "* Illustrative news-event rows.";
   const neg = m.reactionTone.find((r) => r.group === "negative");
   const anyNews = m.jumpRates.find((r) => r.condition === "Any news");
 
@@ -80,18 +80,18 @@ async function MarketBody() {
         provenance={blocks.pulse}
         footnote="Price range: high minus low, against the company's 60-session average. Traded value against its 20-session average. 95% intervals resample whole weeks."
       >
-        <ReactionTable rows={m.reactionTone} measures={main} caption="Market reaction by Laya tone" groupLabel={(g) => TONE[g] ?? g} />
+        <ReactionTable rows={m.reactionTone} measures={main} caption="Market reaction by news tone" groupLabel={(g) => TONE[g] ?? g} />
         <ReactionKey />
         <More label="Show more measures and event types" className="mt-4">
           <div className="grid gap-6 [&>*]:min-w-0">
             <div>
               <h3 className="mb-2 text-dense font-semibold text-foreground">All measures, by tone</h3>
-              <ReactionTable rows={m.reactionTone} measures={m.measures} caption="Market reaction by Laya tone, all measures" groupLabel={(g) => TONE[g] ?? g} />
+              <ReactionTable rows={m.reactionTone} measures={m.measures} caption="Market reaction by news tone, all measures" groupLabel={(g) => TONE[g] ?? g} />
             </div>
             <div>
-              <h3 className="text-dense font-semibold text-foreground">By type of event {real ? <span className="font-normal text-muted-foreground">(JAIS)</span> : <span className="font-normal text-warn">(illustrative)</span>}</h3>
-              <p className="mb-2 text-caption text-muted-foreground">{real ? "Events the JAIS LLM found in approved articles. Some types are rare, so their ranges are wide." : "Events are generated from real headlines in the LLM's format until the real output is loaded."}</p>
-              <ReactionTable rows={m.reactionEvents} measures={main} caption="Market reaction by LLM event type" groupLabel={(g) => g} />
+              <h3 className="text-dense font-semibold text-foreground">By type of event {real ? <span className="font-normal text-muted-foreground">(approved articles)</span> : <span className="font-normal text-warn">(illustrative)</span>}</h3>
+              <p className="mb-2 text-caption text-muted-foreground">{real ? "Events the AI found in approved articles. Some types are rare, so their ranges are wide." : "Events are generated from real headlines in the AI's format until the real output is loaded."}</p>
+              <ReactionTable rows={m.reactionEvents} measures={main} caption="Market reaction by news event type" groupLabel={(g) => g} />
             </div>
           </div>
         </More>
@@ -105,7 +105,7 @@ async function MarketBody() {
           provenance={mixed}
           footnote={`Only ${m.jumps.length} jumps, so the ranges are wide. ${star}`}
         >
-          <JumpRates rates={m.jumpRates.map((r) => ({ ...r, condition: r.condition.startsWith("Any LLM") || r.condition.startsWith("LLM") ? `${r.condition}*` : r.condition }))} />
+          <JumpRates rates={m.jumpRates.map((r) => ({ ...r, condition: r.condition.startsWith("Any news event") || r.condition.startsWith("News-event") ? `${r.condition}*` : r.condition }))} />
         </Panel>
         <Panel id="jumps" title="Rank jumps and the headlines before them" description="What a reader would have seen just before each jump." provenance={mixed} footnote={real ? "Headlines, tone and event counts are real; events count approved articles only." : "Headlines and tone are real. Event counts marked * are illustrative."}>
           <JumpList jumps={m.jumps.slice(0, 4)} />

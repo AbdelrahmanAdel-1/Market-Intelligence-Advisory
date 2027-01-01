@@ -66,28 +66,28 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
         <div className="grid grid-cols-1 gap-4 main-sm:grid-cols-2 main-xl:grid-cols-4">
           <KpiTile label="Latest volatility rank" provenance={blocks.research} value={latest ? `#${latest.rank} of 15` : DASH} sub={latest ? `After the close of ${session(latest.date)}, for the next 20 sessions.` : undefined} />
           <KpiTile label="News coverage" provenance={blocks.pulse} value={`${int(profile.articles)} articles`} sub={`on ${int(profile.newsDays)} of ${int(days.length)} ranked days.`} />
-          <KpiTile label="Negative articles" provenance={blocks.pulse} value={pct(profile.negativeShare, 0)} sub="Share of this company's articles that Laya read as negative." />
+          <KpiTile label="Negative articles" provenance={blocks.pulse} value={pct(profile.negativeShare, 0)} sub="Share of this company's articles that read as negative." />
           <KpiTile label="Pending developments" provenance={blocks.events} value={int(profile.pendingEvents)} sub={`${int(profile.events)} events extracted, ${int(profile.riskSignals)} flagged as risk signals.`} />
         </div>
 
         <ChartPanel
           id="timeline"
           title="Volatility rank and news sentiment"
-          description="Top: the price model's volatility rank and what actually happened. Bottom: Laya's net sentiment on days with news."
+          description="Top: the price model's volatility rank and what actually happened. Bottom: net news tone on days with news."
           provenance={blocks.pulse}
           table={<DataTable caption="Daily rank and sentiment" head={["Session", "Predicted rank", "Actual rank", "Articles", "Net sentiment"]}
             rows={[...days].reverse().map((d) => [date(d.date), `#${d.rank}`, d.actualRank == null ? DASH : `#${d.actualRank}`, d.articles ? int(d.articles) : DASH, num(d.netSentiment, 2, true)])} />}
           footnote="Gaps in the sentiment bars are days without news, not neutral days. The actual rank is known only 20 sessions later, so the last weeks have none."
         >
           <RankTimeline days={days} />
-          <div className="mt-4 mb-1 text-caption text-muted-foreground">Laya net sentiment (positive minus negative probability), per day</div>
+          <div className="mt-4 mb-1 text-caption text-muted-foreground">Net news tone (positive minus negative), per day</div>
           <SentimentBars days={days} kind="laya" />
         </ChartPanel>
 
         <CalmWatch profile={profile} provenance={blocks.research} />
 
         <div className="grid gap-6 main-xl:grid-cols-3">
-          <Panel id="events-timeline" className="main-xl:col-span-2" title="Event sentiment over time" description="Confidence-weighted direction of the events the LLM found for this company, per day, from approved articles only." provenance={blocks.events}>
+          <Panel id="events-timeline" className="main-xl:col-span-2" title="Event sentiment over time" description="Confidence-weighted direction of the events the AI found for this company, per day, from approved articles only." provenance={blocks.events}>
             <SentimentBars days={days} kind="events" />
             <ul className="mt-4 grid gap-2">
               {profile.eventTypes.map((t) => (
@@ -98,12 +98,12 @@ async function NewsCompanyBody({ params }: { params: Promise<{ ticker: string }>
               ))}
             </ul>
           </Panel>
-          <Panel id="company-agreement" title="Laya and the LLM on this company" description="Article label against the LLM's direction for this company." provenance={blocks.events}>
+          <Panel id="company-agreement" title="Tone and events for this company" description="Each article's tone against the direction of its events for this company." provenance={blocks.events}>
             <AgreementMatrix agreement={profile.agreement} />
           </Panel>
         </div>
 
-        <Panel id="articles" title="Articles and what was extracted" description={`Newest first${articles.length > ARTICLES_SHOWN ? `, latest ${ARTICLES_SHOWN} of ${articles.length}` : ""}. Laya reads the tone; the LLM says what happened.${held ? ` ${held} articles are held for review: their events are shown but not counted.` : ""}`} provenance={mixed}>
+        <Panel id="articles" title="Articles and what was extracted" description={`Newest first${articles.length > ARTICLES_SHOWN ? `, latest ${ARTICLES_SHOWN} of ${articles.length}` : ""}. One AI step reads the tone; another says what happened.${held ? ` ${held} articles are held for review: their events are shown but not counted.` : ""}`} provenance={mixed}>
           <ArticleList articles={articles.slice(0, ARTICLES_SHOWN)} />
         </Panel>
       </div>
@@ -131,7 +131,7 @@ function CalmWatch({ profile, provenance }: { profile: NewsCompany["profile"]; p
 }
 
 function ArticleList({ articles }: { articles: NewsCompany["articles"] }) {
-  if (!articles.length) return <p className="text-dense text-muted-foreground">No articles about this company in the POC window.</p>;
+  if (!articles.length) return <p className="text-dense text-muted-foreground">No articles about this company in the study year.</p>;
   return (
     <ul className="divide-y divide-border">
       {articles.map((a) => (
@@ -146,9 +146,9 @@ function ArticleList({ articles }: { articles: NewsCompany["articles"] }) {
               <ArrowUpRight className="mt-1 size-3.5 shrink-0" aria-hidden />
             </a>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">Laya <PolarityTag polarity={a.laya.label} /></span>
+              <span className="inline-flex items-center gap-1.5">Tone <PolarityTag polarity={a.laya.label} /></span>
               <span className="num">positive {pct(a.laya.positive, 0)} · neutral {pct(a.laya.neutral, 0)} · negative {pct(a.laya.negative, 0)}</span>
-              <span className="inline-flex items-center gap-1.5">LLM overall <PolarityTag polarity={a.llmPolarity} /></span>
+              <span className="inline-flex items-center gap-1.5">Events overall <PolarityTag polarity={a.llmPolarity} /></span>
               {a.decision && a.decision !== "PASS" && a.events.length > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-sm bg-warn-bg px-1.5 py-0.5 text-[12px] font-medium text-warn">
                   <PauseCircle className="size-3.5" aria-hidden /> Held for review: not counted

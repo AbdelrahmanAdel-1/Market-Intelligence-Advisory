@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 const STYLE: Record<Route, { icon: typeof Check; cls: string; title: string }> = {
   PASS: { icon: Check, cls: "border-border bg-surface-2 text-text-2", title: "PASS: feeds the news features" },
   REVIEW: { icon: CircleAlert, cls: "border-warn/40 bg-warn-bg text-warn", title: "REVIEW: held for a human check; excluded from features" },
-  REJECT: { icon: X, cls: "border-neg/40 bg-neg-bg text-neg", title: "REJECT: failed a guardrail; excluded from features" },
+  REJECT: { icon: X, cls: "border-neg/40 bg-neg-bg text-neg", title: "Rejected: failed a quality check; never used by the models" },
 };
 
 /** Guardrail route. Status colour always ships with an icon and the word (never colour alone). */

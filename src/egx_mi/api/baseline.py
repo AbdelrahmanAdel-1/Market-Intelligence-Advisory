@@ -69,8 +69,8 @@ class BaselineEnvelope(BaseModel):
 
 PROVENANCE = Provenance(
     kind="real",
-    note="Real results: a fixed naive rule (rank by the last 20 sessions' volatility) scored on the same days, "
-         "companies and actual ranks as the four models; intervals from the project's block bootstrap.",
+    note="Real results: a fixed simple rule (rank by the last 20 trading days' volatility) scored on the same days, "
+         "companies and actual ranks as the four models; likely ranges from repeated resampling.",
     sources=["PostgreSQL: model_runs, predictions"])
 
 

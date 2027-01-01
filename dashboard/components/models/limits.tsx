@@ -35,7 +35,7 @@ export async function Limits() {
 
   const next = [
     s ? `Test on later, unseen data: the database already holds prices for ${int(s.securities)} companies up to ${fmtDate(s.prices.last)} and news up to ${fmtDate(s.news.last)}, far beyond this study.` : "Test on a later and longer unseen period, with more companies.",
-    `Fix the models and settings before looking at the new period, and report every model against the naive baseline and random, as here.`,
+    `Fix the models and settings before looking at the new period, and report every model against the simple rule and a random order, as here.`,
     `Only then judge whether news adds anything beyond prices. The verdict so far: ${NO_EVIDENCE}.`,
   ];
 

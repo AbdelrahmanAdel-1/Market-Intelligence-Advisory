@@ -12,7 +12,7 @@ export function LlmResidualTable({ rows }: { rows: NewsValue["llmResidual"] }) {
   const tests = [...new Set(rows.map((r) => r.test))];
   const horizons = [...new Set(rows.map((r) => r.sessions))].sort((a, b) => a - b);
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="LLM event features against the model's errors">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="News-event inputs against the model's errors">
       <table className="w-full min-w-[760px] border-collapse text-body">
         <thead className="border-b border-border text-left text-caption text-muted-foreground">
           <tr>

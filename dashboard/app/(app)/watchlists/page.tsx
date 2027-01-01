@@ -16,14 +16,14 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 const REAL: Provenance = {
   kind: "real",
-  note: "Real data for the 15 POC companies: adjusted prices, the selected model's daily volatility rank and Laya news tone. Your lists are stored in this browser.",
+  note: "Real data for the 15 companies in this prototype: adjusted prices, the selected model's daily volatility rank and news tone. Your lists are stored in this browser.",
   sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
 
 export default function WatchlistsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Watchlists" description="Your own lists of companies to follow, with their price, volatility group and news on any session of the POC year." provenance={REAL} />
+      <PageHeader title="Watchlists" description="Your own lists of companies to follow, with their price, volatility group and news on any trading day of the study year." provenance={REAL} />
       <Suspense fallback={<PanelSkeleton height={360} />}>
         <Watchlists searchParams={searchParams} />
       </Suspense>

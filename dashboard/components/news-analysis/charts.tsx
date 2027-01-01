@@ -151,7 +151,7 @@ export function SentimentBars({ days, kind }: { days: TimelineDay[]; kind: "laya
     );
   };
   return (
-    <div className="h-[140px]" role="img" aria-label={`${kind === "laya" ? "Laya net sentiment" : "LLM event sentiment"} per day, bars above zero are positive and below are negative; gaps are days without ${kind === "laya" ? "news" : "events"}.`}>
+    <div className="h-[140px]" role="img" aria-label={`${kind === "laya" ? "Net news tone" : "News event tone"} per day, bars above zero are positive and below are negative; gaps are days without ${kind === "laya" ? "news" : "events"}.`}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }} syncId="news-company" barCategoryGap={1}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />

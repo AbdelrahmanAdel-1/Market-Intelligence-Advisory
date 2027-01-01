@@ -45,7 +45,7 @@ export function PriceChart({ prices, height = 260 }: { prices: { date: string; c
     );
   };
   return (
-    <div style={{ height }} role="img" aria-label="Adjusted closing price over the POC year. Use the table view for values.">
+    <div style={{ height }} role="img" aria-label="Adjusted closing price over the study year. Use the table view for values.">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />

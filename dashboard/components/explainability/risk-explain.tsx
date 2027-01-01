@@ -40,9 +40,9 @@ const standing = (place: number | null, total: number) => (place == null ? DASH 
 /** What each model is fed, said once for the "what drives the model" footnote. */
 const INPUTS: Record<ExplainedModel, string> = {
   price: "The model uses prices and trading only, no news.",
-  sentiment: "The model uses prices and trading plus six measures of the tone of the news, from Laya.",
-  analysis: "The model uses prices and trading plus six measures of news tone from Laya and four measures of the news events the JAIS LLM found in approved articles.",
-  newsOnly: "The model uses no prices: only six measures of news tone from Laya and four measures of the news events the JAIS LLM found in approved articles.",
+  sentiment: "The model uses prices and trading plus six measures of the tone of the news.",
+  analysis: "The model uses prices and trading plus six measures of news tone and four measures of the news events found in approved articles.",
+  newsOnly: "The model uses no prices: only six measures of news tone and four measures of the news events found in approved articles.",
 };
 
 /** Why the biggest factor matters, said in one clause after "… carries 40% of the model:". */
@@ -116,7 +116,7 @@ export async function RiskExplain({ model = "price", date, ticker, metric = DEFA
         title={`Why ${company.ticker} ranks ${company.rank} of ${ex.companies.length}: the reasons in plain words`}
         description="What the model saw on this day, compared with the other companies, and how much each factor moved the volatility score."
         provenance={result.provenance}
-        footnote={`${MODELS[model].inputs.includes("prices") ? "Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. " : ""}Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the volatility score scale.${MODELS[model].inputs.includes("tone") ? " Net tone: Laya's positive minus negative probability, from -1 to +1. A dash means no news that day." : ""}${MODELS[model].inputs.includes("events") ? " News events: events the JAIS LLM found in articles the Evaluation Layer approved, over the last 20 sessions; pending means proposed, announced or approved but not yet done." : ""} This is not investment advice.`}
+        footnote={`${MODELS[model].inputs.includes("prices") ? "Volatility: how much a price typically moves in a day, up or down. Annualised: the same figure scaled to a year. " : ""}Peer median: the middle value of the 15 companies that day. Points: 100 points is the full width of the volatility score scale.${MODELS[model].inputs.includes("tone") ? " Net tone: the positive minus the negative probability of the day's articles, from -1 to +1. A dash means no news that day." : ""}${MODELS[model].inputs.includes("events") ? " News events: business events an AI found in articles that passed the quality checks, over the last 20 trading days; pending means proposed, announced or approved but not yet done." : ""} This is not investment advice.`}
       >
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
           <RiskLightTag light={company.light} />
@@ -214,8 +214,8 @@ const MEANING: Record<string, string> = {
   recent: "Daily price changes and high-low ranges over the last 5 sessions",
   month: "Daily volatility, downside volatility and the largest one-day move over 10 to 20 sessions",
   trading: "Average daily trading value (EGP) over 20 sessions",
-  news: "Tone of the day's articles from Laya: net tone, negative probability, number of articles, disagreement, change and surprise",
-  events: "Events the JAIS LLM found in approved articles over the last 20 sessions: how many, how many still pending, how many strongly negative, and their tone",
+  news: "Tone of the day's articles: net tone, negative probability, number of articles, disagreement, change and surprise",
+  events: "Events found in approved articles over the last 20 trading days: how many, how many still pending, how many strongly negative, and their tone",
 };
 
 /** Bar from a centre line: right = riskier, left = calmer. */

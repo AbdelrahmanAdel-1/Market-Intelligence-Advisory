@@ -25,7 +25,7 @@ export function Swimlane({ columns, cells }: { columns: ReviewColumn[]; cells: L
             </th>
             {columns.map((c) => (
               <th key={c.from} scope="col" className={cn("rounded-t-md px-2.5 pt-2 pb-2 text-left align-bottom font-normal", c.poc && "bg-surface-3")}>
-                {c.poc && <span className="mb-1 block text-[11px] font-medium text-link">POC year</span>}
+                {c.poc && <span className="mb-1 block text-[11px] font-medium text-link">Study year</span>}
                 <span className="num block font-medium text-text-2">{c.span}</span>
                 <span className="block text-[12px] text-muted-foreground">{c.label}</span>
               </th>

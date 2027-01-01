@@ -238,7 +238,7 @@ export function Headlines({ items, from, to }: { items: FeedItem[]; from: string
         <h2 id="headlines-title" className="text-[15px] leading-6 font-semibold text-foreground">Headlines around this day</h2>
         <Link href={`/news?from=${from}&to=${to}`} className="inline-flex items-center gap-1 text-dense font-medium text-link hover:underline">All articles <ArrowRight className="size-3.5" aria-hidden /></Link>
       </header>
-      <p className="mt-0.5 text-dense text-muted-foreground">{fmtDate(from)} to {fmtDate(to)}, with how Laya read their tone. Context only: they do not change model A&rsquo;s ranking.</p>
+      <p className="mt-0.5 text-dense text-muted-foreground">{fmtDate(from)} to {fmtDate(to)}, with the tone the AI read in them. Context only: they do not change model A&rsquo;s ranking.</p>
       {items.length ? (
         <ul className="mt-3 divide-y divide-border">
           {items.slice(0, 4).map((h) => (

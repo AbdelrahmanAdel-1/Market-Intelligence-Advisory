@@ -50,14 +50,14 @@ PART_SKIPPED = {
 }
 
 MODEL_LABEL = {
-    "price": ("Price", "السعر"), "sentiment": ("Price + sentiment", "السعر + نبرة الأخبار"),
-    "analysis": ("Price + news analysis", "السعر + تحليل الأخبار"), "newsOnly": ("News only", "الأخبار فقط"),
+    "price": ("Price", "السعر"), "sentiment": ("Price + news tone", "السعر + نبرة الأخبار"),
+    "analysis": ("Price + news events", "السعر + أحداث الأخبار"), "newsOnly": ("News only", "الأخبار فقط"),
 }
 EARLY = {"sentiment", "analysis", "newsOnly"}
 GROUP = {"red": ("High", "مرتفع"), "yellow": ("Medium", "متوسط"), "green": ("Low", "منخفض")}
 FACTOR_AR = {
     "usual": "التذبذب طويل المدى", "recent": "التذبذب قصير المدى (أسبوع)", "month": "التذبذب متوسط المدى (شهر)",
-    "trading": "نشاط التداول", "news": "نبرة الأخبار (Laya)", "events": "الأحداث الإخبارية (JAIS)",
+    "trading": "نشاط التداول", "news": "نبرة الأخبار", "events": "أحداث الأخبار",
 }
 FEATURE_AR = {
     "range_60": "المدى اليومي بين أعلى وأدنى سعر، 60 جلسة", "vol_60": "التذبذب اليومي، 60 جلسة",
@@ -614,23 +614,23 @@ def compare_models(q: Query, unseen: D.ModelScores, dev: D.ModelScores, f: Fmt, 
         return DASH if v is None else f.num(v, 2)
 
     rows = [[model_name(lang, k), cell(unseen.ndcg3[k]), cell(dev.ndcg3.get(k))] for k in D.MODEL_KEYS]
-    rows.append([t(lang, "Naive baseline", "خط الأساس البسيط"), cell(unseen.baseline), cell(dev.baseline)])
+    rows.append([t(lang, "Simple rule", "القاعدة البسيطة"), cell(unseen.baseline), cell(dev.baseline)])
     rows.append([t(lang, "Random order", "ترتيب عشوائي"), cell(unseen.random), cell(dev.random)])
     best = max(D.MODEL_KEYS, key=lambda k: unseen.ndcg3[k])
     text = t(lang, f"On the unseen test days, {model_name(lang, best)} has the highest top-3 score "
-                   f"({f.num(unseen.ndcg3[best], 2)}), against {f.num(unseen.baseline, 2)} for the naive baseline and "
+                   f"({f.num(unseen.ndcg3[best], 2)}), against {f.num(unseen.baseline, 2)} for the simple rule and "
                    f"{f.num(unseen.random, 2)} for a random order.",
              f"في أيام الاختبار غير المرئي، حقق {model_name(lang, best)} أعلى درجة لأعلى 3 "
-             f"({f.num(unseen.ndcg3[best], 2)})، مقابل {f.num(unseen.baseline, 2)} لخط الأساس البسيط و"
+             f"({f.num(unseen.ndcg3[best], 2)})، مقابل {f.num(unseen.baseline, 2)} للقاعدة البسيطة و"
              f"{f.num(unseen.random, 2)} للترتيب العشوائي.")
-    points = [t(lang, "Top-3 score (NDCG@3): 1.00 means the model's top 3 were exactly the 3 that moved most.",
-                "درجة أعلى 3 (NDCG@3): القيمة 1.00 تعني أن أعلى 3 لدى النموذج كانت بالضبط الثلاث الأكثر تحركًا."),
+    points = [t(lang, "Top-3 score: 1.00 means the model's top 3 were exactly the 3 that moved most.",
+                "درجة أعلى 3: القيمة 1.00 تعني أن أعلى 3 لدى النموذج كانت بالضبط الثلاث الأكثر تحركًا."),
               t(lang, "Models B, C and D are early research.", "النماذج B وC وD بحث أولي.")]
     f.values.update({"1.00", "3"})
     visual = {"kind": "models", "period": head[1], "bars": [
         {"key": k, "letter": KEY_TO_LETTER[k], "label": model_name(lang, k), "value": unseen.ndcg3[k],
          "display": f.num(unseen.ndcg3[k], 2), "early": k in EARLY} for k in D.MODEL_KEYS],
-        "baseline": {"label": t(lang, "Naive baseline", "خط الأساس البسيط"), "value": unseen.baseline,
+        "baseline": {"label": t(lang, "Simple rule", "القاعدة البسيطة"), "value": unseen.baseline,
                      "display": f.num(unseen.baseline, 2)},
         "random": {"label": t(lang, "Random order", "ترتيب عشوائي"), "value": unseen.random,
                    "display": f.num(unseen.random, 2)}}
@@ -699,9 +699,9 @@ def company_summary(q: Query, c: D.CompanyFacts, day: D.Day, f: Fmt, companies: 
                         f"التغير خلال سنة الدراسة: {f.pct(c.year_change, 1, True)} (معدّل)."))
     if c.articles:
         points.append(t(lang, f"News: {f.int(c.articles)} articles on {f.int(c.news_days)} days"
-                              + (f", {f.pct(c.negative_share, 0)} read as negative by Laya." if c.negative_share is not None else "."),
+                              + (f", {f.pct(c.negative_share, 0)} read as negative." if c.negative_share is not None else "."),
                         f"الأخبار: {f.int(c.articles)} مقالًا في {f.int(c.news_days)} يومًا"
-                        + (f"، {f.pct(c.negative_share, 0)} منها سلبية حسب Laya." if c.negative_share is not None else ".")))
+                        + (f"، {f.pct(c.negative_share, 0)} منها سلبية النبرة." if c.negative_share is not None else ".")))
     else:
         points.append(t(lang, "No articles in the study year (not the same as neutral news).",
                         "لا توجد مقالات في سنة الدراسة (وهذا لا يعني أن الأخبار محايدة)."))
@@ -789,8 +789,8 @@ CAN_DO = [
     ("Show the volatility ranking for a model and day", "عرض ترتيب التذبذب لنموذج ويوم"),
     ("Give one company's rank and explain why the model ranked it there", "إعطاء ترتيب شركة وشرح سبب ترتيب النموذج لها"),
     ("Explain why a rank changed between two days", "شرح سبب تغير الترتيب بين يومين"),
-    ("Compare predicted and actual ranks, companies, or models A to D and the naive baseline",
-     "مقارنة الترتيب المتوقع بالفعلي، أو مقارنة الشركات، أو النماذج من A إلى D وخط الأساس البسيط"),
+    ("Compare predicted and actual ranks, companies, or models A to D and the simple rule",
+     "مقارنة الترتيب المتوقع بالفعلي، أو مقارنة الشركات، أو النماذج من A إلى D والقاعدة البسيطة"),
     ("Say whether news helped in this study", "توضيح ما إذا كانت الأخبار قد ساعدت في هذه الدراسة"),
     ("List stored headlines for a company or period, and say what data the app holds",
      "عرض العناوين المخزنة لشركة أو فترة، وتوضيح البيانات المتاحة في التطبيق"),

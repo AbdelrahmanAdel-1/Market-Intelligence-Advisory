@@ -34,22 +34,22 @@ Light = Literal["red", "yellow", "green"]
 
 class Provenance(BaseModel):
     kind: Literal["real"] = "real"
-    note: str = ("Real results: the price-only risk ranker, run on the POC snapshot of 15 companies. It ranks "
-                 "expected price swings over the next 20 sessions, not expected profit or loss.")
+    note: str = ("Real results: the price model, run on the 15 companies in this prototype. It ranks "
+                 "expected price swings over the next 20 trading days, not expected profit or loss.")
     sources: list[str] = ["PostgreSQL: model_runs, predictions"]
 
 
-SENTIMENT = Provenance(note="Real results: the price + sentiment risk ranker from the sentiment experiment (the price "
-                            "ranker plus six Laya features), replayed on its own walk-forward schedule. Tested, not in use.",
+SENTIMENT = Provenance(note="Real results: the price + news tone model (the price model plus six news-tone inputs), "
+                            "trained only on the past on its own schedule. Tested, not in use.",
                        sources=["PostgreSQL: model_runs, predictions", "Laya output"])
 
 
-ANALYSIS = Provenance(note="Real results: the price + news analysis risk ranker (the price ranker plus six Laya tone "
-                            "features and four JAIS event features from approved articles), on the same walk-forward "
+ANALYSIS = Provenance(note="Real results: the price + news events model (the price model plus six news-tone "
+                            "inputs and four news-event inputs from approved articles), trained only on the past on the same "
                             "schedule as the other models. Tested, not in use.",
                        sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events (PASS only)"])
-NEWS_ONLY = Provenance(note="Real results: the news analysis risk ranker, which learns from the six Laya tone features "
-                             "and four JAIS event features only, with no prices, on the same walk-forward schedule. "
+NEWS_ONLY = Provenance(note="Real results: the news-only model, which learns from the six news-tone inputs "
+                             "and four news-event inputs only, with no prices, trained only on the past on the same schedule. "
                              "Tested, not in use.",
                         sources=["PostgreSQL: model_runs, predictions", "Laya output", "JAIS LLM events (PASS only)"])
 PROVENANCE = {"sentiment": SENTIMENT, "analysis": ANALYSIS, "newsOnly": NEWS_ONLY}

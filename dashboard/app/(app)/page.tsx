@@ -91,7 +91,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const basePeriod = baseline.ok ? baseline.data.periods.find((p) => p.key === "final_test") : undefined;
   const scoreRows: ScoreRow[] = [
     ...MODEL_ORDER.map((k, i) => ({ key: k, label: MODELS[k].label, value: unseen[i]?.scores.ndcg_3 ?? null })),
-    { key: "baseline" as const, label: "Naive baseline", value: basePeriod?.metrics.ndcg_3?.baseline ?? null },
+    { key: "baseline" as const, label: "Simple rule", value: basePeriod?.metrics.ndcg_3?.baseline ?? null },
     { key: "random" as const, label: "Random order", value: first?.random.ndcg_3 ?? null },
   ];
 

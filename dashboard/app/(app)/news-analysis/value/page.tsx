@@ -51,9 +51,9 @@ async function ValueBody() {
     <div className="grid gap-6">
       <InShort
         items={[
-          <>On news days, companies turned out {num(nextDay?.newsVsNoNews.difference, 2, true)} places more volatile the next session than the price model said{llmNextDay?.difference != null ? <>; on days with an LLM event, {num(llmNextDay.difference, 2, true)}</> : null}. A consistent hint, not yet proof{llmSummary ? <>: no test passes after correcting for the {llmSummary.tests} planned tests</> : null}.</>,
+          <>On news days, companies turned out {num(nextDay?.newsVsNoNews.difference, 2, true)} places more volatile the next session than the price model said{llmNextDay?.difference != null ? <>; on days with a news event, {num(llmNextDay.difference, 2, true)}</> : null}. A consistent hint, not yet proof{llmSummary ? <>: no test passes after correcting for the {llmSummary.tests} planned tests</> : null}.</>,
           <>
-            Adding news to the ranker: no evidence of improvement in this test period, for the tone (Laya){adopted.length ? " (one short-horizon version passed development, then tied on the unseen test)" : ""} and for the events (LLM)
+            Adding news to the ranking: no evidence of improvement in this test period, for the news tone{adopted.length ? " (one short-horizon version passed development, then tied on the unseen test)" : ""} and for the news events
             {unseenAnalysis ? <>, which scored {num(unseenAnalysis.newsScore, 2)} against {num(unseenAnalysis.priceScore, 2)} for prices alone on the unseen days</> : null}.
           </>,
           <>
@@ -68,14 +68,14 @@ async function ValueBody() {
 
       <Panel
         id="llm-residual"
-        title="The same test with LLM events"
+        title="The same test with news events"
         description={<>Do days with certain business events line up with the price model&apos;s <Term define={GLOSSARY.residual}>mistakes</Term>? Measured in places in the ranking of 15, <Term define={GLOSSARY.sameRank}>at the same predicted rank</Term>.</>}
         provenance={blocks.events}
         footnote={!real
-          ? "Illustrative: computed exactly as it will be on the real LLM output, but the events here are generated, so any pattern is not a result. The Laya version above is real."
+          ? "Illustrative: computed exactly as it will be on the real output, but the events here are generated, so any pattern is not a result. The news-tone version above is real."
           : llmSummary
-            ? `Real JAIS events from the ${int(llmSummary.approvedArticles)} articles the Evaluation Layer approved (${int(llmSummary.eventDays)} company-days with an event). ${llmSummary.tests} tests were fixed before the run and corrected together: the smallest corrected p-value is ${num(llmSummary.smallestHolmP, 2)}, so none passes. ${significant} of the ${llmResidual.length} shown fall under p = 0.05 before correction; read them as hints to check, not findings.`
-            : `Real JAIS events, approved articles only. ${llmResidual.length} tests side by side, so about ${num(llmResidual.length * 0.05, 1)} would fall under p = 0.05 by chance alone; ${significant} did. Read a single small p-value as a hint to check, not a finding.`}
+            ? `Real news events from the ${int(llmSummary.approvedArticles)} articles that passed the quality checks (${int(llmSummary.eventDays)} company-days with an event). ${llmSummary.tests} tests were fixed before the run and corrected together: the smallest corrected p-value is ${num(llmSummary.smallestHolmP, 2)}, so none passes. ${significant} of the ${llmResidual.length} shown fall under p = 0.05 before correction; read them as hints to check, not findings.`
+            : `Real news events, approved articles only. ${llmResidual.length} tests side by side, so about ${num(llmResidual.length * 0.05, 1)} would fall under p = 0.05 by chance alone; ${significant} did. Read a single small p-value as a hint to check, not a finding.`}
       >
         <LlmResidualTable rows={llmResidual} />
         {llmSummary && (
@@ -91,7 +91,7 @@ async function ValueBody() {
 
       <Panel
         id="ablation"
-        title="Adding news to the ranker (M0 to M6)"
+        title="Adding news inputs one at a time (steps 0 to 6)"
         description={<>M0 ranks on prices only. M1 to M6 each add one more sentiment feature. Scored with <Term define={GLOSSARY.ndcg}>NDCG@3</Term>: does the model put the truly most volatile 3 on top?</>}
         provenance={ablationProv}
         footnote={`Rule, fixed before testing: ${ablation.rule} The unseen test was looked at only once, after the choice. ${UNSEEN_NOTE} A random order scores about ${ranker ? num(ranker.randomNdcgAt3, 2) : "0.35"}; ${ranker ? pct(ranker.newsCoverage, 0) : "—"} of company-days had any news.`}
@@ -115,10 +115,10 @@ async function ValueBody() {
         provenance={screenProv}
         footnote={
           <span className="grid gap-1.5">
-            <span className="flex flex-wrap items-center gap-2"><FlagChip kind="negative" /> at least {pct(screening.thresholds.negative_share, 0)} of {int(screening.thresholds.negative_min_articles)}+ articles read negative (Laya, real)</span>
+            <span className="flex flex-wrap items-center gap-2"><FlagChip kind="negative" /> at least {pct(screening.thresholds.negative_share, 0)} of {int(screening.thresholds.negative_min_articles)}+ articles read negative (real)</span>
             <span className="flex flex-wrap items-center gap-2"><FlagChip kind="pending" /> {int(screening.thresholds.pending)}+ proposed, announced or approved events</span>
             <span className="flex flex-wrap items-center gap-2"><FlagChip kind="positive" /> {int(screening.thresholds.positive_strong)}+ positive events with intensity {num(screening.thresholds.strong, 1)} or more</span>
-            <span>{real ? "Event flags come from JAIS events on approved articles; the thresholds were set before the real output arrived. " : "* From the illustrative LLM block; thresholds will be reviewed on the real output. "}A flag is a reason to read the news, not a trading signal.</span>
+            <span>{real ? "Event flags come from news events in approved articles; the thresholds were set before the real output arrived. " : "* From the illustrative news-event block; thresholds will be reviewed on the real output. "}A flag is a reason to read the news, not a trading signal.</span>
           </span>
         }
       >

@@ -30,7 +30,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 const REAL: Provenance = {
   kind: "real",
-  note: "Real EGX prices, each model's daily volatility rank and reasons, and Laya news tone for the POC year (1 Aug 2021 to 31 Jul 2022).",
+  note: "Real EGX prices, each model's daily volatility rank and reasons, and news tone for the study year (1 Aug 2021 to 31 Jul 2022).",
   sources: ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"],
 };
 
@@ -142,7 +142,7 @@ function Summary({ d, href, ctx, row }: { d: PocCompanyDetail; href: (t: string)
         <KpiTile label="Change over the year" provenance={REAL} value={<Change value={c.yearChange} className="text-[30px] leading-9 font-semibold [&_svg]:size-6" />} sub="1 Aug 2021 to 31 Jul 2022, adjusted for dividends and splits." />
         <KpiTile label={`Place in model ${m.letter}'s ranking`} provenance={REAL} value={row ? <span className="flex items-center gap-2">{row.rank}<span className="text-[15px] font-normal text-muted-foreground">of 15</span></span> : DASH}
           sub={row ? <span className="flex flex-wrap items-center gap-1.5"><RiskLightTag light={row.light} /> {LIGHTS[row.light].meaning.toLowerCase()}, on {session(ctx.date)}.</span> : `Model ${m.letter} has no prediction for this company on ${session(ctx.date)}.`} />
-        <KpiTile label="News" provenance={REAL} value={news.articles ? `${int(news.articles)} articles` : DASH} sub={news.articles ? `${pct(news.negativeShare, 0)} read as negative by Laya, on ${int(news.newsDays)} days.` : "No articles in the POC year (not the same as neutral news)."} />
+        <KpiTile label="News" provenance={REAL} value={news.articles ? `${int(news.articles)} articles` : DASH} sub={news.articles ? `${pct(news.negativeShare, 0)} read as negative, on ${int(news.newsDays)} days.` : "No articles in the study year (not the same as neutral news)."} />
       </div>
 
       <div className="grid grid-cols-1 gap-6 main-lg:grid-cols-5">
@@ -160,7 +160,7 @@ function Summary({ d, href, ctx, row }: { d: PocCompanyDetail; href: (t: string)
         </Panel>
       </div>
 
-      <Panel id="latest-news" title="Latest news" description="The three most recent articles about the company, with Laya's tone."
+      <Panel id="latest-news" title="Latest news" description="The three most recent articles about the company, with the tone the AI read in each."
         footnote={<Link href={href("news")} className={linkCls}>News by month and more articles <ArrowRight className="size-3.5" aria-hidden /></Link>}>
         <Headlines items={news.latest.slice(0, 3)} />
       </Panel>
@@ -170,7 +170,7 @@ function Summary({ d, href, ctx, row }: { d: PocCompanyDetail; href: (t: string)
 
 function PriceTab({ d }: { d: PocCompanyDetail }) {
   const { prices, company: c } = d;
-  if (prices.length === 0) return <Panel><p className="text-dense text-muted-foreground">No usable prices for this company in the POC year.</p></Panel>;
+  if (prices.length === 0) return <Panel><p className="text-dense text-muted-foreground">No usable prices for this company in the study year.</p></Panel>;
   const hi = prices.reduce((a, b) => (b.adjClose > a.adjClose ? b : a));
   const lo = prices.reduce((a, b) => (b.adjClose < a.adjClose ? b : a));
   let peak = prices[0].adjClose;
@@ -188,7 +188,7 @@ function PriceTab({ d }: { d: PocCompanyDetail }) {
   ];
   return (
     <div className="grid gap-6">
-      <ChartPanel id="price" title="Adjusted closing price" description="Every session of the POC year, adjusted for dividends and splits so the moves are comparable. Hover for the price as traded."
+      <ChartPanel id="price" title="Adjusted closing price" description="Every trading day of the study year, adjusted for dividends and splits so the moves are comparable. Hover for the price as traded."
         provenance={REAL}
         table={<DataTable caption="Daily closing price" head={["Session", "Adjusted close (EGP)", "Close as traded (EGP)"]}
           rows={[...prices].reverse().map((p) => [date(p.date), egp(p.adjClose), egp(p.close)])} />}
@@ -279,7 +279,7 @@ function NewsTab({ d }: { d: PocCompanyDetail }) {
         ))}
       </div>
 
-      <ChartPanel id="tone-months" title="News tone by month" description="Articles about the company each month, split by the tone Laya read in them."
+      <ChartPanel id="tone-months" title="News tone by month" description="Articles about the company each month, split by the tone the AI read in them."
         provenance={REAL}
         table={<DataTable caption="Articles per month by tone" head={["Month", "Positive", "Neutral", "Negative"]}
           rows={news.months.map((m) => [month(`${m.month}-01`), int(m.positive), int(m.neutral), int(m.negative)])} />}
@@ -301,7 +301,7 @@ function NewsTab({ d }: { d: PocCompanyDetail }) {
 }
 
 function Headlines({ items }: { items: PocCompanyDetail["news"]["latest"] }) {
-  if (items.length === 0) return <p className="text-dense text-muted-foreground">No articles about this company in the POC year.</p>;
+  if (items.length === 0) return <p className="text-dense text-muted-foreground">No articles about this company in the study year.</p>;
   return (
     <ul className="divide-y divide-border/60">
       {items.map((a) => (

@@ -36,9 +36,9 @@ export function BaselineSection({ baseline, metric }: { baseline: Baseline; metr
         <span className="font-medium text-foreground">Rule, fixed before testing:</span> {baseline.rule} Highest volatility ranks first. It needs no training, so any model worth using should beat it.
       </p>
 
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Price model against the naive baseline">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Price model against the simple rule">
         <table className="w-full min-w-[640px] border-collapse text-body">
-          <caption className="sr-only">{`${info.name} of the naive baseline and the price model, with the difference and its 95% range`}</caption>
+          <caption className="sr-only">{`${info.name} of the simple rule and the price model, with the difference and its 95% range`}</caption>
           <thead className="border-b border-border text-left text-caption text-muted-foreground">
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">Period</th>

@@ -290,7 +290,7 @@ async function View({ searchParams }: { searchParams: Promise<SearchParams> }) {
           id="news-tone"
           className="col-span-12 main-lg:col-span-6"
           title="News tone"
-          description="Average Laya net tone (positive minus negative, −1 to +1) over the week's sessions with news. Weeks without news are gaps, not neutral."
+          description="Average net news tone (positive minus negative, −1 to +1) over the week's trading days with news. Weeks without news are gaps, not neutral."
           legend={legend}
           table={tableOf(weeks, newsWeeks.map((c) => c.map((w) => w.tone)), (v) => num(v, 2, true), "Average net tone per week")}
         >

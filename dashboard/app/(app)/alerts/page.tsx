@@ -14,14 +14,14 @@ export const metadata: Metadata = { title: "Alerts" };
 
 const REAL: Provenance = {
   kind: "real",
-  note: "Rules are checked against the real daily data of the 15 POC companies (volatility ranks and Laya news tone), replayed over the POC year. Rules are stored in this browser.",
+  note: "Rules are checked against the real daily data of the 15 companies in this prototype (volatility ranks and news tone), replayed over the study year. Rules are stored in this browser.",
   sources: ["PostgreSQL: model_runs, predictions", "Laya output"],
 };
 
 export default function AlertsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
     <>
-      <PageHeader title="Alerts" description="Rules that flag volatility rank changes and news for the companies you follow, and every time they would have fired during the POC year." provenance={REAL} />
+      <PageHeader title="Alerts" description="Rules that flag volatility rank changes and news for the companies you follow, and every time they would have fired during the study year." provenance={REAL} />
       <Suspense fallback={<PanelSkeleton height={360} />}>
         <Alerts searchParams={searchParams} />
       </Suspense>

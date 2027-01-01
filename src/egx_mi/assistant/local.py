@@ -179,7 +179,10 @@ def _term(norm: str) -> tuple[str | None, str]:
             if len(k) >= 4:
                 names.append((k, key))
     names += [("ndcg 3", "ndcg3"), ("ndcg3", "ndcg3"), ("ndcg", "ndcg3"), ("baseline", "naive_baseline"),
-              ("خط الاساس", "naive_baseline"), ("walk forward", "walk_forward")]
+              ("خط الاساس", "naive_baseline"), ("walk forward", "walk_forward"),
+              # Old names, still understood after the plain-language rename (docs/glossary.md).
+              ("naive baseline", "naive_baseline"), ("التقييم المتدرج", "walk_forward"), ("laya", "laya_sentiment"),
+              ("sentiment", "laya_sentiment"), ("jais", "jais_events"), ("guardrails", "guardrails"), ("guardrail", "guardrails")]
     hits = {}
     original = norm
     for n, key in sorted(names, key=lambda p: -len(p[0])):

@@ -20,7 +20,7 @@ export function flagLookup(guardrails: Guardrails["guardrails"] | undefined): Re
 /** Fallback names for the guardrail findings an article can carry. `holds`: it stops the article (REVIEW); the rest are notes. */
 export const FLAG_LABEL: Record<string, FlagInfo> = {
   laya_aggregation_methods_disagree: {
-    label: "Laya methods disagree",
+    label: "Tone methods disagree",
     guardrail: "G4",
     meaning: "The article was scored in chunks and the three ways of combining them gave different labels.",
   },
@@ -59,7 +59,7 @@ export function FlagChip({ code, info }: { code: string; info?: Record<string, F
 
 export function DecisionChip({ decision }: { decision: FeedItem["decision"] }) {
   const map = {
-    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", label: "Pass", title: "Passed the guardrails: approved for the next NLP stage" },
+    PASS: { icon: ShieldCheck, cls: "border-pos/40 bg-pos-bg text-pos", label: "Pass", title: "Passed the quality checks: approved for use" },
     REVIEW: { icon: ShieldAlert, cls: "border-warn/40 bg-warn-bg text-warn", label: "Review", title: "Held for review: not used until it is fixed and passes" },
     REJECT: { icon: ShieldX, cls: "border-neg/40 bg-neg-bg text-neg", label: "Reject", title: "Rejected: never used" },
   }[decision];
@@ -156,7 +156,7 @@ export function FeedArticle({ a, names, info = FLAG_LABEL }: { a: FeedItem; name
           ))}
         </span>
         <span className="inline-flex items-center gap-2">
-          <span className="text-caption text-subtle">Laya</span>
+          <span className="text-caption text-subtle">Tone</span>
           <PolarityTag polarity={a.sentiment} />
           <ToneBar a={a} />
         </span>

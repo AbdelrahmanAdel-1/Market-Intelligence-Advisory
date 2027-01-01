@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { TechnicalDetails } from "@/components/data/technical";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/data/page-header";
@@ -21,7 +22,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 const HEADER: Provenance = {
   kind: "real",
-  note: "Evaluation Layer v1.9 on the JAIS event output and Laya's sentiment for the 1,803 POC articles. The saved run is imported as it is, not re-run.",
+  note: "The saved quality-check run on the news tone and news events of the 1,803 articles in this prototype. It is imported as it is, not re-run.",
   sources: ["Evaluation Layer v1.9", "JAIS event output", "Laya output", "PostgreSQL"],
 };
 
@@ -30,7 +31,7 @@ export default function NlpQualityPage({ searchParams }: { searchParams: Promise
     <>
       <PageHeader
         title="Quality checks"
-        description="Can the NLP output be trusted? Every article goes through eight checks, called guardrails, on Laya's sentiment and the LLM's events. Each article ends as Pass, Review or Reject."
+        description="Can the AI reading of the news be trusted? Every article goes through eight automatic quality checks on its news tone and news events. Each article ends as Approved, Needs review or Rejected."
         provenance={HEADER}
       />
       <Suspense fallback={<PanelSkeleton height={520} />}>
@@ -87,20 +88,20 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
             and are approved for the next NLP stage ({int(q.level2)} event-company records). {int(review)} are held for review{reject ? `, ${int(reject)} rejected` : ", none rejected"}.
           </>,
           <>
-            Of the {int(review)} held: {int(q.reviewGroups.noEvent)} have no event and the run cannot confirm the LLM finished them; {int(q.reviewGroups.problem)} have a problem a check found.{" "}
+            Of the {int(review)} held: {int(q.reviewGroups.noEvent)} have no event and the run cannot confirm the AI finished them; {int(q.reviewGroups.problem)} have a problem a check found.{" "}
             <a href="#held" className="font-medium text-link hover:underline">
               See them
             </a>
           </>,
           ...(holds.length ? [<>Most common reasons: {list(holds.slice(0, 4))}.</>] : []),
           <>
-            {notes.length ? <>Notes never block an article; the most common: {list(notes.slice(0, 3))}.</> : "No guardrail raised a note."}
-            {off.length ? ` ${off.map((g) => g.id).join(", ")} (${off.map((g) => g.name.toLowerCase()).join(", ")}) is switched off for the POC.` : ""}
+            {notes.length ? <>Notes never block an article; the most common: {list(notes.slice(0, 3))}.</> : "No check raised a note."}
+            {off.length ? ` ${off.map((g) => g.id).join(", ")} (${off.map((g) => g.name.toLowerCase()).join(", ")}) is switched off in this prototype.` : ""}
           </>,
         ]}
         note={
           <>
-            Guardrails check that the output is complete, well-formed, consistent and on time. They do not say whether Laya&apos;s label or the LLM&apos;s event is <em>right</em>: that needs a set of articles labelled by people.
+            The checks make sure the output is complete, well-formed, consistent and on time. They do not say whether the tone or the event the AI found is <em>right</em>: that needs a set of articles labelled by people.
           </>
         }
       />
@@ -155,7 +156,7 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
       <Panel
         id="guardrails"
         title="The eight checks"
-        description="One row per guardrail: what it looks at, whether a failure can stop an article, and what it found in this run. Counted in articles."
+        description="One row per check: what it looks at, whether a failure can stop an article, and what it found in this run. Counted in articles."
         provenance={provenance}
       >
         <GuardrailList guardrails={q.guardrails} total={total} />
@@ -164,10 +165,10 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
       <div className="grid gap-6 main-xl:grid-cols-2">
         <Panel
           id="laya"
-          title="How sure is Laya?"
+          title="How sure is the tone reading?"
           description={
             <>
-              Laya gives each article three probabilities. The highest one is its label. A low top probability, or a small{" "}
+              The tone reading gives each article three probabilities. The highest one is its label. A low top probability, or a small{" "}
               <Term define="The gap between the most likely and the second most likely label. Below 10 points, the label could easily have gone the other way.">margin</Term>{" "}
               over the runner-up, means a close call.
             </>
@@ -189,22 +190,22 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
           </dl>
           <ConfidenceBars bins={q.laya.confidence} />
           <p className="mt-3 text-caption text-muted-foreground">
-            Labels: {int(q.laya.labels.positive ?? 0)} positive, {int(q.laya.labels.neutral ?? 0)} neutral, {int(q.laya.labels.negative ?? 0)} negative. These are Laya&apos;s own probabilities, not calibrated accuracy (median margin{" "}
+            Labels: {int(q.laya.labels.positive ?? 0)} positive, {int(q.laya.labels.neutral ?? 0)} neutral, {int(q.laya.labels.negative ?? 0)} negative. These are the AI&apos;s own probabilities, not calibrated accuracy (median margin{" "}
             {q.laya.medianMargin == null ? "—" : num(q.laya.medianMargin, 2)}).
           </p>
         </Panel>
 
         <Panel
           id="disagree"
-          title="When Laya's methods disagree"
-          description={`Long articles are scored in chunks. Laya combines them three ways and uses the length-weighted one. In ${int(disagree)} articles (${pct(disagree / total, 0)}) the three did not agree. G4 notes this; on its own it does not hold the article.`}
+          title="When the tone methods disagree"
+          description={`Long articles are scored in chunks. The tone reading combines them three ways and uses the length-weighted one. In ${int(disagree)} articles (${pct(disagree / total, 0)}) the three did not agree. G4 notes this; on its own it does not hold the article.`}
           provenance={provenance}
         >
           <ExampleList examples={q.examples.methods.slice(0, 5)} />
         </Panel>
       </div>
 
-      <Panel id="companies" title="By company" description="The 15 POC companies. Click a ticker to read its articles." provenance={provenance}>
+      <Panel id="companies" title="By company" description="The 15 companies in this prototype. Click a ticker to read its articles." provenance={provenance}>
         <CompanyQuality companies={q.companies} />
       </Panel>
 
@@ -221,13 +222,14 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
           >
             {q.examples.timing.length ? <ExampleList examples={q.examples.timing.slice(0, 6)} timing info={info} /> : <p className="text-dense text-muted-foreground">No timing notes.</p>}
           </Panel>
-          <Panel id="run" title="Run details" description="What the run used, for anyone checking it." provenance={provenance} className="main-xl:col-span-2">
+          <Panel id="run" title="Run details" description="What the run used, for anyone checking it. The technical names are kept here so the run can be traced." provenance={provenance} className="main-xl:col-span-2">
+            <TechnicalDetails label="Show the run details">
             <dl className="grid gap-x-8 gap-y-2 text-dense main-sm:grid-cols-2">
               {[
                 ["Run id", q.run.runId],
                 ["Config", q.run.configVersion],
                 ["Output schema", `Unified guardrail output v${q.run.unifiedOutput} · contract ${q.run.schemaVersion}`],
-                ["Counted in", `${int(q.units.articles)} articles (checked as ${int(q.units.reports ?? q.units.articles)} units: ${int(q.units.eventUnits)} LLM event-company units plus whole articles)`],
+                ["Counted in", `${int(q.units.articles)} articles (checked as ${int(q.units.reports ?? q.units.articles)} units: ${int(q.units.eventUnits)} event-company units plus whole articles)`],
                 ["Event model", q.run.eventModel ?? "—"],
                 [
                   "Loaded JAIS file",
@@ -248,7 +250,8 @@ async function Quality({ searchParams }: { searchParams: Promise<SearchParams> }
                 </div>
               ))}
             </dl>
-            <p className="mt-4 text-caption text-muted-foreground">The run was made by the Evaluation Layer team and is imported, not re-run. To reload this page from its files:</p>
+            </TechnicalDetails>
+            <p className="mt-4 text-caption text-muted-foreground">The run was made by the quality-check team and is imported, not re-run. To reload this page from its files:</p>
             <pre className="mt-2 overflow-x-auto rounded-md bg-surface-2 p-3 text-[12px]">python -X utf8 -m egx_mi.models.news_analysis</pre>
           </Panel>
         </div>

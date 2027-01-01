@@ -22,8 +22,8 @@ export function ResearchPanel({ research, provenance }: { research: Research; pr
       footnote={`Diagnostic, not a trading result. ${int(period.scoredDates)} ranked days, ${date(period.first)} to ${date(period.last)}. News and no-news days are compared at the same predicted rank, because the model's most volatile pick can only turn out calmer. 95% intervals resample whole dates. Nine tests were planned; after correcting for testing nine things, the smallest adjusted p-value is ${num(smallestHolmP, 2)}.`}
     >
       <div className="mb-5 grid gap-3 main-md:grid-cols-3">
-        <Finding tone="neutral" title="Laya’s tone: no evidence of improvement">
-          Negative news is not followed by more unexpected volatility than other news, at any horizon. A model that learns from Laya&apos;s features does not predict the errors better than a simple baseline.
+        <Finding tone="neutral" title="News tone: no evidence of improvement">
+          Negative news is not followed by more unexpected volatility than other news, at any horizon. A model that learns from news tone does not predict the errors better than a simple rule.
         </Finding>
         <Finding tone="neutral" title="News days and next-day volatility">
           At the same predicted rank, companies with news were {num(nextDay?.newsVsNoNews.difference, 2, true)} places more volatile the next session. Same direction in both halves of the year ({num(s.firstHalf, 2, true)}, {num(s.secondHalf, 2, true)}) and with any one company left out ({num(s.leaveOneCompanyOut[0], 2, true)} to {num(s.leaveOneCompanyOut[1], 2, true)}), but it does not pass the correction for the nine planned tests.
@@ -39,7 +39,7 @@ export function ResearchPanel({ research, provenance }: { research: Research; pr
               <th scope="col" className="px-3 py-2 font-medium">Outcome window</th>
               <th scope="col" className="px-3 py-2 font-medium">News day vs no news<ForestScale /></th>
               <th scope="col" className="px-3 py-2 font-medium">Negative vs other news<ForestScale /></th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Laya model, out of sample</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">News-tone model, on unseen days</th>
             </tr>
           </thead>
           <tbody>
@@ -72,10 +72,10 @@ export function AgreementMatrix({ agreement }: { agreement: NewsAgreement }) {
   return (
     <div>
       <table className="w-full border-collapse text-dense">
-        <caption className="sr-only">Laya label by LLM polarity, number of article-company pairs</caption>
+        <caption className="sr-only">Article tone by event direction, number of article-company pairs</caption>
         <thead>
           <tr className="text-caption text-muted-foreground">
-            <th scope="col" className="px-2 py-1.5 text-left font-medium">Laya ↓ · LLM →</th>
+            <th scope="col" className="px-2 py-1.5 text-left font-medium">Tone ↓ · Events →</th>
             {agreement.labels.map((l) => <th key={l} scope="col" className="px-2 py-1.5 text-right font-medium">{cap(l)}</th>)}
           </tr>
         </thead>
@@ -88,7 +88,7 @@ export function AgreementMatrix({ agreement }: { agreement: NewsAgreement }) {
                   <div
                     className={cn("num rounded-[4px] px-2 py-2 text-right", i === j ? "font-semibold text-foreground" : "text-text-2")}
                     style={{ background: `color-mix(in oklab, var(--series-news) ${Math.round((v / max) * 45)}%, transparent)` }}
-                    title={`Laya ${agreement.labels[i]}, LLM ${agreement.labels[j]}: ${v} pairs`}
+                    title={`Tone ${agreement.labels[i]}, events ${agreement.labels[j]}: ${v} pairs`}
                   >
                     {int(v)}
                   </div>
@@ -225,11 +225,11 @@ export function DisagreementList({ items }: { items: NewsAnalysis["disagreements
           <p dir="rtl" lang="ar" className="ar text-right text-dense font-medium text-foreground">{d.title}</p>
           <dl className="grid grid-cols-2 gap-2 text-dense">
             <div className="rounded-sm bg-surface-2 px-2.5 py-1.5">
-              <dt className="text-caption text-muted-foreground">Laya reads</dt>
+              <dt className="text-caption text-muted-foreground">Tone reads</dt>
               <dd className="flex items-center gap-2"><PolarityTag polarity={d.laya.label} /><span className="num text-caption text-muted-foreground">{pct(d.laya[d.laya.label], 0)} sure</span></dd>
             </div>
             <div className="rounded-sm bg-surface-2 px-2.5 py-1.5">
-              <dt className="text-caption text-muted-foreground">LLM reads*</dt>
+              <dt className="text-caption text-muted-foreground">Events read*</dt>
               <dd><PolarityTag polarity={d.llmPolarity} /></dd>
             </div>
           </dl>

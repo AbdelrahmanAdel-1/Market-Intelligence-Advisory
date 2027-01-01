@@ -99,7 +99,7 @@ test.describe("Dalil", () => {
 
     await panel.getByRole("button", { name: "Which companies are expected to move most?" }).click();
     const answer = panel.locator("article").first();
-    await expect(answer).toContainText("Model C (Price + news analysis) top 5 for expected volatility on 26 May 2022");
+    await expect(answer).toContainText("Model C (Price + news events) top 5 for expected volatility on 26 May 2022");
     await expect(answer.getByRole("list", { name: "What I understood" })).toBeVisible();
     await expect(answer).toContainText("Historical study, Aug 2021 to Jul 2022.");
     await expect(answer).toContainText("Model C is early research.");
@@ -146,7 +146,7 @@ test.describe("Dalil", () => {
     await panel.getByRole("textbox").fill("Top 5 most volatile companies for model B on 31 Jul 2022");
     await panel.getByRole("textbox").press("Enter");
     const ask = panel.locator("article").first();
-    await expect(ask).toContainText("Model B (Price + sentiment) has no ranking for 31 Jul 2022. Nearest prediction days:");
+    await expect(ask).toContainText("Model B (Price + news tone) has no ranking for 31 Jul 2022. Nearest prediction days:");
     await ask.getByRole("button", { name: "22 Jun 2022" }).click();
     await expect(panel.locator("article").nth(1)).toContainText("on 22 Jun 2022");
   });
@@ -336,7 +336,7 @@ test.describe("Dalil", () => {
     await panel.getByLabel("Ask Dalil about the data in this app").fill("something unclear");
     await page.keyboard.press("Enter");
     await panel.locator("article").first().getByRole("button", { name: "Compare the models" }).click();
-    await expect(panel.locator("article").nth(1)).toContainText("NDCG@3");
+    await expect(panel.locator("article").nth(1)).toContainText("Top-3 score");
   });
 
   test("phones: the launcher is a compact button in the header and the first-visit note is in the page", async ({ browser }) => {

@@ -51,8 +51,8 @@ TICKERS: dict[str, str] = POC["companies"]
 
 class Provenance(BaseModel):
     kind: str = "real"
-    note: str = ("Real data for the 15 POC companies, 1 Aug 2021 to 31 Jul 2022: EGX prices, the risk ranker's "
-                 "daily ranks and reasons, and Laya news tone. Industry is public company information.")
+    note: str = ("Real data for the 15 companies in this prototype, 1 Aug 2021 to 31 Jul 2022: EGX prices, the price "
+                 "model's daily ranks and reasons, and news tone. Industry is public company information.")
     sources: list[str] = ["PostgreSQL: poc_stock_prices_daily, model_runs, predictions", "Laya output"]
 
 
