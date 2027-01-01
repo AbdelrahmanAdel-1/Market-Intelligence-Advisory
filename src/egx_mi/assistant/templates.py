@@ -127,6 +127,9 @@ class Answer:
     sources: list[Source] = field(default_factory=list)
     buttons: list[Button] = field(default_factory=list)   # follow-ups or clarification options
     mascot: str = "idle"    # happy only for an answer with data
+    # Structured copy of numbers already in the answer, for the interface's cards (bars, lists). Display strings come
+    # from the same formatter and pass the same check; raw numbers are only bar lengths, never shown as text.
+    visual: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -288,6 +291,25 @@ def _btn(lang: str, en: str, ar: str, action: dict) -> Button:
     return Button(t(lang, en, ar), action)
 
 
+def _plain_name(lang: str, companies: Companies, ticker: str) -> str | None:
+    """The company's name without its ticker (the card shows the ticker separately)."""
+    ref = companies.refs.get(ticker)
+    if ref is None:
+        raise Missing(ticker)
+    return (ref.name_ar or ref.name_en) if lang == "ar" else ref.name_en
+
+
+def _strings(x) -> list[str]:
+    """Every string inside a visual (numbers for bar lengths are not shown as text)."""
+    if isinstance(x, str):
+        return [x]
+    if isinstance(x, dict):
+        return [s for v in x.values() for s in _strings(v)]
+    if isinstance(x, (list, tuple)):
+        return [s for v in x for s in _strings(v)]
+    return []
+
+
 def _group(lang: str, light: str) -> str:
     en, ar = GROUP[light]
     return t(lang, en, ar)
@@ -316,8 +338,13 @@ def ranking(q: Query, day: D.Day, f: Fmt, companies: Companies) -> Answer:
               t(lang, "Daily volatility: how much the price typically moved in a day over the last 20 sessions.",
                 "التذبذب اليومي: مقدار تحرك السعر المعتاد في اليوم خلال آخر 20 جلسة.")]
     top = rows[0].ticker
+    visual = {"kind": "ranking", "date": f.date(day.date), "total": f.int(day.total), "rows": [
+        {"rank": f.int(r.rank), "ticker": r.ticker, "name": _plain_name(lang, companies, r.ticker), "light": r.light,
+         "group": _group(lang, r.light),
+         "volatility": None if r.daily_volatility is None else "±" + f.pct(r.daily_volatility),
+         "value": r.daily_volatility} for r in rows]}
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, {"head": head, "rows": body},
-                  notes=_notes(q, NOT_ADVICE),
+                  notes=_notes(q, NOT_ADVICE), visual=visual,
                   sources=[Source(t(lang, "Risk ranking", "ترتيب المخاطر"), href("/risk-ranking", q.model, day.date))],
                   buttons=[_btn(lang, f"Why is {top} first?", f"لماذا {top} في المركز الأول؟",
                                 _act(q, "why_rank", companies=[top])),
@@ -382,7 +409,17 @@ def why_rank(q: Query, w: D.Why, f: Fmt, companies: Companies) -> Answer:
         rows.append([label, f.measure(p.unit, p.value), f.measure(p.unit, p.median), f.pts(p.push)])
     if not points or not rows:
         raise Missing("pushes")
+    bars = []
+    for g in [g for g in w.groups if abs(g.push) >= 0.0005][:5]:
+        label = g.label_en if lang == "en" else FACTOR_AR.get(g.id)
+        if label is None:
+            raise Missing(g.id)
+        bars.append({"label": f.label(label), "display": f.pts(g.push), "value": g.push})
+    visual = {"kind": "why", "ticker": ticker, "name": _plain_name(lang, companies, ticker), "rank": f.int(w.rank),
+              "total": f.int(w.total), "light": w.light, "group": _group(lang, w.light),
+              "from_average": f.pts(w.from_average), "bars": bars}
     return Answer("answer", lang, q.intent, text, _understood(q, f, companies), points, {"head": head, "rows": rows},
+                  visual=visual,
                   notes=_notes(q, WHY_NOTE, {"en": "Points: 100 points is the full width of the volatility score scale.",
                                              "ar": "النقاط: 100 نقطة هي العرض الكامل لمقياس درجة التذبذب."}),
                   sources=[Source(t(lang, "Explainability: why here", "قابلية التفسير: لماذا هذا الترتيب"),
@@ -915,6 +952,8 @@ def check(a: Answer, f: Fmt, allowed_text: tuple[str, ...] = ()) -> Answer:
     shown = [a.text, *a.points, *a.notes, *a.understood, *(b.label for b in a.buttons)]
     if a.table:
         shown += [*a.table["head"], *(c for row in a.table["rows"] for c in row)]
+    if a.visual:
+        shown += _strings(a.visual)
     known = {tok.lstrip("±+−") for v in f.values for tok in NUMBER.findall(v)}
     fixed = {tok.lstrip("±+−") for x in allowed_text for tok in NUMBER.findall(x)}
     for text in shown:

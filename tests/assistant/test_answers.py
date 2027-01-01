@@ -195,3 +195,29 @@ def test_check_rejects_an_unsourced_number_and_a_foreign_link():
 def test_date_formats_in_both_languages():
     assert T.Fmt("en").date(dt.date(2022, 5, 26)) == "26 May 2022"
     assert T.Fmt("ar").date(dt.date(2022, 5, 26)) == "26 مايو 2022\u200f"
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_ranking_and_why_carry_a_visual_with_the_same_numbers(engine, lang):
+    r = ask_action(engine, lang, intent="ranking", model="A", date=DATE, top_n=5).answer
+    v = r.visual
+    assert v["kind"] == "ranking" and len(v["rows"]) == 5
+    assert [row["ticker"] for row in v["rows"]] == re.findall(r"[A-Z]{3,5}", r.text)[-5:]
+    table_vol = [row[3] for row in r.table["rows"]]
+    assert [row["volatility"] or T.DASH for row in v["rows"]] == table_vol
+    assert all(row["light"] in ("red", "yellow", "green") for row in v["rows"])
+    w = ask_action(engine, lang, intent="why_rank", model="A", date=DATE, companies=["ABUK"]).answer.visual
+    assert w["kind"] == "why" and w["ticker"] == "ABUK" and 1 <= len(w["bars"]) <= 5
+    assert all(isinstance(b["value"], float) and b["display"] for b in w["bars"])
+
+
+def test_answers_without_a_card_have_no_visual(engine):
+    assert ask_action(engine, "en", intent="compare_models").answer.visual is None
+
+
+def test_check_covers_the_visual():
+    f = T.Fmt("en")
+    ok = T.Answer("answer", "en", "ranking", "x", visual={"kind": "ranking", "rows": [{"rank": f.int(3), "value": 0.5}]})
+    T.check(ok, f)   # raw bar lengths are not shown text
+    with pytest.raises(T.CheckFailed):
+        T.check(T.Answer("answer", "en", "ranking", "x", visual={"kind": "ranking", "rows": [{"rank": "97"}]}), f)

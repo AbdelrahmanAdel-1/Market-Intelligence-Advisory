@@ -295,7 +295,7 @@ class Engine:
                 q = Query(**{**q.__dict__, "date_from": span.first, "date": span.last})
         latest = ref.calendar.dates["price"][-1]
         try:
-            step("data")
+            step("data", via=q.intent)   # which answer is being prepared, for the interface's label
             a = T.with_related(self._render(conn, q, f, ref, latest), q)
             step("verify")
             allowed = T.FIXED_TEXT + ([TERMS[q.term][2], TERMS[q.term][3]] if q.intent == "glossary" and q.term else [])

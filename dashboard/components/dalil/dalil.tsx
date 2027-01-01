@@ -1,61 +1,59 @@
 "use client";
 
 /**
- * Dalil (دليل): the launcher and the panel. Every answer text comes from our server templates; this file
- * only lays them out. Never opens by itself. Hidden during the guided demo.
+ * Dalil (دليل): the launcher and the panel. Every answer text comes from our server templates; this file only lays
+ * them out. Never opens by itself. Hidden during the guided demo.
  *
- * Where the launcher sits, so it never covers data or controls:
- * - large screens: floating bottom-right inside the page's right gutter (main and footer keep it empty);
- * - phones and tablets: a compact button in the header (#dalil-slot), and the first-visit note in the page flow
- *   (#dalil-note), where it pushes content down instead of covering it.
+ * Sizes: side panel, resizable, and full screen.
+ * - 1280 px and wider: the side panel pushes and resizes the page (never covers it). 380-600 px, default 440,
+ *   the last width is remembered.
+ * - below 1280 px: the side panel overlays the page. Phones: always full screen, with the input above the keyboard.
+ * - full screen fills the app window: messages in a centred column (max 820 px); on wide screens a side column shows
+ *   suggested questions and the current model, date and company.
+ * The conversation, typed text and scroll position survive size changes. Esc leaves full screen first, then closes.
+ * Exactly one scroll area (the messages); header and input stay fixed.
  * Progress shows only the steps the server reports as they really start (streamed), nothing invented.
  */
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, CornerDownRight, ExternalLink, Eraser, Loader2, RotateCcw, SendHorizontal, Square, X } from "lucide-react";
+import { ArrowDown, Info, Maximize2, Minimize2, SendHorizontal, Square, SquarePen, X } from "lucide-react";
+import { MODELS } from "@/lib/models";
 import { cn } from "@/lib/utils";
+import { ContextChips, dayLabel, dayOf, modelOf } from "./context-chips";
 import { DalilMascot, type MascotState } from "./mascot";
-import { suggestionsFor } from "./suggestions";
-import type { DalilAction, DalilAnswer, DalilContext, DalilReply, Message } from "./types";
+import { ARABIC, DalilMessage, TypingBubble, UserMessage, Welcome, knownStep, type Step } from "./messages";
+import { suggestionsFor, welcomeCards } from "./suggestions";
+import type { Company, DalilAction, DalilAnswer, DalilCalendar, DalilContext, DalilReply, DalilUser, Message } from "./types";
 
-type Company = { ticker: string; nameEn: string; nameAr: string | null };
-
-const ARABIC = /[\u0600-\u06FF]/;
-/** A table cell that is a number (rank, %, points, EGP): kept on one line. */
-const NUMERIC = /^[\u2066]?(?:EGP |[±+\u2212[]|\d)/;
-const STUDY = { first: "2021-08-01", last: "2022-07-31" };
-const MODELS = [
-  { value: "", label: "Page model" },
-  { value: "a", label: "A · Price" },
-  { value: "sentiment", label: "B · + sentiment" },
-  { value: "analysis", label: "C · + news analysis" },
-  { value: "news-only", label: "D · News only" },
-];
-const NOTICE_EN = "Dalil answers only from this app's data. It may misunderstand a question, so check what it understood.";
-const NOTICE_AR = "يجيب دليل فقط من بيانات هذا التطبيق. قد يسيء فهم السؤال، لذا تحقق مما فهمه.";
 const UNAVAILABLE: DalilAnswer = {
   status: "unavailable", language: "en", intent: "none", text: "Dalil is unavailable right now. The rest of the dashboard still works.",
   understood: [], points: [], table: null, stories: [], notes: [], sources: [], buttons: [], mascot: "error",
 };
 const SEEN_BUBBLE = "dalil:bubble-dismissed";
-const HOPPED = "dalil:hopped";
+const GREETED = "dalil:greeted";
+const WIDTH_KEY = "dalil:width";
+const MIN_W = 380;
+const MAX_W = 600;
+const DEFAULT_W = 440;
+const SLEEP_MS = 120_000;
 
-type Step = { step: string; via?: string };
-/** The server's real steps, in the question's language. "send" is the request on its way, before any step. */
-const STEP_LABEL: Record<string, { en: string; ar: string }> = {
-  send: { en: "Sending your question", ar: "أرسل سؤالك" },
-  // Both ways of reading a typed question (on our server or with the language model) show the same word.
-  "understand:local": { en: "Thinking", ar: "أفكّر" },
-  "understand:gemini": { en: "Thinking", ar: "أفكّر" },
-  "understand:button": { en: "Using the question you picked", ar: "أستخدم السؤال الذي اخترته" },
-  check: { en: "Checking what I understood against our data", ar: "أتحقق مما فهمته مقابل بياناتنا" },
-  data: { en: "Reading our data", ar: "أقرأ بياناتنا" },
-  verify: { en: "Checking every number and link", ar: "أتحقق من كل رقم ورابط" },
-  cache: { en: "Found this question answered earlier", ar: "وجدتُ إجابة هذا السؤال من قبل" },
+const NOTICE = {
+  en: "Dalil answers only from this app's data, with our own fixed sentences. Clear questions are read on our server; other questions are sent to Google Gemini, which only picks what the question is about and never writes the answer. Dalil may misunderstand a question, so check what it understood. Do not enter personal information.",
+  ar: "يجيب دليل فقط من بيانات هذا التطبيق، بجمل ثابتة نكتبها نحن. تُقرأ الأسئلة الواضحة على خادمنا، وتُرسل الأسئلة الأخرى إلى Google Gemini الذي يحدد موضوع السؤال فقط ولا يكتب الإجابة. قد يسيء دليل فهم السؤال، لذا تحقق مما فهمه. لا تُدخل معلومات شخصية.",
 };
-const stepKey = (s: Step) => (s.via ? `${s.step}:${s.via}` : s.step);
+const UI = {
+  en: {
+    placeholder: "Ask about rankings, news or models…", footnote: "Answers come only from this app's data", notice: "About Dalil's answers",
+    full: "Full screen", exitFull: "Exit full screen", newChat: "New chat", close: "Close Dalil", send: "Send", stop: "Stop", jump: "Jump to latest",
+    ready: "Ready", working: "Working", unavailable: "Unavailable",
+  },
+  ar: {
+    placeholder: "اسأل عن الترتيب أو الأخبار أو النماذج…", footnote: "الإجابات من بيانات هذا التطبيق فقط", notice: "عن إجابات دليل",
+    full: "ملء الشاشة", exitFull: "الخروج من ملء الشاشة", newChat: "محادثة جديدة", close: "أغلق دليل", send: "أرسل", stop: "أوقف", jump: "انتقل إلى الأحدث",
+    ready: "جاهز", working: "يعمل", unavailable: "غير متاح",
+  },
+} as const;
 
 /** Reads the NDJSON stream: a line per real step, then the result. */
 async function readStream(body: ReadableStream<Uint8Array>, onStep: (s: Step) => void): Promise<DalilReply | null> {
@@ -78,7 +76,7 @@ async function readStream(body: ReadableStream<Uint8Array>, onStep: (s: Step) =>
       } catch {
         continue;
       }
-      if (event.step && STEP_LABEL[stepKey({ step: event.step, via: event.via })]) onStep({ step: event.step, via: event.via });
+      if (event.step && knownStep({ step: event.step, via: event.via })) onStep({ step: event.step, via: event.via });
       else if (event.result?.answer) result = event.result;
       else if (event.error) result = null;
     }
@@ -93,8 +91,43 @@ function pageContext(pathname: string, params: URLSearchParams | null): DalilCon
 }
 
 const noop = () => () => {};
+type Tier = "desktop" | "tablet" | "mobile";
+const onResize = (cb: () => void) => {
+  window.addEventListener("resize", cb);
+  return () => window.removeEventListener("resize", cb);
+};
+const tierNow = (): Tier => (window.innerWidth >= 1280 ? "desktop" : window.innerWidth >= 640 ? "tablet" : "mobile");
+const fineNow = () => window.matchMedia("(pointer: fine)").matches;
 
-export function Dalil({ companies }: { companies: Company[] }) {
+/** Eyes that softly follow the mouse (desktop, fine pointer), max 3 units. */
+function useGaze(enabled: boolean) {
+  const ref = useRef<HTMLElement | null>(null);
+  const [gaze, setGaze] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!enabled || !fineNow()) return;
+    let frame = 0;
+    const onMove = (e: PointerEvent) => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const r = ref.current?.getBoundingClientRect();
+        if (!r || !r.width) return;
+        const dx = e.clientX - (r.left + r.width / 2);
+        const dy = e.clientY - (r.top + r.height / 2);
+        const k = 3 / Math.max(120, Math.hypot(dx, dy));
+        setGaze({ x: Math.round(dx * k * 10) / 10, y: Math.round(dy * k * 10) / 10 });
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      cancelAnimationFrame(frame);
+    };
+  }, [enabled]);
+  return [ref, enabled ? gaze : null] as const;
+}
+
+export function Dalil({ companies, calendar, tops, user }: { companies: Company[]; calendar: DalilCalendar; tops: Partial<Record<string, string>>; user: DalilUser }) {
   const pathname = usePathname() ?? "/";
   const params = useSearchParams();
   const touring = !!params?.get("tour");
@@ -102,50 +135,109 @@ export function Dalil({ companies }: { companies: Company[] }) {
   const urlKey = `${urlCtx.page}|${urlCtx.model}|${urlCtx.date}|${urlCtx.company}`;
 
   const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const [width, setWidth] = useState(DEFAULT_W);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mascot, setMascot] = useState<MascotState>("idle");
+  const [mood, setMood] = useState<MascotState>("idle");
+  const [typing, setTyping] = useState(false);
+  const [sleepy, setSleepy] = useState(false);
   const [edited, setEdited] = useState<{ key: string; ctx: DalilContext } | null>(null);
   const [previous, setPrevious] = useState<DalilAction | null>(null);
   const [lastRequest, setLastRequest] = useState<{ question?: string; action?: DalilAction; shown: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [bubble, setBubble] = useState(false);
   const [hop, setHop] = useState(0);
+  const [floating, setFloating] = useState(false);
   const [announce, setAnnounce] = useState("");
   const [steps, setSteps] = useState<Step[]>([]);
   const [stepLang, setStepLang] = useState<"en" | "ar">("en");
+  const [atBottom, setAtBottom] = useState(true);
+  const [notice, setNotice] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const launcherDesk = useRef<HTMLButtonElement>(null);
   const launcherMob = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const fromBottom = useRef(0);
+  const follow = useRef(false);
   const lastHop = useRef(0);
+  const lastActive = useRef(0);
+  const moodTimers = useRef<number[]>([]);
   const nextId = useRef(1);
   const panelId = useId();
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
+  const tier = useSyncExternalStore(onResize, tierNow, () => "desktop" as Tier);
   const headerSlot = useSyncExternalStore(noop, () => document.getElementById("dalil-slot"), () => null);
   const noteSlot = useSyncExternalStore(noop, () => document.getElementById("dalil-note"), () => null);
+  const [launcherGazeRef, launcherGaze] = useGaze(!open && tier !== "mobile");
+  const [headerGazeRef, headerGaze] = useGaze(open && tier !== "mobile");
 
-  // The context chip follows the page until the user edits it on this page.
+  // The chips follow the page until the user changes one on this page.
   const ctx = edited && edited.key === urlKey ? edited.ctx : urlCtx;
   const setCtx = (patch: Partial<DalilContext>) => setEdited({ key: urlKey, ctx: { ...ctx, ...patch } });
+  const isFull = full || tier === "mobile";
+  const lastMsg = messages[messages.length - 1];
+  const uiLang: "en" | "ar" = lastMsg ? (lastMsg.role === "user" ? (ARABIC.test(lastMsg.text) ? "ar" : "en") : lastMsg.answer.language) : "en";
+  const t = UI[uiLang];
+  const unavailable = !busy && lastMsg?.role === "dalil" && (lastMsg.answer.status === "unavailable" || lastMsg.answer.status === "limited");
+  const shown: MascotState = busy ? "thinking" : sleepy ? "sleepy" : typing ? "listening" : mood;
 
-  // First visit: one hop per session, and a small bubble until dismissed.
+  const setMoodSequence = useCallback((seq: [MascotState, number][]) => {
+    moodTimers.current.forEach((x) => window.clearTimeout(x));
+    moodTimers.current = [];
+    let at = 0;
+    seq.forEach(([m, ms], i) => {
+      if (i === 0) setMood(m);
+      else moodTimers.current.push(window.setTimeout(() => setMood(m), at));
+      at += ms;
+    });
+  }, []);
+  useEffect(() => () => moodTimers.current.forEach((x) => window.clearTimeout(x)), []);
+
+  const wake = useCallback(() => {
+    lastActive.current = Date.now();
+    setSleepy(false);
+  }, []);
+
+  // Remember the width; the launcher floats for 3 s after the page loads; first visit: one hop and a small note.
+  useEffect(() => {
+    const saved = Number(localStorage.getItem(WIDTH_KEY));
+    // Restoring a saved width from the browser after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved >= MIN_W && saved <= MAX_W) setWidth(saved);
+    lastActive.current = Date.now();
+  }, []);
   useEffect(() => {
     if (touring) return;
-    const t = window.setTimeout(() => {
-      if (!sessionStorage.getItem(HOPPED)) {
-        sessionStorage.setItem(HOPPED, "1");
+    const t0 = window.setTimeout(() => {
+      setFloating(true);
+      if (!sessionStorage.getItem("dalil:hopped")) {
+        sessionStorage.setItem("dalil:hopped", "1");
         lastHop.current = Date.now();
         setHop((h) => h + 1);
       }
       if (!localStorage.getItem(SEEN_BUBBLE)) setBubble(true);
     }, 600);
-    return () => window.clearTimeout(t);
+    const t1 = window.setTimeout(() => setFloating(false), 3600);
+    return () => {
+      window.clearTimeout(t0);
+      window.clearTimeout(t1);
+    };
   }, [touring]);
 
+  // Sleepy after 2 minutes without activity; wakes on hover or typing.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!busy && Date.now() - lastActive.current > SLEEP_MS) setSleepy(true);
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [busy]);
+
   const hopOnHover = () => {
+    wake();
     if (Date.now() - lastHop.current < 3000) return;
     lastHop.current = Date.now();
     setHop((h) => h + 1);
@@ -157,43 +249,147 @@ export function Dalil({ companies }: { companies: Company[] }) {
 
   const openPanel = () => {
     setOpen(true);
+    wake();
     if (bubble) dismissBubble();
+    if (!sessionStorage.getItem(GREETED)) {
+      sessionStorage.setItem(GREETED, "1");
+      setMoodSequence([["greeting", 1700], ["idle", 0]]);
+    }
     window.setTimeout(() => field.current?.focus(), 30);
   };
   const close = useCallback(() => {
     setOpen(false);
+    setFull(false);
     abort.current?.abort();
-    // Focus returns to whichever launcher is shown at this screen size.
     window.setTimeout(() => [launcherDesk.current, launcherMob.current].find((el) => el && el.getClientRects().length > 0)?.focus(), 30);
   }, []);
 
+  // Esc: a chip's menu first (it handles its own), then full screen, then the panel.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-      }
+      if (e.key !== "Escape" || document.querySelector("[data-dalil-popover]")) return;
+      e.preventDefault();
+      if (notice) setNotice(false);
+      else if (full && tier !== "mobile") setFull(false);
+      else close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, close]);
+  }, [open, full, tier, notice, close]);
 
+  // Desktop side panel: push the page by the panel's width.
   useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [messages, busy]);
+    const root = document.documentElement;
+    if (open && !isFull && tier === "desktop") root.style.setProperty("--dalil-push", `${width}px`);
+    else root.style.removeProperty("--dalil-push");
+    return () => {
+      root.style.removeProperty("--dalil-push");
+    };
+  }, [open, isFull, tier, width]);
+
+  // Full screen and phones: the page behind does not scroll (one scroll area: the messages).
+  useEffect(() => {
+    if (!open || !isFull) return;
+    const root = document.documentElement;
+    const before = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = before;
+    };
+  }, [open, isFull]);
+
+  // Phones: keep the input above the on-screen keyboard.
+  useEffect(() => {
+    if (!open || tier !== "mobile" || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const fit = () => {
+      if (panel.current) panel.current.style.height = `${vv.height}px`;
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    return () => vv.removeEventListener("resize", fit);
+  }, [open, tier]);
+
+  // Keep the scroll position (distance from the latest message) when the size changes.
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (el) el.scrollTop = el.scrollHeight - el.clientHeight - fromBottom.current;
+  }, [isFull, tier, width]);
+
+  // After a question, follow the conversation until the answer arrives, then show the answer from its start (a long
+  // answer is read from the top). Scrolling up by hand stops following until the next question.
+  useEffect(() => {
+    const el = log.current;
+    if (!el || !follow.current) return;
+    const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    if (lastMsg?.role === "dalil" && !busy) {
+      follow.current = false;
+      const article = el.querySelector<HTMLElement>("ol > li:last-child article");
+      if (article) {
+        const top = article.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12;
+        el.scrollTo({ top: Math.min(top, el.scrollHeight - el.clientHeight), behavior });
+        return;
+      }
+    }
+    el.scrollTo({ top: el.scrollHeight, behavior });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the conversation grows
+  }, [messages.length, busy, steps.length]);
+
+  const onScroll = () => {
+    const el = log.current;
+    if (!el) return;
+    fromBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop;
+    setAtBottom(fromBottom.current < 48);
+  };
+  const jump = () => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
+
+  // Grow the input to 5 lines.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [input, open, isFull]);
+
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = width;
+    document.documentElement.setAttribute("data-dalil-resizing", "");
+    let w = startW;
+    const move = (ev: PointerEvent) => {
+      w = Math.max(MIN_W, Math.min(MAX_W, startW + (startX - ev.clientX)));
+      setWidth(w);
+    };
+    const up = () => {
+      document.documentElement.removeAttribute("data-dalil-resizing");
+      localStorage.setItem(WIDTH_KEY, String(w));
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  const resizeBy = (d: number) => {
+    const w = Math.max(MIN_W, Math.min(MAX_W, width + d));
+    setWidth(w);
+    localStorage.setItem(WIDTH_KEY, String(w));
+  };
 
   const send = async (req: { question?: string; action?: DalilAction; shown: string }) => {
     if (busy) return;
+    wake();
+    setTyping(false);
+    follow.current = true;
     const id = nextId.current++;
-    setMessages((m) => [...m, { id, role: "user", text: req.shown }]);
+    setMessages((m) => [...m, { id, role: "user", text: req.shown, at: Date.now() }]);
     setLastRequest(req);
     setFailed(false);
     setBusy(true);
     setSteps([]);
     setStepLang(ARABIC.test(req.shown) ? "ar" : "en");
-    setMascot("thinking");
-    setAnnounce("Dalil is looking up the answer.");
+    setAnnounce(ARABIC.test(req.shown) ? "دليل يبحث عن الإجابة." : "Dalil is looking up the answer.");
     const controller = new AbortController();
     abort.current = controller;
     let reply: DalilReply | null = null;
@@ -205,11 +401,9 @@ export function Dalil({ companies }: { companies: Company[] }) {
         signal: controller.signal,
       });
       if (res.status === 401) {
-        reply = { answer: { ...UNAVAILABLE, status: "unavailable", text: "Your session has ended. Sign in again to use Dalil.", mascot: "idle" }, query: null };
+        reply = { answer: { ...UNAVAILABLE, text: "Your session has ended. Sign in again to use Dalil.", mascot: "idle" }, query: null };
       } else if ((res.headers.get("content-type") ?? "").includes("ndjson") && res.body) {
-        reply = (await readStream(res.body, (st) => {
-          setSteps((x) => [...x, st]);
-        })) ?? { answer: UNAVAILABLE, query: null };
+        reply = (await readStream(res.body, (st) => setSteps((x) => [...x, st]))) ?? { answer: UNAVAILABLE, query: null };
       } else {
         const body = (await res.json()) as Partial<DalilReply>;
         reply = body.answer ? (body as DalilReply) : { answer: UNAVAILABLE, query: null };
@@ -219,7 +413,7 @@ export function Dalil({ companies }: { companies: Company[] }) {
         setMessages((m) => m.filter((x) => x.id !== id));
         if (req.question) setInput(req.question); // stopped by the user: the question was taken back, so return it
         setBusy(false);
-        setMascot("idle");
+        setMood("idle");
         setAnnounce("Stopped.");
         return;
       }
@@ -229,12 +423,15 @@ export function Dalil({ companies }: { companies: Company[] }) {
     }
     const answer = reply.answer;
     const lost = answer.status === "unavailable" || answer.status === "limited";
-    setMessages((m) => [...m, { id: nextId.current++, role: "dalil", answer }]);
+    setMessages((m) => [...m, { id: nextId.current++, role: "dalil", answer, at: Date.now() }]);
     if (reply.query) setPrevious(reply.query);
     setBusy(false);
     setFailed(lost);
-    setMascot(answer.mascot === "happy" ? "happy" : answer.mascot === "error" ? "error" : "idle");
-    setAnnounce(`Dalil: ${answer.text}`);
+    if (lost) setMoodSequence([["unavailable", 0]]);
+    else if (answer.status === "answer") setMoodSequence([["explaining", 900], ["happy", 1700], ["idle", 0]]);
+    else if (answer.status === "refused") setMoodSequence([["refusing", 1100], ["idle", 0]]);
+    else setMoodSequence([["confused", 0]]);
+    setAnnounce(`${answer.language === "ar" ? "دليل" : "Dalil"}: ${answer.text}`);
   };
 
   const submit = () => {
@@ -243,20 +440,29 @@ export function Dalil({ companies }: { companies: Company[] }) {
     setInput("");
     void send({ question: q, shown: q });
   };
+  const retry = () => {
+    if (!lastRequest) return;
+    setMessages((m) => m.slice(0, -2));
+    void send(lastRequest);
+  };
 
-  const clear = () => {
+  const newChat = () => {
     abort.current?.abort();
     setMessages([]);
     setPrevious(null);
     setFailed(false);
-    setMascot("idle");
-    setAnnounce("Conversation cleared.");
+    setMood("idle");
+    setAnnounce("New conversation.");
     field.current?.focus();
   };
 
-  const suggestions = suggestionsFor(ctx);
-
   if (!hydrated || touring) return null;
+
+  const model = modelOf(ctx);
+  const day = dayOf(ctx, calendar);
+  const cards = welcomeCards(ctx, !ctx.date ? tops[model] ?? null : null);
+  const showSide = isFull && tier === "desktop";
+  const column = isFull ? "mx-auto w-full max-w-[820px]" : "w-full";
 
   return (
     <>
@@ -266,7 +472,7 @@ export function Dalil({ companies }: { companies: Company[] }) {
       {!open && (
         <div data-dalil-launcher className="fixed right-4 bottom-5 z-40 hidden w-16 flex-col items-center gap-2 lg:flex">
           {bubble && (
-            <div role="note" data-dalil-bubble className="w-[4.75rem] rounded-xl border border-border bg-surface-1 p-1.5 text-center text-[12px] leading-4 text-foreground shadow-lg">
+            <div role="note" data-dalil-bubble className="dalil-rise w-[4.75rem] rounded-xl border border-border bg-surface-1 p-1.5 text-center text-[12px] leading-4 text-foreground shadow-lg">
               <p className="px-0.5 pt-0.5">Hi, I&rsquo;m Dalil. Ask me about the rankings.</p>
               <button type="button" onClick={dismissBubble} className="mt-1 inline-flex min-h-11 w-full items-center justify-center rounded-md text-[12px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
                 Got it
@@ -275,7 +481,10 @@ export function Dalil({ companies }: { companies: Company[] }) {
           )}
           <span className="group relative">
             <button
-              ref={launcherDesk}
+              ref={(el) => {
+                launcherDesk.current = el;
+                launcherGazeRef.current = el;
+              }}
               type="button"
               onClick={openPanel}
               onMouseEnter={hopOnHover}
@@ -283,9 +492,9 @@ export function Dalil({ companies }: { companies: Company[] }) {
               aria-label="Open Dalil"
               aria-haspopup="dialog"
               aria-controls={panelId}
-              className="flex size-16 items-center justify-center rounded-full border border-border bg-surface-1 shadow-lg transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none"
+              className={cn("dalil-launcher flex size-16 items-center justify-center rounded-full border border-border bg-surface-1 shadow-lg transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none", floating && "dalil-launcher-float")}
             >
-              <DalilMascot state="idle" size={34} hop={hop} />
+              <DalilMascot state={sleepy ? "sleepy" : "idle"} size={34} hop={hop} gaze={launcherGaze} />
             </button>
             <span role="tooltip" className="pointer-events-none absolute right-0 bottom-full mb-2 hidden rounded-md bg-foreground px-2 py-1 text-[12px] whitespace-nowrap text-background group-hover:block group-focus-within:block">
               Open Dalil
@@ -305,7 +514,7 @@ export function Dalil({ companies }: { companies: Company[] }) {
           aria-controls={panelId}
           title="Open Dalil"
           data-dalil-launcher
-          className="inline-flex size-11 items-center justify-center rounded-full border border-border bg-surface-1 transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none"
+          className="dalil-launcher inline-flex size-11 items-center justify-center rounded-full border border-border bg-surface-1 transition-colors hover:bg-surface-2 focus-visible:ring-4 focus-visible:ring-ring/60 focus-visible:outline-none"
         >
           <DalilMascot state="idle" size={28} hop={hop} />
         </button>,
@@ -328,109 +537,200 @@ export function Dalil({ companies }: { companies: Company[] }) {
 
       {open && (
         <section
+          ref={panel}
           id={panelId}
           role="dialog"
-          aria-modal="false"
+          aria-modal={isFull ? "true" : "false"}
           aria-labelledby={`${panelId}-title`}
-          className="fixed inset-0 z-50 flex flex-col bg-surface-1 sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[420px] sm:border-l sm:border-border sm:shadow-2xl"
-          style={{ height: "100dvh" }}
+          data-dalil-panel
+          data-size={isFull ? "full" : "side"}
+          onPointerMove={wake}
+          onKeyDown={wake}
+          className={cn(
+            "dalil-panel dalil-panel-enter fixed z-50 flex flex-col overflow-hidden bg-background",
+            isFull ? "inset-0" : "inset-y-0 right-0 border-l border-border shadow-2xl xl:shadow-none",
+          )}
+          style={isFull ? { height: tier === "mobile" ? undefined : "100dvh" } : { width: `min(${width}px, 100vw)`, height: "100dvh" }}
         >
-          <header className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <DalilMascot state={mascot} size={32} />
-            <h2 id={`${panelId}-title`} className="flex min-w-0 items-center gap-2 text-[15px] font-semibold text-foreground">
-              Dalil <span aria-hidden className="text-muted-foreground">|</span> <span lang="ar" className="font-arabic">دليل</span>
-              <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-text-2">Beta</span>
-            </h2>
-            <span className="ml-auto flex items-center">
-              <IconButton label="Clear the conversation" onClick={clear} disabled={!messages.length && !busy}><Eraser className="size-4" aria-hidden /></IconButton>
-              <IconButton label="Close Dalil" onClick={close}><X className="size-5" aria-hidden /></IconButton>
+          {!isFull && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize Dalil"
+              aria-valuemin={MIN_W}
+              aria-valuemax={MAX_W}
+              aria-valuenow={width}
+              tabIndex={0}
+              onPointerDown={startResize}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft") { e.preventDefault(); resizeBy(20); }
+                if (e.key === "ArrowRight") { e.preventDefault(); resizeBy(-20); }
+              }}
+              className="group absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize focus-visible:outline-none"
+            >
+              <span className="absolute inset-y-0 left-0 w-0.5 bg-transparent transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary" />
+            </div>
+          )}
+
+          {/* Header: mascot, name, Beta, status; new chat, full screen, close. */}
+          <header className="flex items-center gap-2.5 border-b border-border bg-surface-1 px-3 py-2">
+            <span className="relative flex size-10 items-center justify-center" ref={(el) => { headerGazeRef.current = el; }}>
+              <span aria-hidden className="absolute inset-0 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--glow-from)_55%,transparent),transparent)] blur-md" />
+              <DalilMascot state={shown} size={30} gaze={headerGaze} className="relative" />
+            </span>
+            <div className="min-w-0">
+              <h2 id={`${panelId}-title`} className="flex items-center gap-2 text-[15px] leading-5 font-semibold text-foreground">
+                Dalil <span aria-hidden className="text-muted-foreground">|</span> <span lang="ar" className="font-arabic">دليل</span>
+                <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-accent-ink">Beta</span>
+              </h2>
+              <p className={cn("flex items-center gap-1.5 text-[12px] text-muted-foreground", uiLang === "ar" && "font-arabic")} data-dalil-status>
+                <span aria-hidden className={cn("size-2 rounded-full", busy ? "animate-pulse bg-primary motion-reduce:animate-none" : unavailable ? "bg-warn" : "bg-pos")} />
+                {busy ? t.working : unavailable ? t.unavailable : t.ready}
+              </p>
+            </div>
+            <span className="ms-auto flex items-center">
+              <IconButton label={t.newChat} onClick={newChat} disabled={!messages.length && !busy}><SquarePen className="size-4" aria-hidden /></IconButton>
+              {tier !== "mobile" && (
+                <IconButton label={full ? t.exitFull : t.full} onClick={() => setFull((f) => !f)} pressed={full}>
+                  {full ? <Minimize2 className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
+                </IconButton>
+              )}
+              <IconButton label={t.close} onClick={close}><X className="size-5" aria-hidden /></IconButton>
             </span>
           </header>
 
-          <ContextChip ctx={ctx} companies={companies} onChange={setCtx} />
-
-          <div ref={log} role="log" aria-label="Conversation with Dalil" aria-live="off" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-            {messages.length === 0 && (
-              <div className="flex flex-col items-center px-2 pt-4 text-center">
-                <DalilMascot state="idle" size={64} />
-                <p className="mt-3 text-[15px] font-semibold text-foreground">Every answer comes with its evidence.</p>
-                <p lang="ar" dir="rtl" className="font-arabic mt-1 text-dense text-text-2">كل إجابة ومعها دليلها.</p>
-                <ul className="mt-5 grid w-full gap-2" aria-label="Suggested questions">
-                  {suggestions.map((sug) => (
-                    <li key={sug.text}>
-                      <button
-                        type="button"
-                        dir={sug.lang === "ar" ? "rtl" : "ltr"}
-                        lang={sug.lang}
-                        onClick={() => void send({ action: sug.action, shown: sug.text })}
-                        className={cn("min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-start text-dense text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none", sug.lang === "ar" && "font-arabic")}
-                      >
-                        {sug.text}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <ol className="grid gap-3">
-              {messages.map((m, i) => (
-                <li key={m.id}>
-                  {m.role === "user" ? (
-                    <p dir="auto" lang={ARABIC.test(m.text) ? "ar" : "en"} className={cn("ml-auto w-fit max-w-[85%] rounded-xl rounded-br-sm bg-primary-hover px-3 py-2 text-dense whitespace-pre-wrap text-primary-foreground", ARABIC.test(m.text) && "font-arabic")}>
-                      <span className="sr-only">You: </span>{m.text}
-                    </p>
-                  ) : (
-                    <AnswerCard answer={m.answer} latest={i === messages.length - 1} disabled={busy} onAction={(a, label) => void send({ action: a, shown: label })} />
-                  )}
-                </li>
-              ))}
-            </ol>
-            {busy && <ProgressSteps steps={steps} lang={stepLang} />}
-            {failed && lastRequest && !busy && (
-              <button type="button" onClick={() => { setInput(""); setMessages((m) => m.slice(0, -2)); void send(lastRequest); }} className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-3 text-dense font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-                <RotateCcw className="size-4" aria-hidden /> Retry
-              </button>
-            )}
+          <div className="border-b border-border bg-surface-1/60 px-3 py-2">
+            <div className={column}>
+              <ContextChips ctx={ctx} calendar={calendar} companies={companies} onChange={setCtx} />
+            </div>
           </div>
 
-          <div className="border-t border-border px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-            <form
-              className="flex items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                submit();
-              }}
-            >
-              <label htmlFor={`${panelId}-q`} className="sr-only">Ask Dalil about the data in this app</label>
-              <textarea
-                id={`${panelId}-q`}
-                ref={field}
-                value={input}
-                dir="auto"
-                rows={1}
-                maxLength={300}
-                placeholder="Ask about the rankings…  اسأل عن الترتيب…"
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-                className="max-h-32 min-h-11 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-dense text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              />
-              {busy ? (
-                <button type="button" onClick={() => abort.current?.abort()} aria-label="Stop" className="inline-flex size-11 items-center justify-center rounded-lg border border-border text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-                  <Square className="size-4" aria-hidden />
-                </button>
-              ) : (
-                <button type="submit" aria-label="Send" disabled={!input.trim()} className="inline-flex size-11 items-center justify-center rounded-lg bg-primary-hover text-primary-foreground hover:bg-primary-pressed focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50">
-                  <SendHorizontal className="size-4" aria-hidden />
+          <div className="flex min-h-0 flex-1">
+            <div className="relative flex min-w-0 flex-1 flex-col">
+              <div ref={log} onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) follow.current = false; }} onTouchMove={() => { follow.current = false; }} role="log" aria-label="Conversation with Dalil" aria-live="off" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <div className={cn(column, "px-4 pt-4 pb-6")}>
+                  {messages.length === 0 && !busy && (
+                    <Welcome cards={cards} mood={shown} wide={isFull} onPick={(c) => void send({ action: c.action, shown: c.text })} />
+                  )}
+                  <ol className="grid gap-5">
+                    {messages.map((m, i) => {
+                      const prev = messages[i - 1];
+                      return (
+                        <li key={m.id}>
+                          {m.role === "user" ? (
+                            <UserMessage text={m.text} at={m.at} user={user} />
+                          ) : (
+                            <DalilMessage
+                              answer={m.answer}
+                              at={m.at}
+                              first={prev?.role !== "dalil"}
+                              latest={!busy && i === messages.length - 1}
+                              mood={shown}
+                              disabled={busy}
+                              onAction={(a, label) => void send({ action: a, shown: label })}
+                              onRetry={failed && i === messages.length - 1 ? retry : undefined}
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
+                    {busy && <li><TypingBubble steps={steps} lang={stepLang} /></li>}
+                  </ol>
+                </div>
+              </div>
+
+              {!atBottom && messages.length > 0 && (
+                <button type="button" onClick={jump} className="dalil-rise absolute bottom-[7.5rem] left-1/2 z-10 inline-flex min-h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3 text-[12.5px] font-medium text-foreground shadow-lg hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                  <ArrowDown className="size-3.5" aria-hidden /> {t.jump}
                 </button>
               )}
-            </form>
-            <p className="mt-2 text-[11px] leading-4 text-muted-foreground">{NOTICE_EN}</p>
-            <p lang="ar" dir="rtl" className="font-arabic mt-1 text-[11px] leading-4 text-muted-foreground">{NOTICE_AR}</p>
+
+              {/* Input: grows to 5 lines; Send becomes Stop while working. */}
+              <div className="border-t border-border bg-background px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+                <div className={column}>
+                  <form
+                    className="flex items-end gap-2 rounded-[20px] border border-input bg-surface-1 p-1.5 ps-3.5 shadow-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      submit();
+                    }}
+                  >
+                    <label htmlFor={`${panelId}-q`} className="sr-only">Ask Dalil about the data in this app</label>
+                    <textarea
+                      id={`${panelId}-q`}
+                      ref={field}
+                      value={input}
+                      dir="auto"
+                      rows={1}
+                      maxLength={300}
+                      placeholder={t.placeholder}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        setTyping(e.target.value.trim().length > 0);
+                        wake();
+                      }}
+                      onBlur={() => setTyping(false)}
+                      onFocus={() => setTyping(input.trim().length > 0)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          submit();
+                        }
+                      }}
+                      className={cn("max-h-[132px] min-h-9 flex-1 resize-none self-center bg-transparent py-1.5 text-dense leading-[22px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none", uiLang === "ar" && "placeholder:font-arabic")}
+                    />
+                    {busy ? (
+                      <button type="button" onClick={() => abort.current?.abort()} aria-label={t.stop} title={t.stop} className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-surface-2 text-foreground hover:bg-surface-3 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:size-11">
+                        <Square className="size-3.5 fill-current" aria-hidden />
+                      </button>
+                    ) : (
+                      <button type="submit" aria-label={t.send} title={t.send} disabled={!input.trim()} className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-hover text-primary-foreground transition-colors hover:bg-primary-pressed focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40 pointer-coarse:size-11">
+                        <SendHorizontal className="size-4 rtl:-scale-x-100" aria-hidden />
+                      </button>
+                    )}
+                  </form>
+                  <div className="relative mt-1.5 flex items-center justify-center gap-1 text-[11.5px] text-muted-foreground">
+                    <span className={cn(uiLang === "ar" && "font-arabic")}>{t.footnote}</span>
+                    <button type="button" onClick={() => setNotice((n) => !n)} aria-expanded={notice} aria-label={t.notice} title={t.notice} className="inline-flex size-7 items-center justify-center rounded-full hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:size-11">
+                      <Info className="size-3.5" aria-hidden />
+                    </button>
+                    {notice && (
+                      <div role="note" className="dalil-rise absolute bottom-full left-1/2 z-20 mb-2 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-border bg-popover p-3.5 text-start text-[12.5px] leading-5 text-text-2 shadow-xl">
+                        <p>{NOTICE.en}</p>
+                        <p lang="ar" dir="rtl" className="font-arabic mt-2 border-t border-border pt-2">{NOTICE.ar}</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Full screen on wide screens: suggested questions and the current context. */}
+            {showSide && (
+              <aside className="hidden w-[300px] shrink-0 flex-col gap-5 overflow-hidden border-l border-border bg-surface-1/60 p-4 xl:flex" aria-label="Context and suggestions">
+                <section>
+                  <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">Asking about</h3>
+                  <dl className="mt-2 grid gap-2 text-[13px]">
+                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Model</dt><dd className="text-end font-medium text-foreground">{MODELS[model].letter} · {MODELS[model].label}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Day</dt><dd className="num font-medium text-foreground">{day ? dayLabel(day) : "Latest"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Company</dt><dd className="font-medium text-foreground">{ctx.company ?? "All companies"}</dd></div>
+                  </dl>
+                  <p className="mt-2 text-[11.5px] text-muted-foreground">Change these with the chips above the conversation.</p>
+                </section>
+                <section className="min-h-0">
+                  <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">Suggested questions</h3>
+                  <ul className="mt-2 grid gap-1.5">
+                    {suggestionsFor(ctx).map((s) => (
+                      <li key={s.text}>
+                        <button type="button" disabled={busy} dir={s.lang === "ar" ? "rtl" : "ltr"} lang={s.lang} onClick={() => void send({ action: s.action, shown: s.text })} className={cn("min-h-11 w-full rounded-xl border border-border bg-surface-1 px-3 py-2 text-start text-[13px] text-foreground transition-colors hover:border-primary/40 hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50", s.lang === "ar" && "font-arabic")}>
+                          {s.text}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </aside>
+            )}
           </div>
         </section>
       )}
@@ -438,150 +738,15 @@ export function Dalil({ companies }: { companies: Company[] }) {
   );
 }
 
-/** The steps the server has reported, as they really started. The last one is in progress. */
-function ProgressSteps({ steps, lang }: { steps: Step[]; lang: "en" | "ar" }) {
-  const all: Step[] = [{ step: "send" }, ...steps];
+function IconButton({ label, onClick, disabled, pressed, children }: { label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: React.ReactNode }) {
   return (
-    <ol data-dalil-steps aria-hidden dir={lang === "ar" ? "rtl" : "ltr"} lang={lang} className={cn("mt-3 grid gap-1 text-[12.5px] text-muted-foreground", lang === "ar" && "font-arabic")}>
-      {all.map((s, i) => {
-        const current = i === all.length - 1;
-        return (
-          <li key={`${stepKey(s)}-${i}`} className={cn("flex items-center gap-2", current && "text-foreground")}>
-            {current ? <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden /> : <Check className="size-3.5 shrink-0 text-pos" aria-hidden />}
-            {STEP_LABEL[stepKey(s)][lang]}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
-  return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} className="inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40">
-      {children}
-    </button>
-  );
-}
-
-/** Model, date and company the next question will use. Editable; follows the page until changed. */
-function ContextChip({ ctx, companies, onChange }: { ctx: DalilContext; companies: Company[]; onChange: (p: Partial<DalilContext>) => void }) {
-  const field = "h-11 min-w-0 rounded-md border border-input bg-background px-2 text-[13px] text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
-  const raw = ctx.model?.toLowerCase() ?? "";
-  const alias: Record<string, string> = { b: "sentiment", news: "sentiment", c: "analysis", d: "news-only", newsonly: "news-only", price: "a" };
-  const model = MODELS.find((m) => m.value === raw)?.value ?? alias[raw] ?? "";
-  return (
-    <fieldset className="border-b border-border bg-surface-2 px-3 py-2">
-      <legend className="sr-only">Context for the next question</legend>
-      <p className="mb-1.5 text-[12px] text-muted-foreground">Asking about (change if needed):</p>
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-[1.2fr_1fr_1fr]">
-        <label className="sr-only" htmlFor="dalil-model">Model</label>
-        <select id="dalil-model" className={cn(field, "col-span-2 sm:col-span-1")} value={model} onChange={(e) => onChange({ model: e.target.value || null })}>
-          {MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>
-        <label className="sr-only" htmlFor="dalil-date">Date</label>
-        <input id="dalil-date" type="date" className={field} min={STUDY.first} max={STUDY.last} value={ctx.date ?? ""} onChange={(e) => onChange({ date: e.target.value || null })} />
-        <label className="sr-only" htmlFor="dalil-company">Company</label>
-        <select id="dalil-company" className={field} value={ctx.company ?? ""} onChange={(e) => onChange({ company: e.target.value || null })}>
-          <option value="">No company</option>
-          {companies.map((c) => <option key={c.ticker} value={c.ticker}>{c.ticker}</option>)}
-        </select>
-      </div>
-      {!ctx.date && <p className="mt-1 text-[11px] text-muted-foreground">No date chosen: Dalil uses the page&rsquo;s day, or asks.</p>}
-    </fieldset>
-  );
-}
-
-function AnswerCard({ answer: a, onAction, disabled, latest }: { answer: DalilAnswer; onAction: (a: DalilAction, label: string) => void; disabled: boolean; latest: boolean }) {
-  const ar = a.language === "ar";
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    const parts = [a.text, ...a.points.map((p) => `- ${p}`), ...(a.table ? [a.table.head.join(" | "), ...a.table.rows.map((r) => r.join(" | "))] : []), ...a.stories.map((s) => `${s.date} · ${s.source} · ${s.title} ${s.url}`), ...a.notes, ...a.sources.map((s) => `${s.label}: ${location.origin}${s.href}`)];
-    try {
-      await navigator.clipboard.writeText(parts.join("\n").replace(/[\u2066-\u2069\u200f]/g, ""));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard refused: nothing to do */
-    }
-  };
-  return (
-    <article dir={ar ? "rtl" : "ltr"} lang={a.language} className={cn("w-full max-w-[96%] rounded-xl rounded-bl-sm border border-border bg-background p-3 text-dense text-foreground", ar && "font-arabic")}>
-      <h3 className="sr-only">{ar ? "إجابة دليل" : "Dalil's answer"}</h3>
-      {a.understood.length > 0 && (
-        <div className="mb-2">
-          <p className="text-[11px] font-medium text-muted-foreground">{ar ? "ما فهمته:" : "What I understood:"}</p>
-          <ul className="mt-1 flex flex-wrap gap-1">
-            {a.understood.map((u) => <li key={u} className="rounded-full bg-surface-3 px-2 py-0.5 text-[12px] text-text-2"><bdi>{u}</bdi></li>)}
-          </ul>
-        </div>
-      )}
-      <p className={cn("leading-6", a.status === "answer" && "font-medium")}>{a.text}</p>
-      {a.points.length > 0 && <ul className="mt-2 grid list-disc gap-1 ps-5 text-text-2">{a.points.map((p) => <li key={p}>{p}</li>)}</ul>}
-      {a.table && (
-        <div className="mt-2 overflow-x-auto rounded-md border border-border">
-          <table className="w-full text-[12.5px]">
-            <thead className="bg-surface-2 text-muted-foreground"><tr>{a.table.head.map((h) => <th key={h} scope="col" className="px-2 py-1.5 text-start font-medium">{h}</th>)}</tr></thead>
-            <tbody>{a.table.rows.map((r, i) => <tr key={i} className="border-t border-border">{r.map((c, j) => <td key={j} className={cn("px-2 py-1.5", NUMERIC.test(c) && "num whitespace-nowrap")}><bdi>{c}</bdi></td>)}</tr>)}</tbody>
-          </table>
-        </div>
-      )}
-      {a.stories.length > 0 && (
-        <ul className="mt-2 grid gap-2">
-          {a.stories.map((s) => (
-            <li key={s.url} className="rounded-md border border-border p-2">
-              <p dir="rtl" lang="ar" className="font-arabic font-medium">{s.title}</p>
-              <p dir="rtl" lang="ar" className="font-arabic mt-0.5 line-clamp-2 text-[12px] text-muted-foreground">{s.excerpt}</p>
-              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground">
-                <bdi>{s.date}</bdi> · <span>{s.source}</span> ·
-                <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-link hover:underline">
-                  {ar ? "المصدر" : "Source"} <ExternalLink className="size-3" aria-hidden /><span className="sr-only">{ar ? "(يفتح في نافذة جديدة)" : "(opens in a new tab)"}</span>
-                </a>
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {a.sources.length > 0 && (
-        <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px]">
-          <span className="text-muted-foreground">{ar ? "المصدر في التطبيق:" : "Evidence:"}</span>
-          {a.sources.map((s) => <Link key={s.href} href={s.href} className="font-medium text-link underline-offset-2 hover:underline">{s.label}</Link>)}
-        </p>
-      )}
-      {a.notes.length > 0 && <ul className="mt-2 grid gap-0.5 text-[12px] text-muted-foreground">{a.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      {a.status === "answer" && (
-        <div className="mt-2 flex justify-end">
-          <button type="button" onClick={copy} aria-label={ar ? "انسخ الإجابة" : "Copy the answer"} title={ar ? "انسخ" : "Copy"} className="inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-            {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-          </button>
-        </div>
-      )}
-      {/* Follow-ups (or clarification options) only under the latest answer, like suggested replies in a chat. */}
-      {latest && a.buttons.length > 0 && (
-        a.status === "answer" ? (
-          <div className="mt-1 border-t border-border pt-2">
-            <p id={`related-${a.intent}`} className="mb-1.5 text-[12px] font-medium text-muted-foreground">{ar ? "أسئلة ذات صلة" : "Related questions"}</p>
-            <ul aria-labelledby={`related-${a.intent}`} className="grid gap-1.5">
-              {a.buttons.map((b) => (
-                <li key={b.label}>
-                  <button type="button" disabled={disabled} onClick={() => onAction(b.action, b.label)} className="group flex min-h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface-1 px-3 py-2 text-start text-[13px] font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50">
-                    <CornerDownRight className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
-                    <bdi>{b.label}</bdi>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {a.buttons.map((b) => (
-              <button key={b.label} type="button" disabled={disabled} onClick={() => onAction(b.action, b.label)} className="min-h-11 rounded-lg border border-border bg-surface-1 px-3 text-[13px] font-medium text-foreground hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50">
-                <bdi>{b.label}</bdi>
-              </button>
-            ))}
-          </div>
-        )
-      )}
-    </article>
+    <span className="group relative">
+      <button type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={pressed} className="inline-flex size-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-40 pointer-coarse:size-11">
+        {children}
+      </button>
+      <span role="tooltip" className="pointer-events-none absolute top-full right-0 z-30 mt-1 hidden rounded-md bg-foreground px-2 py-1 text-[12px] whitespace-nowrap text-background group-hover:block group-has-focus-visible:block">
+        {label}
+      </span>
+    </span>
   );
 }

@@ -74,3 +74,29 @@ export function suggestionsFor(ctx: DalilContext): Suggestion[] {
     s("ما معنى ترتيب التذبذب؟", { intent: "glossary", term: "volatility_ranking" }, "ar"),
   ];
 }
+
+/**
+ * The welcome screen's 4 cards: Ranking, Why, Compare and Does news help?, based on the current page. Each is a
+ * structured action (no language-model request). `top` is the first company of the model's ranking on the day the
+ * question will use, when known, so "Why" names a real company; otherwise Dalil asks which company.
+ */
+export type WelcomeCardData = { kind: "ranking" | "why" | "compare" | "news"; title: string; text: string; action: DalilAction };
+
+export function welcomeCards(ctx: DalilContext, top: string | null): WelcomeCardData[] {
+  const c = ctx.company;
+  const en = (action: DalilAction): DalilAction => ({ language: "en", ...action });
+  const onCompanies = ctx.page === "/companies/compare";
+  const whyCompany = c ?? top;
+  return [
+    c
+      ? { kind: "ranking", title: "Ranking", text: `Where does ${c} rank for expected volatility?`, action: en({ intent: "company_rank", companies: [c] }) }
+      : { kind: "ranking", title: "Ranking", text: "Which companies are expected to move most?", action: en({ intent: "ranking", top_n: 5 }) },
+    whyCompany
+      ? { kind: "why", title: "Why", text: c ? `Why is ${c} ranked where it is?` : `Why is ${whyCompany} ranked first?`, action: en({ intent: "why_rank", companies: [whyCompany] }) }
+      : { kind: "why", title: "Why", text: "Why is a company ranked where it is?", action: en({ intent: "why_rank" }) },
+    onCompanies || c
+      ? { kind: "compare", title: "Compare", text: "Predicted vs what actually happened", action: en({ intent: "predicted_vs_actual", ...(c ? { companies: [c] } : {}) }) }
+      : { kind: "compare", title: "Compare", text: "How do models A to D compare?", action: en({ intent: "compare_models" }) },
+    { kind: "news", title: "Does news help?", text: "Do the news models beat prices alone?", action: en({ intent: "news_help" }) },
+  ];
+}

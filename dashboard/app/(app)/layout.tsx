@@ -7,7 +7,7 @@ import { PanelSkeleton } from "@/components/data/states";
 import { Dalil } from "@/components/dalil/dalil";
 import { GuidedTour } from "@/components/tour/guided-tour";
 import { requireUser } from "@/lib/auth/session";
-import { listPocCompanies } from "@/lib/data";
+import { getModels, getRiskDay, listPocCompanies } from "@/lib/data";
 
 /** Search offers the 15 POC companies, the ones with a company page. Pages only if the API is down. */
 async function Search() {
@@ -16,11 +16,25 @@ async function Search() {
   return <CommandPalette companies={companies} />;
 }
 
-/** Dalil, the assistant: needs the company list for its context chip. The dashboard works without it. */
+/**
+ * Dalil, the assistant: the company list and each model's prediction days (for its chips, which only offer real
+ * values), the first company of each model's latest ranking (for the welcome card "Why is … ranked first?"), and the
+ * signed-in user's name and picture (for their messages). The dashboard works without any of it.
+ */
 async function Assistant() {
-  const result = await listPocCompanies();
+  const [result, catalogue, user] = await Promise.all([listPocCompanies(), getModels(), requireUser()]);
   const companies = result.ok ? result.data.map((c) => ({ ticker: c.ticker, nameEn: c.nameEn, nameAr: c.nameAr })) : [];
-  return <Dalil companies={companies} />;
+  const calendar = catalogue.ok ? Object.fromEntries(catalogue.data.models.map((m) => [m.key, m.dates])) : {};
+  const tops: Record<string, string> = {};
+  if (catalogue.ok) {
+    await Promise.all(catalogue.data.models.map(async (m) => {
+      const last = m.dates[m.dates.length - 1];
+      const day = last ? await getRiskDay(last, m.key) : null;
+      const first = day?.ok ? day.data.rows.find((r) => r.rank === 1) : undefined;
+      if (first) tops[m.key] = first.ticker;
+    }));
+  }
+  return <Dalil companies={companies} calendar={calendar} tops={tops} user={{ name: user.name ?? null, image: user.image ?? null }} />;
 }
 
 /** The real session check (the proxy only sees a cookie): no valid session, no page. */
@@ -36,7 +50,7 @@ async function Account() {
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh">
+    <div data-dalil-shell className="flex min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary-hover focus:px-3 focus:py-2 focus:text-primary-foreground">
         Skip to content
       </a>

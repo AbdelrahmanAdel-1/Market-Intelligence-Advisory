@@ -180,7 +180,7 @@ def test_local_reader_can_be_switched_off(monkeypatch, calendar, companies):
 def test_steps_are_reported_as_they_happen(engine):
     seen = []
     engine.ask(question="Does news help?", on_step=lambda n, d: seen.append((n, d)))
-    assert seen == [("understand", {"via": "local"}), ("check", {}), ("data", {}), ("verify", {})]
+    assert seen == [("understand", {"via": "local"}), ("check", {}), ("data", {"via": "news_help"}), ("verify", {})]
     seen.clear()
     engine.ask(question="Does news help?", on_step=lambda n, d: seen.append((n, d)))
     assert seen == [("cache", {})]
