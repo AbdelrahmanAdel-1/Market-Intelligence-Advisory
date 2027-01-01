@@ -13,7 +13,8 @@ export type DailyScore = { date: string; period: string; price: number; news: nu
 const PRICE = "var(--series-price)";
 const SENT = "var(--series-news)";
 const SAME = "var(--surface-3)";
-const P = MODELS.price.label;
+/** Read when used (not at import), so it follows the app language. */
+const priceLabel = () => MODELS.price.label;
 
 /** "sentiment" stands for whichever tested model is compared with the price model. */
 type Winner = "price" | "sentiment" | "same";
@@ -21,7 +22,7 @@ const winner = (m: MetricId, d: DailyScore): Winner => {
   const c = compareMetric(m, d.price, d.news);
   return c > 0 ? "price" : c < 0 ? "sentiment" : "same";
 };
-const winnerText = (S: string): Record<Winner, string> => ({ price: `${P.toLowerCase()} better`, sentiment: `${S.toLowerCase()} better`, same: "same score" });
+const winnerText = (S: string): Record<Winner, string> => ({ price: `${priceLabel().toLowerCase()} better`, sentiment: `${S.toLowerCase()} better`, same: "same score" });
 
 /** Running lead, win counts and month ticks; a plain function so the render stays pure. */
 function summarise(daily: DailyScore[], metric: MetricId) {
@@ -60,10 +61,10 @@ export function ScoreChart({ daily, metric, label = MODELS.sentiment.label }: { 
     if (!active || !p) return null;
     return (
       <TooltipCard title={`${date(p.date)} · ${p.period === "final_test" ? "unseen test" : "development"}`}>
-        <TooltipRow marker={<SwatchKey color={PRICE} />} label={P} value={fmtMetric(metric, p.price)} />
+        <TooltipRow marker={<SwatchKey color={PRICE} />} label={priceLabel()} value={fmtMetric(metric, p.price)} />
         <TooltipRow marker={<SwatchKey color={SENT} />} label={S} value={fmtMetric(metric, p.news)} />
         <TooltipRow label="That day" value={WINNER_TEXT[p.w]} />
-        <TooltipRow label={`${P} ahead by`} value={`${p.lead} days`} />
+        <TooltipRow label={`${priceLabel()} ahead by`} value={`${p.lead} days`} />
       </TooltipCard>
     );
   };
@@ -72,7 +73,7 @@ export function ScoreChart({ daily, metric, label = MODELS.sentiment.label }: { 
     <div className="grid gap-4">
       <dl className="grid grid-cols-3 gap-2">
         {([
-          ["price", `${P} better`, PRICE],
+          ["price", `${priceLabel()} better`, PRICE],
           ["same", "Both the same", SAME],
           ["sentiment", `${S} better`, SENT],
         ] as const).map(([k, label, color]) => (
@@ -85,9 +86,9 @@ export function ScoreChart({ daily, metric, label = MODELS.sentiment.label }: { 
 
       <div>
         <p className="mb-1 flex items-center gap-2 text-caption text-muted-foreground">
-          <LineKey series={{ color: PRICE }} /> Days ahead for the {P.toLowerCase()} (wins minus losses, running total). Up = {P.toLowerCase()} winning{METRICS[metric].lowerIsBetter ? "; lower rank error counts as a win" : ""}.
+          <LineKey series={{ color: PRICE }} /> Days ahead for the {priceLabel().toLowerCase()} (wins minus losses, running total). Up = {priceLabel().toLowerCase()} winning{METRICS[metric].lowerIsBetter ? "; lower rank error counts as a win" : ""}.
         </p>
-        <div className="h-[220px]" role="img" aria-label={`Running count of days won on ${METRICS[metric].name}: the ${P.toLowerCase()} ends ${final} days ahead. Use the table view for daily scores.`}>
+        <div className="h-[220px]" role="img" aria-label={`Running count of days won on ${METRICS[metric].name}: the ${priceLabel().toLowerCase()} ends ${final} days ahead. Use the table view for daily scores.`}>
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={data} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -172,7 +173,7 @@ export function AverageChart({ daily, metric, label = MODELS.sentiment.label }: 
     if (!active || !p || p.price == null) return null;
     return (
       <TooltipCard title={`${date(p.date)} · ${PERIOD_NAME(p.period).toLowerCase()}, day ${p.n}`}>
-        <TooltipRow marker={<LineKey series={{ color: PRICE }} />} label={`${P}, average so far`} value={f(p.price)} />
+        <TooltipRow marker={<LineKey series={{ color: PRICE }} />} label={`${priceLabel()}, average so far`} value={f(p.price)} />
         <TooltipRow marker={<LineKey series={{ color: SENT, dash: "5 3" }} />} label={`${S}, average so far`} value={f(p.news)} />
         <TooltipRow label="That day" value={`${f(p.dayPrice)} vs ${f(p.dayNews)}`} />
       </TooltipCard>
@@ -182,11 +183,11 @@ export function AverageChart({ daily, metric, label = MODELS.sentiment.label }: 
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted-foreground">
-        <span className="inline-flex items-center gap-2"><LineKey series={{ color: PRICE }} /> {P}</span>
+        <span className="inline-flex items-center gap-2"><LineKey series={{ color: PRICE }} /> {priceLabel()}</span>
         <span className="inline-flex items-center gap-2"><LineKey series={{ color: SENT, dash: "5 3" }} /> {S}</span>
         {METRICS[metric].lowerIsBetter && <span>Lower is better</span>}
       </div>
-      <div className="h-[240px]" role="img" aria-label={`Running average ${METRICS[metric].name} of both models. ${ends.map((e) => `${PERIOD_NAME(e.period)}: ${P.toLowerCase()} ${f(e.price)}, ${S.toLowerCase()} ${f(e.news)}`).join(". ")}. Use the table view for values.`}>
+      <div className="h-[240px]" role="img" aria-label={`Running average ${METRICS[metric].name} of both models. ${ends.map((e) => `${PERIOD_NAME(e.period)}: ${priceLabel().toLowerCase()} ${f(e.price)}, ${S.toLowerCase()} ${f(e.news)}`).join(". ")}. Use the table view for values.`}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--grid)" />
@@ -204,7 +205,7 @@ export function AverageChart({ daily, metric, label = MODELS.sentiment.label }: 
           <div key={e.period} className="rounded-md bg-surface-2 px-3 py-2">
             <dt className="text-caption text-muted-foreground">{PERIOD_NAME(e.period)}: final average over {e.days} days</dt>
             <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-4 text-dense">
-              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: PRICE }} />{P} <span className="num font-semibold text-foreground">{f(e.price)}</span></span>
+              <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: PRICE }} />{priceLabel()} <span className="num font-semibold text-foreground">{f(e.price)}</span></span>
               <span className="inline-flex items-center gap-1.5"><LineKey series={{ color: SENT, dash: "5 3" }} />{S} <span className="num font-semibold text-foreground">{f(e.news)}</span></span>
             </dd>
           </div>

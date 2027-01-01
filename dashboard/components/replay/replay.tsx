@@ -172,7 +172,7 @@ export function Replay({ model, series, tickers, names, initialDate, initialView
       <div className="grid gap-3 border-b border-border px-5 py-4">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => { if (!playing && index >= shared.length - 1) setCurrent(shared[0]); setPlaying((p) => !p); }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-dense font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary-hover px-3.5 text-dense font-semibold text-primary-foreground transition-colors hover:bg-primary-pressed disabled:opacity-50"
             aria-label={playing ? t("pauseLabel") : index >= shared.length - 1 ? t("fromStartLabel") : t("playLabel")}>
             {playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
             {playing ? t("pause") : index >= shared.length - 1 ? t("fromStart") : t("play")}
@@ -235,7 +235,7 @@ export function Replay({ model, series, tickers, names, initialDate, initialView
           <span className="ms-auto flex flex-wrap gap-3">
             <Link href={`/explainability?${new URLSearchParams({ ...(MODEL_PARAM[model] ? { model: MODEL_PARAM[model]! } : {}), date, company: selected })}#change`} className="font-medium text-link hover:underline">{t("whyChange")}</Link>
             <Link href={compareWith(model, date, selected, tickers, ranks)} className="font-medium text-link hover:underline">{t("compare")}</Link>
-            <Link href={`/companies/${selected}`} className="font-medium text-link hover:underline">{t("companyPage")}</Link>
+            <Link href={`/companies/${selected}`} className="tap font-medium text-link hover:underline">{t("companyPage")}</Link>
             <button type="button" onClick={() => setSelected(null)} className="text-muted-foreground hover:text-foreground">{t("clear")}</button>
           </span>
         </footer>

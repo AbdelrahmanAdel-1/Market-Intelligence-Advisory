@@ -2,17 +2,22 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useSyncExternalStore } from "react";
 import { Loader2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Wordmark } from "@/components/brand/logo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { withContext } from "@/lib/context";
 import { cn } from "@/lib/utils";
-import { NAV_GROUPS, type NavItem, isActive } from "./nav";
+import { NAV_GROUPS, SIDEBAR_COOKIE, type NavItem, isActive } from "./nav";
 
-// ── collapsed state: a per-viewer convenience kept in localStorage ───────────
+// ── collapsed state: a per-viewer convenience kept in localStorage, mirrored in a cookie so the server draws the
+// sidebar at its final width (no layout shift after the page loads) ───────────
 const KEY = "mia.sidebar.collapsed";
+function remember(collapsed: boolean) {
+  window.localStorage.setItem(KEY, collapsed ? "1" : "0");
+  document.cookie = `${SIDEBAR_COOKIE}=${collapsed ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
+}
 const listeners = new Set<() => void>();
 function readCollapsed() {
   try {
@@ -27,7 +32,7 @@ const SQUEEZE = "data-dalil-squeeze";
 const squeezed = () => document.documentElement.hasAttribute(SQUEEZE);
 const shown = () => readCollapsed() || squeezed();
 
-function useCollapsed(): [boolean, () => void] {
+function useCollapsed(initial: boolean): [boolean, () => void] {
   const collapsed = useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
@@ -38,16 +43,24 @@ function useCollapsed(): [boolean, () => void] {
       };
     },
     shown,
-    () => false,
+    () => initial,
   );
+  // A viewer who collapsed the sidebar before the cookie existed: copy the setting over once.
+  useEffect(() => {
+    try {
+      if (readCollapsed() !== initial) remember(readCollapsed());
+    } catch {
+      /* storage unavailable: ignore */
+    }
+  }, [initial]);
   const toggle = useCallback(() => {
     try {
       if (squeezed()) {
         // Expanding while Dalil is open is the viewer's choice: the page gets narrower, the sidebar opens.
         document.documentElement.removeAttribute(SQUEEZE);
-        window.localStorage.setItem(KEY, "0");
+        remember(false);
       } else {
-        window.localStorage.setItem(KEY, readCollapsed() ? "0" : "1");
+        remember(!readCollapsed());
       }
     } catch {
       /* storage unavailable: ignore */
@@ -89,6 +102,7 @@ function NavLink({ item, active, collapsed, search, onNavigate }: { item: NavIte
       href={withContext(item.href, search)}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
+      aria-label={collapsed ? label : undefined}
       className={cn(
         "group relative flex h-9 items-center gap-3 rounded-md px-2.5 text-[13.5px] font-medium text-muted-foreground transition-colors",
         "hover:bg-surface-2 hover:text-foreground",
@@ -146,8 +160,8 @@ export function SidebarNav(props: { collapsed: boolean; onNavigate?: () => void 
   );
 }
 
-export function Sidebar() {
-  const [collapsed, toggle] = useCollapsed();
+export function Sidebar({ initialCollapsed = false }: { initialCollapsed?: boolean }) {
+  const [collapsed, toggle] = useCollapsed(initialCollapsed);
   const t = useTranslations("shell");
   return (
     <aside

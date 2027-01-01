@@ -174,11 +174,11 @@ export function GuidedTour() {
               <ArrowLeft className="size-3.5" aria-hidden />{t("back")}
             </button>
             {last ? (
-              <button type="button" onClick={exit} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover">
+              <button type="button" onClick={exit} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary-hover px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed">
                 {t("finish")}
               </button>
             ) : (
-              <button type="button" onClick={() => go(n + 1)} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover" aria-label={t("nextLabel", { key: t(rtl ? "leftArrow" : "rightArrow") })}>
+              <button type="button" onClick={() => go(n + 1)} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary-hover px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed" aria-label={t("nextLabel", { key: t(rtl ? "leftArrow" : "rightArrow") })}>
                 {t("next")}<ArrowRight className="size-3.5" aria-hidden />
               </button>
             )}

@@ -43,7 +43,7 @@ export function Footer({ standalone = false }: { standalone?: boolean }) {
         <span className="font-medium text-text-2">{t("team")}</span>
       </p>
       <nav aria-label={t("nav")} className="flex gap-4">
-        <Link href="/data-universe" className="hover:text-foreground">
+        <Link href="/data-universe" className="tap hover:text-foreground">
           {t("dataNotes")}
         </Link>
       </nav>

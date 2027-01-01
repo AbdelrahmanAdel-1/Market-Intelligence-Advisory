@@ -172,6 +172,10 @@ test.describe("English / العربية in the app", () => {
 
   for (const p of ["/", "/risk-ranking", "/model-comparison", "/explainability", "/news-analysis", "/news", "/nlp-quality", "/companies", "/companies/compare", "/watchlists", "/alerts", "/data-universe", "/settings"]) {
     test(`Arabic mode: no unexpected English in the sidebar, top bar and header of ${p}`, async ({ page }) => {
+      // The server and the browser must draw the same Arabic page (a label read before the language is set would not).
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => { if (m.type() === "error" && /hydrat|#418|#423|#425/i.test(m.text())) errors.push(m.text()); });
       await arabic(page);
       await page.goto(p);
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -180,8 +184,23 @@ test.describe("English / العربية in the app", () => {
       expect(await englishWords(page, "body > div header, header")).toEqual([]);
       expect(await englishWords(page, "main h1")).toEqual([]);
       expect(await englishWords(page, "main h1 + p, main header p")).toEqual([]);
+      await page.waitForLoadState("networkidle");
+      expect(errors.filter((e) => /hydrat|#418|#423|#425/i.test(e))).toEqual([]);
     });
   }
+
+  test("visitors in both languages at the same time each get their own language", async ({ page }) => {
+    // Under load, a language kept in one shared variable once gave an Arabic visitor an English label (Part 5).
+    const cookies = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+    const load = async (lang: "en" | "ar") => {
+      const raw = await (await page.request.get(`${BASE}/model-comparison`, { headers: { cookie: `${cookies}; locale=${lang}` } })).text();
+      const html = raw.replace(/<script[\s\S]*?<\/script>/g, ""); // the drawn page, not the data for the browser
+      // The score chart (a client component) names the measure in its description.
+      return { lang, en: html.includes("days won on Top-3 ranking score:"), ar: html.includes("days won on دقة ترتيب أول 3:") };
+    };
+    const res = await Promise.all(Array.from({ length: 16 }, (_, i) => load(i % 2 ? "ar" : "en")));
+    expect(res.filter((r) => (r.lang === "ar" ? r.en || !r.ar : r.ar || !r.en))).toEqual([]);
+  });
 
   test("Arabic mode: Settings has no unexpected English", async ({ page }) => {
     await arabic(page);

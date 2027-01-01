@@ -83,3 +83,6 @@ export function isActive(pathname: string, item: NavItem | string) {
   if (except.some((e) => pathname === e || pathname.startsWith(`${e}/`))) return false;
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
+
+/** Cookie that mirrors the sidebar's collapsed setting, so the server draws it at its final width. */
+export const SIDEBAR_COOKIE = "mia_sidebar";

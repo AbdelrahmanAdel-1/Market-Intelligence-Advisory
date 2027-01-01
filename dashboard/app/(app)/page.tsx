@@ -38,7 +38,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <Link
             href={tourHref(1)}
             data-start-demo
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary-hover px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary-pressed"
           >
             <Play className="size-4" aria-hidden />
             {tp("overview.startDemo")}<span className="sr-only">{tp("overview.startDemoSr", { steps: TOUR.length })}</span>

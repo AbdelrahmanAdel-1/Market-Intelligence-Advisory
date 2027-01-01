@@ -54,7 +54,7 @@ export function RiskTable({ date, rows, names, outcomeKnown, horizon, news, mode
               <td className={cn(td, "num text-[15px] font-semibold text-foreground")}>{r.rank}</td>
               <th scope="row" className={cn(td, "text-start font-normal")}>
                 {r.ticker in names ? (
-                  <Link href={`/companies/${r.ticker}`} className="font-semibold text-foreground hover:text-link hover:underline">
+                  <Link href={`/companies/${r.ticker}`} className="tap font-semibold text-foreground hover:text-link hover:underline">
                     {r.ticker}
                   </Link>
                 ) : (

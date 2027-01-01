@@ -52,11 +52,11 @@ export function CoverageHeatmap({ coverage, poc, linkable }: { coverage: NewsCov
               <div key={row.companyId} className="grid grid-cols-[164px_1fr_44px] items-center gap-3 hover:bg-surface-2/60">
                 <span className="flex min-w-0 items-baseline gap-2 py-[1px]">
                   {linkable.includes(row.ticker) ? (
-                    <Link href={`/companies/${row.ticker}`} className="num text-dense font-semibold text-foreground hover:text-link hover:underline">
+                    <Link href={`/companies/${row.ticker}`} className="tap num text-dense font-semibold text-foreground hover:text-link hover:underline">
                       {row.ticker}
                     </Link>
                   ) : (
-                    <span className="num text-dense font-semibold text-foreground">{row.ticker}</span>
+                    <span className="tap num text-dense font-semibold text-foreground">{row.ticker}</span>
                   )}
                   <span className={cn("truncate text-[12px] text-muted-foreground", isArabic(row.name) && "ar")} dir={isArabic(row.name) ? "rtl" : undefined} lang={isArabic(row.name) ? "ar" : undefined} title={row.name}>
                     {row.name}

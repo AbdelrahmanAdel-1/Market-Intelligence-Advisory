@@ -513,5 +513,10 @@
   "metric": {
     "measuredBy": "Measured by",
     "default": " · default"
+  },
+  "chartPanel": {
+    "view": "View",
+    "chart": "Chart",
+    "table": "Table"
   }
 }

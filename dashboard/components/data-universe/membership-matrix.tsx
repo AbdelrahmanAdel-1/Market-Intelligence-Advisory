@@ -67,11 +67,11 @@ export function MembershipMatrix({ rows, columns, linkable }: { rows: MatrixRow[
                 <th scope="row" className="sticky left-0 max-w-[240px] border-b border-border/60 bg-surface-1 py-1 pr-3 pl-3 text-left font-normal group-hover:bg-surface-2">
                   <span className="flex min-w-0 items-baseline gap-2">
                   {linkable.includes(row.ticker) ? (
-                    <Link href={`/companies/${row.ticker}`} className="num shrink-0 font-semibold text-foreground hover:text-link hover:underline">
+                    <Link href={`/companies/${row.ticker}`} className="tap num shrink-0 font-semibold text-foreground hover:text-link hover:underline">
                       {row.ticker}
                     </Link>
                   ) : (
-                    <span className="num shrink-0 font-semibold text-foreground">{row.ticker}</span>
+                    <span className="tap num shrink-0 font-semibold text-foreground">{row.ticker}</span>
                   )}
                   <span
                     className={cn("min-w-0 truncate text-[12px] text-muted-foreground", isArabic(row.name) && "ar")}

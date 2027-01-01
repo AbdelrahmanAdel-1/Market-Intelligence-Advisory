@@ -27,7 +27,6 @@ from pathlib import Path
 import psycopg
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
 from egx_mi.assistant import smalltalk
@@ -144,15 +143,11 @@ def state(request: Request) -> tuple[Engine, Meter]:
             provider = None   # every question then gets the fixed "unavailable" message; buttons still work
         dsn = app.state.dsn
 
-        @contextlib.contextmanager
-        def connect() -> Iterator[psycopg.Connection]:
-            conn = psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5)
-            conn.read_only = True
-            conn.execute("SET statement_timeout = '10s'")
-            try:
-                yield conn
-            finally:
-                conn.close()
+        # Imported here: risk_ranking imports this module.
+        from egx_mi.api.risk_ranking import read_only_connection
+
+        def connect() -> contextlib.AbstractContextManager[psycopg.Connection]:
+            return read_only_connection(dsn)
 
         meter = Meter(Limits.from_env())
         cache = os.environ.get("DALIL_CACHE_FILE") or str(ROOT / ".run" / "dalil-cache.json")   # "off": none

@@ -43,7 +43,7 @@ export function TopThree({ model, date, rows, moves, before, horizon, rankingHre
             </h2>
             <p className="mt-1 max-w-[62ch] text-dense text-muted-foreground">{t("topNote")}</p>
           </div>
-          <Link href={rankingHref} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-dense font-semibold text-primary-foreground transition-colors hover:bg-primary-hover">
+          <Link href={rankingHref} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary-hover px-3.5 text-dense font-semibold text-primary-foreground transition-colors hover:bg-primary-pressed">
             {t("fullRanking")} <ArrowRight className="size-4" aria-hidden />
           </Link>
         </header>
@@ -53,7 +53,7 @@ export function TopThree({ model, date, rows, moves, before, horizon, rankingHre
             <li key={r.ticker} className="flex min-w-0 flex-col gap-2 rounded-lg bg-surface-2 p-4">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="num text-[32px] leading-none font-semibold text-foreground" aria-label={t("rank", { n: r.rank })}>{r.rank}</span>
-                <Link href={`/companies/${r.ticker}`} className="num text-[15px] font-semibold text-link hover:underline">{r.ticker}</Link>
+                <Link href={`/companies/${r.ticker}`} className="tap num text-[15px] font-semibold text-link hover:underline">{r.ticker}</Link>
               </div>
               <p className="truncate text-dense font-medium text-foreground">{names[r.ticker] ?? r.nameEn ?? r.ticker}</p>
               <p className="text-caption text-muted-foreground">{reasonIn(r.reason, arabic ? "ar" : "en")}</p>
@@ -76,7 +76,7 @@ export function TopThree({ model, date, rows, moves, before, horizon, rankingHre
                 return (
                   <li key={m.ticker} className="flex items-center gap-2 text-dense">
                     {up ? <ArrowUp className="size-4 shrink-0 text-foreground" aria-hidden /> : <ArrowDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
-                    <Link href={`/explainability?company=${m.ticker}`} className="num font-semibold text-link hover:underline">{m.ticker}</Link>
+                    <Link href={`/explainability?company=${m.ticker}`} className="tap num font-semibold text-link hover:underline">{m.ticker}</Link>
                     <span dir="ltr" className="num text-text-2">{m.from} → {m.to}</span>
                     <span className="text-caption text-muted-foreground">{up ? t("up", { n: m.from - m.to }) : t("down", { n: m.to - m.from })}</span>
                   </li>
@@ -254,7 +254,7 @@ export function Headlines({ items, from, to }: { items: FeedItem[]; from: string
           {items.slice(0, 4).map((h) => (
             <li key={h.id} className="grid gap-1 py-2.5 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                {h.tickers.slice(0, 3).map((t) => <Link key={t} href={`/news-analysis/${t}`} className="num font-semibold text-link hover:underline">{t}</Link>)}
+                {h.tickers.slice(0, 3).map((t) => <Link key={t} href={`/news-analysis/${t}`} className="tap num font-semibold text-link hover:underline">{t}</Link>)}
                 <span>{fmtDate(h.date)}</span>
                 <span>{h.source}</span>
                 <ArabicSource />

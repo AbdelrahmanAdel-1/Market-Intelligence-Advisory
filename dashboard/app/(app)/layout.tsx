@@ -1,9 +1,11 @@
 import { Suspense } from "react";
+import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
 import { LocaleSwitch } from "@/components/shell/locale-switch";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { Footer } from "@/components/shell/footer";
 import { Sidebar } from "@/components/shell/sidebar";
+import { SIDEBAR_COOKIE } from "@/components/shell/nav";
 import { MobileNav, ThemeToggle, UserMenu } from "@/components/shell/top-bar-menus";
 import { PanelSkeleton } from "@/components/data/states";
 import { Dalil } from "@/components/dalil/dalil";
@@ -51,13 +53,13 @@ async function Account() {
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const t = await getTranslations("shell");
+  const [t, jar] = await Promise.all([getTranslations("shell"), cookies()]);
   return (
     <div data-dalil-shell className="flex min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-50 focus:rounded-md focus:bg-primary-hover focus:px-3 focus:py-2 focus:text-primary-foreground">
         {t("skip")}
       </a>
-      <Sidebar />
+      <Sidebar initialCollapsed={jar.get(SIDEBAR_COOKIE)?.value === "1"} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header data-app-header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:px-6">
           <MobileNav />

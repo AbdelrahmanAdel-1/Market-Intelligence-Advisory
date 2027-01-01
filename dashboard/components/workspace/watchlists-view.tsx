@@ -201,7 +201,7 @@ function WatchTable({ rows, model, onRemove }: { rows: WatchRow[]; model: ModelK
             return (
               <tr key={r.ticker} className="border-b border-border/60 last:border-0">
                 <th scope="row" className="py-2 pr-3 text-left font-normal">
-                  <Link href={`/companies/${r.ticker}`} className="num font-semibold text-foreground hover:text-link hover:underline">{r.ticker}</Link>
+                  <Link href={`/companies/${r.ticker}`} className="tap num font-semibold text-foreground hover:text-link hover:underline">{r.ticker}</Link>
                   <span className="ml-2 text-muted-foreground">{r.name}</span>
                 </th>
                 <td className="py-2 pr-3">

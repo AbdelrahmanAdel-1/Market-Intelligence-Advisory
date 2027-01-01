@@ -464,6 +464,16 @@ export function Dalil({ companies, calendar, tops, user }: { companies: Company[
     return clear;
   }, [open, isFull, tier, width, layoutTick]);
 
+  // When the side panel covers the page instead of pushing it (tablets, or a wide panel that leaves the page too
+  // little room), the page behind is dimmed, so it reads as behind the panel and not as a broken layout.
+  useEffect(() => {
+    const root = document.documentElement;
+    const cover = open && !isFull && !minimized && !root.hasAttribute("data-dalil-push");
+    if (cover) root.setAttribute("data-dalil-cover", "");
+    else root.removeAttribute("data-dalil-cover");
+    return () => root.removeAttribute("data-dalil-cover");
+  }, [open, isFull, minimized, tier, width, layoutTick]);
+
   // Full screen and phones: the page behind does not scroll (one scroll area: the messages).
   useEffect(() => {
     if (!open || !isFull || minimized) return;

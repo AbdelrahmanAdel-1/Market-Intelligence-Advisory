@@ -513,5 +513,10 @@
   "metric": {
     "measuredBy": "المقياس",
     "default": " · الافتراضي"
+  },
+  "chartPanel": {
+    "view": "طريقة العرض",
+    "chart": "رسم بياني",
+    "table": "جدول"
   }
 }

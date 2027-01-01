@@ -10,12 +10,16 @@ Only the dashboard's Next.js server calls it, so there is no CORS. `router` can 
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import datetime as dt
-from collections.abc import Iterator
+import threading
+from collections.abc import AsyncIterator, Iterator
 from typing import Annotated, Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel
@@ -29,6 +33,50 @@ LABELS = {"price": MODEL_LABEL, "sentiment": "B_price_sentiment_risk_ranker",
           "analysis": "C_price_news_analysis_risk_ranker", "newsOnly": "D_news_only_risk_ranker"}
 ModelKey = Literal["price", "sentiment", "analysis", "newsOnly"]
 CONNECT_TIMEOUT_SECONDS = 5
+# Database connections open at once (PostgreSQL allows 100 in all). A page load makes up to about ten API calls at
+# the same time, so a dozen visitors loading pages together used to exceed the server's limit ("too many clients")
+# and get "database not reachable". Page requests now wait for a free slot without holding a worker thread (an async
+# semaphore; a thread-blocking one would starve the thread pool the endpoints run in). Dalil's own connections, made
+# from its worker threads, have a separate small limit.
+MAX_CONNECTIONS = 30
+DALIL_CONNECTIONS = 10
+SLOT_WAIT_SECONDS = 20
+_loop_slots: dict[int, asyncio.Semaphore] = {}
+_slots = threading.BoundedSemaphore(DALIL_CONNECTIONS)
+
+
+def _request_slots() -> asyncio.Semaphore:
+    """One semaphore per event loop (tests start a new loop per client)."""
+    loop = asyncio.get_running_loop()
+    return _loop_slots.setdefault(id(loop), asyncio.Semaphore(MAX_CONNECTIONS))
+
+
+def _open(dsn: str) -> psycopg.Connection:
+    conn = psycopg.connect(dsn, row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT_SECONDS)
+    try:
+        conn.read_only = True
+        conn.execute("SET statement_timeout = '10s'")
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+@contextlib.contextmanager
+def read_only_connection(dsn: str) -> Iterator[psycopg.Connection]:
+    """For code running in worker threads (Dalil): a read-only connection, counted against DALIL_CONNECTIONS."""
+    if not _slots.acquire(timeout=SLOT_WAIT_SECONDS):
+        raise psycopg.OperationalError("All database connections are busy.")
+    try:
+        conn = _open(dsn)
+        try:
+            yield conn
+        finally:
+            conn.close()
+    finally:
+        _slots.release()
+
+
 Light = Literal["red", "yellow", "green"]
 
 
@@ -186,15 +234,21 @@ class DayEnvelope(BaseModel):
 router = APIRouter(prefix="/v1/risk-ranking", tags=["risk ranking"])
 
 
-def connection(request: Request) -> Iterator[psycopg.Connection]:
-    """One read-only connection per request."""
-    conn = psycopg.connect(request.app.state.dsn, row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT_SECONDS)
-    conn.read_only = True
-    conn.execute("SET statement_timeout = '10s'")
+async def connection(request: Request) -> AsyncIterator[psycopg.Connection]:
+    """One read-only connection per request, at most MAX_CONNECTIONS at once."""
+    slots = _request_slots()
     try:
-        yield conn
+        await asyncio.wait_for(slots.acquire(), SLOT_WAIT_SECONDS)
+    except asyncio.TimeoutError:
+        raise psycopg.OperationalError("All database connections are busy.") from None
+    try:
+        conn = await run_in_threadpool(_open, request.app.state.dsn)
+        try:
+            yield conn
+        finally:
+            await run_in_threadpool(conn.close)
     finally:
-        conn.close()
+        slots.release()
 
 
 Connection = Annotated[psycopg.Connection, Depends(connection)]
